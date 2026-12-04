@@ -1,153 +1,189 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { 
-  FaArrowLeft, 
-  FaFileAlt, 
-  FaCamera, 
-  FaExclamationCircle 
-} from 'react-icons/fa';
-import './ChequeVerification.css';
+import { FaCloudUploadAlt, FaTrash } from "react-icons/fa";
+import "./PaymentPages.css";
 
 function ChequeVerification() {
-  const [selectedFile, setSelectedFile] = useState(null);
-  const [previewUrl, setPreviewUrl] = useState(null);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const fileInputRef = useRef(null);
-  const navigate = useNavigate();
-  const location = useLocation();
+    const location = useLocation();
+    const navigate = useNavigate();
+    const fileInputRef = useRef(null);
 
-  const billTotal = parseFloat(location.state?.billTotal) || 0;
-  const orderItems = location.state?.items || [];
+    const state = location.state || {};
+    const totalBillAmount = Number(state.billTotal || 0);
+    const invoiceNumber = state.invoiceNumber || "INV-28412";
+    const items = state.items || [];
 
-  const handleFileChange = (e) => {
-    const file = e.target.files[0];
-    if (file) {
-      setSelectedFile(file);
-      setPreviewUrl(URL.createObjectURL(file));
-    }
-  };
+    const todayDate = new Date().toISOString().split("T")[0];
+    const [chequeDate, setChequeDate] = useState(todayDate);
+    const [chequeImage, setChequeImage] = useState(null);
+    const [chequeFileName, setChequeFileName] = useState("");
+    const [isDragging, setIsDragging] = useState(false);
 
-  const handleDragOver = (e) => {
-    e.preventDefault();
-  };
+    const processImageFile = (file) => {
+        if (!file) return;
+        if (!file.type.startsWith("image/")) {
+            alert("Please upload a valid image file (JPG, PNG, WEBP).");
+            return;
+        }
+        if (file.size > 5 * 1024 * 1024) {
+            alert("Image size must be less than 5MB.");
+            return;
+        }
 
-  const handleDrop = (e) => {
-    e.preventDefault();
-    const file = e.dataTransfer.files[0];
-    if (file) {
-      setSelectedFile(file);
-      setPreviewUrl(URL.createObjectURL(file));
-    }
-  };
-
-  const handleUploadClick = () => {
-    fileInputRef.current.click();
-  };
-
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    if (!selectedFile) {
-      alert('Please select or capture a cheque image first.');
-      return;
-    }
-
-    setIsSubmitting(true);
-
-    const chequeBillPayload = {
-      invoiceNumber: `INV-${Math.floor(10000 + Math.random() * 90000)}`,
-      paymentMethod: 'Cheque',
-      items: orderItems,
-      totalAmount: billTotal.toFixed(2),
-      chequeImageName: selectedFile.name,
-      timestamp: new Date().toISOString()
+        const reader = new FileReader();
+        reader.onload = () => {
+            setChequeImage(reader.result);
+            setChequeFileName(file.name);
+        };
+        reader.readAsDataURL(file);
     };
 
-    try {
-      console.log("Submitting Cheque Bill (Simulated):", chequeBillPayload);
-      
-      await new Promise(resolve => setTimeout(resolve, 1000));
+    const handleFileChange = (e) => {
+        const file = e.target.files?.[0];
+        processImageFile(file);
+    };
 
-      alert("Cheque verified and submitted successfully!");
-      navigate('/billing'); 
-    } catch (error) {
-      console.error("Error submitting cheque:", error);
-      alert("Failed to process cheque. Please try again.");
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
+    const handleDragOver = (e) => {
+        e.preventDefault();
+        setIsDragging(true);
+    };
 
-  return (
-    <div className="cheque-container">
-      <header className="cheque-header">
-        <div className="header-left">
-          <button className="back-btn"  onClick={() => navigate(-1)}>
-            <FaArrowLeft />
-          </button>
-          <h1 className="header-title">Cheque Verification</h1>
-        </div>
-        <div className="header-right">
-          <span className="bill-total-label">BILL TOTAL</span>
-          <span className="bill-total-amount">${billTotal.toFixed(2)}</span>
-        </div>
-      </header>
+    const handleDragLeave = (e) => {
+        e.preventDefault();
+        setIsDragging(false);
+    };
 
-      <main className="cheque-content">
-        <div className="cheque-card">
-          <div className="doc-icon-wrapper">
-            <FaFileAlt className="doc-icon" />
-          </div>
+    const handleDrop = (e) => {
+        e.preventDefault();
+        setIsDragging(false);
+        const file = e.dataTransfer.files?.[0];
+        processImageFile(file);
+    };
 
-          <h2 className="card-title">Cheque Upload</h2>
-          <p className="card-subtitle">Capture a clear photo of the signed cheque.</p>
+    const handleRemoveImage = () => {
+        setChequeImage(null);
+        setChequeFileName("");
+        if (fileInputRef.current) {
+            fileInputRef.current.value = "";
+        }
+    };
 
-          <input 
-            type="file" 
-            ref={fileInputRef} 
-            onChange={handleFileChange} 
-            accept="image/*" 
-            style={{ display: 'none' }} 
-          />
+    const handleFinalizeCheque = (e) => {
+        e.preventDefault();
+        if (totalBillAmount <= 0 || items.length === 0) {
+            alert("No bill items found. Returning to Billing.");
+            navigate("/billing");
+            return;
+        }
+        if (!chequeDate) {
+            alert("Please enter the cheque date.");
+            return;
+        }
+        if (!chequeImage) {
+            alert("Please drag and drop or select an image of the cheque.");
+            return;
+        }
 
-          <div 
-            className="upload-box" 
-            onClick={handleUploadClick}
-            onDragOver={handleDragOver}
-            onDrop={handleDrop}
-          >
-            {previewUrl ? (
-              <div className="image-preview">
-                <img src={previewUrl} alt="Cheque preview" />
-              </div>
-            ) : (
-              <>
-                <div className="camera-icon-wrapper">
-                  <FaCamera className="camera-icon" />
+        const completedBill = {
+            id: invoiceNumber,
+            date: new Date().toLocaleDateString(),
+            time: new Date().toLocaleTimeString(),
+            items,
+            total: totalBillAmount.toFixed(2),
+            paymentMethod: "Cheque",
+            chequeDate,
+            chequeImage,
+            chequeFileName
+        };
+
+        navigate("/billing", { state: { completedBill } });
+    };
+
+    return (
+        <div className="payment-page-wrapper">
+            <div className="payment-card">
+                <div className="payment-header">
+                    <h2>Cheque Payment</h2>
+                    <span className="payment-inv-badge">{invoiceNumber}</span>
                 </div>
-                <div className="upload-text">
-                  <span className="primary-text">Tap to Capture Photo</span>
-                  <span className="secondary-text">OR DRAG AND DROP IMAGE</span>
-                </div>
-              </>
-            )}
-          </div>
 
-          <div className="warning-banner">
-            <FaExclamationCircle className="warning-icon" />
-            <span>ENSURE THE CHEQUE NUMBER AND SIGNATURE ARE VISIBLE</span>
-          </div>
+                <form onSubmit={handleFinalizeCheque}>
+                    <div className="payment-summary-box">
+                        <div className="summary-row">
+                            <span>Total Bill Amount</span>
+                            <strong>${totalBillAmount.toFixed(2)}</strong>
+                        </div>
+                    </div>
 
-          <button className="submit-btn" onClick={handleSubmit} disabled={isSubmitting}>
-            {isSubmitting ? 'Submitting...' : 'Submit Cheque'}
-          </button>
+                    <div className="payment-field">
+                        <label htmlFor="chequeDate">CHEQUE DATE</label>
+                        <input
+                            id="chequeDate"
+                            type="date"
+                            value={chequeDate}
+                            onChange={(e) => setChequeDate(e.target.value)}
+                            required
+                        />
+                    </div>
 
-          <button className="cancel-btn" onClick={() => navigate(-1)}>
-            Cancel & Go Back
-          </button>
+                    <div className="payment-field">
+                        <label>CHEQUE IMAGE</label>
+                        {!chequeImage ? (
+                            <div
+                                className={`cheque-dropzone ${isDragging ? "dragging" : ""}`}
+                                onDragOver={handleDragOver}
+                                onDragLeave={handleDragLeave}
+                                onDrop={handleDrop}
+                                onClick={() => fileInputRef.current?.click()}
+                            >
+                                <FaCloudUploadAlt className="dropzone-icon" />
+                                <p className="dropzone-title">
+                                    Drag &amp; drop cheque image here
+                                </p>
+                                <span className="dropzone-subtext">
+                                    or click to browse (JPG, PNG — max 5MB)
+                                </span>
+                                <input
+                                    ref={fileInputRef}
+                                    type="file"
+                                    accept="image/*"
+                                    onChange={handleFileChange}
+                                    hidden
+                                />
+                            </div>
+                        ) : (
+                            <div className="cheque-preview-card">
+                                <img src={chequeImage} alt="Cheque Preview" />
+                                <div className="cheque-preview-footer">
+                                    <span className="cheque-file-name">{chequeFileName}</span>
+                                    <button
+                                        type="button"
+                                        className="btn-remove-image"
+                                        onClick={handleRemoveImage}
+                                    >
+                                        <FaTrash /> Remove
+                                    </button>
+                                </div>
+                            </div>
+                        )}
+                    </div>
+
+                    <div className="payment-actions">
+                        <button
+                            type="button"
+                            className="btn-secondary"
+                            onClick={() => navigate("/billing")}
+                        >
+                            Back to Bill
+                        </button>
+                        <button type="submit" className="btn-primary">
+                            Finalize &amp; Show Invoice
+                        </button>
+                    </div>
+                </form>
+            </div>
         </div>
-      </main>
-    </div>
-  );
-};
+    );
+}
 
 export default ChequeVerification;

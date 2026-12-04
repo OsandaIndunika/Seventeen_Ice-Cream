@@ -1,121 +1,105 @@
-import React, { useState } from 'react';
-import { useNavigate, useLocation } from "react-router-dom";
-import { FaArrowLeft, FaMoneyBillWave } from 'react-icons/fa';
-import './CashPayment.css';
+import React, { useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
+import "./PaymentPages.css";
 
 function CashPayment() {
-  const [cashAmount, setCashAmount] = useState('');
-  const [isSubmitting, setIsSubmitting] = useState(false);
+    const location = useLocation();
+    const navigate = useNavigate();
 
-  const location = useLocation();
-  const navigate = useNavigate();
+    const state = location.state || {};
+    const totalBillAmount = Number(state.billTotal || 0);
+    const invoiceNumber = state.invoiceNumber || "INV-28412";
+    const items = state.items || [];
 
-  const billTotal = parseFloat(location.state?.billTotal) || 0;
-  const orderItems = location.state?.items || [];
+    const [receivedAmount, setReceivedAmount] = useState(
+        totalBillAmount > 0 ? totalBillAmount.toFixed(2) : ""
+    );
 
-  const handleAmountChange = (e) => {
-    const value = e.target.value;
-    if (value === '' || /^\d*\.?\d{0,2}$/.test(value)) {
-      setCashAmount(value);
-    }
-  };
+    const parsedReceived = parseFloat(receivedAmount);
+    const isValidReceived = !isNaN(parsedReceived) && parsedReceived >= totalBillAmount;
+    const remainingCashToSettle = isValidReceived
+        ? (parsedReceived - totalBillAmount).toFixed(2)
+        : "0.00";
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+    const handleFinalizeCash = (e) => {
+        e.preventDefault();
+        if (totalBillAmount <= 0 || items.length === 0) {
+            alert("No bill items found. Returning to Billing.");
+            navigate("/billing");
+            return;
+        }
+        if (isNaN(parsedReceived) || parsedReceived < totalBillAmount) {
+            alert("Received amount must be at least equal to the total bill amount.");
+            return;
+        }
 
-    const numericCash = parseFloat(cashAmount) || 0;
+        const completedBill = {
+            id: invoiceNumber,
+            date: new Date().toLocaleDateString(),
+            time: new Date().toLocaleTimeString(),
+            items,
+            total: totalBillAmount.toFixed(2),
+            paymentMethod: "Cash",
+            receivedAmount: parsedReceived.toFixed(2),
+            remainingCash: remainingCashToSettle
+        };
 
-    if (numericCash < billTotal) {
-      alert("Cash received cannot be less than the bill total.");
-      return;
-    }
-
-    const changeDue = (numericCash - billTotal).toFixed(2);
-
-    setIsSubmitting(true);
-
-    const cashBillPayload = {
-      invoiceNumber: `INV-${Math.floor(10000 + Math.random() * 90000)}`,
-      paymentMethod: 'Cash',
-      items: orderItems,
-      totalAmount: billTotal.toFixed(2),
-      cashReceived: numericCash.toFixed(2),
-      changeDue: changeDue,
-      timestamp: new Date().toISOString()
+        navigate("/billing", { state: { completedBill } });
     };
 
-    try {
-      console.log("Finalizing Cash Bill (Simulated):", cashBillPayload);
-      await new Promise(resolve => setTimeout(resolve, 1000));
+    return (
+        <div className="payment-page-wrapper">
+            <div className="payment-card">
+                <div className="payment-header">
+                    <h2>Cash Payment</h2>
+                    <span className="payment-inv-badge">{invoiceNumber}</span>
+                </div>
 
-      alert(`Cash payment recorded successfully! Change due: $${changeDue}`);
-      navigate('/billing');
-    } catch (error) {
-      console.error("Error finalizing cash payment:", error);
-      alert("Failed to process payment. Please try again.");
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
+                <form onSubmit={handleFinalizeCash}>
+                    <div className="payment-summary-box">
+                        <div className="summary-row">
+                            <span>Total Bill Amount</span>
+                            <strong>${totalBillAmount.toFixed(2)}</strong>
+                        </div>
+                    </div>
 
-  return (
-    <div className="cash-payment-container">
-      <header className="payment-header">
-        <div className="header-left">
-          <button className='back-btn' onClick={() => navigate(-1)}>
-            <FaArrowLeft className="back-icon" />
-          </button>
-          <span className="header-title">Cash Payment</span>
-        </div>
-        <div className="header-right">
-          <span className="bill-label">BILL TOTAL</span>
-          <span className="bill-amount">${Number(billTotal).toFixed(2)}</span>
-        </div>
-      </header>
+                    <div className="payment-field">
+                        <label htmlFor="receivedCash">RECEIVED AMOUNT FROM CUSTOMER ($)</label>
+                        <input
+                            id="receivedCash"
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            value={receivedAmount}
+                            onChange={(e) => setReceivedAmount(e.target.value)}
+                            placeholder="0.00"
+                            required
+                        />
+                    </div>
 
-      <main className="payment-content">
-        <div className="payment-card">
-          <div className="icon-badge">
-            <FaMoneyBillWave className="cash-icon" />
-          </div>
+                    <div className="payment-summary-box highlight-box">
+                        <div className="summary-row">
+                            <span>Remaining Cash to Settle to Customer</span>
+                            <strong className="highlight-value">${remainingCashToSettle}</strong>
+                        </div>
+                    </div>
 
-          <h2 className="card-title">Enter Cash Received</h2>
-          <p className="card-subtitle">
-            Collect the physical cash from the shop owner.
-          </p>
-
-          {/* Input Form */}
-          <form onSubmit={handleSubmit} className="payment-form">
-            <div className="input-group">
-              <label htmlFor="cash-input" className="input-label">
-                CASH AMOUNT
-              </label>
-              <div className="input-wrapper">
-                <span className="currency-symbol">$</span>
-                <input
-                  id="cash-input"
-                  type="text"
-                  inputMode="decimal"
-                  placeholder="0.00"
-                  value={cashAmount}
-                  onChange={handleAmountChange}
-                  className="cash-input"
-                />
-              </div>
+                    <div className="payment-actions">
+                        <button
+                            type="button"
+                            className="btn-secondary"
+                            onClick={() => navigate("/billing")}
+                        >
+                            Back to Bill
+                        </button>
+                        <button type="submit" className="btn-primary">
+                            Finalize &amp; Show Bill
+                        </button>
+                    </div>
+                </form>
             </div>
-
-            <button type="submit" className="complete-btn" disabled={isSubmitting}>
-              {isSubmitting ? 'Processing' : 'Complete Delivery'}
-            </button>
-          </form>
-
-          <button type="button" className="cancel-btn" onClick={() => navigate(-1)}>
-            Cancel & Go Back
-          </button>
         </div>
-      </main>
-    </div>
-  );
-};
+    );
+}
 
 export default CashPayment;

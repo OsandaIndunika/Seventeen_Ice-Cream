@@ -1,28 +1,33 @@
 .content-body {
     flex: 1;
     min-height: 0;
-    padding: 24px 32px;
+    padding: 20px 24px;
     display: flex;
     flex-direction: column;
-    gap: 24px;
+    gap: 20px;
     overflow-y: auto;
+    width: 100%;
+    max-width: 1400px;
+    margin: 0 auto;
 }
 
+/* --- Top KPI Cards --- */
 .data-grid {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 10px;
+    gap: 12px;
 }
 
 .data-card {
     background: #ffffff;
-    padding: 20px;
+    padding: 18px 20px;
     border-radius: 12px;
     box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
     border: 1px solid #e2e8f0;
     display: flex;
     flex-direction: column;
     gap: 6px;
+    min-width: 0;
 }
 
 .data-label {
@@ -33,10 +38,11 @@
 }
 
 .data-value {
-    font-size: 15px;
+    font-size: 1.15rem;
     font-weight: 600;
     color: #0f172a;
     font-family: Georgia, 'Times New Roman', Times, serif;
+    overflow-wrap: break-word;
 }
 
 .data-sub {
@@ -47,16 +53,20 @@
 .data-sub.highlight {
     font-size: 12px;
     color: #1c44b2;
+    font-weight: 500;
 }
 
+/* --- Analytics Grid --- */
 .analytics-section {
     display: grid;
     grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
     gap: 16px;
+    align-items: start;
 }
 
 .payment-methods-card {
-    height: 180px;
+    min-height: 180px;
+    height: auto;
 }
 
 .card {
@@ -77,6 +87,7 @@
     margin-bottom: 16px;
 }
 
+/* --- Bar Chart --- */
 .bar-chart {
     display: flex;
     flex-direction: column;
@@ -92,12 +103,15 @@
 }
 
 .bar-date {
-    width: 75px;
+    width: 78px;
+    flex-shrink: 0;
 }
 
 .bar-track {
     flex: 1;
+    min-width: 40px;
     height: 8px;
+    background-color: #f1f5f9;
     border-radius: 5px;
     overflow: hidden;
 }
@@ -108,50 +122,63 @@
     border-radius: 5px;
 }
 
+.heighlight-bar,
 .highlight-bar {
     background-color: #f472b6;
 }
 
 .bar-amount {
-    width: 40px;
-    text-align: center;
+    width: 46px;
+    text-align: right;
     font-weight: 600;
     color: #334155;
+    flex-shrink: 0;
 }
 
+/* --- Payment Breakdown --- */
 .payment-breakdown {
     display: flex;
     flex-direction: column;
     gap: 12px;
-    margin-top: 20px;
+    margin-top: 16px;
 }
 
 .payment-item {
     display: flex;
     justify-content: space-between;
     align-items: center;
+    gap: 10px;
     font-size: 14px;
     font-weight: 500;
-    height: 40px;
+    min-height: 40px;
     width: 100%;
-    border-bottom: 1px solid #c9cbcf;
+    padding-bottom: 8px;
+    border-bottom: 1px solid #e2e8f0;
 }
 
 .payment-info {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 10px;
+}
+
+.cash span {
+    display: block;
+    font-weight: 600;
+    color: #0f172a;
 }
 
 .cash p {
-    font-size: 10px;
+    font-size: 11px;
     color: #94a3b8;
+    margin-top: 2px;
 }
 
 .dot {
     width: 8px;
-    height: 35px;
+    height: 34px;
     border-radius: 5px;
+    flex-shrink: 0;
 }
 
 .dot.cash {
@@ -161,31 +188,40 @@
 .payment-val {
     font-weight: 700;
     color: #0f172a;
+    white-space: nowrap;
 }
 
 .payment-subtext {
     font-size: 12px;
     color: #1c44b2;
-    margin-top: 8px;
+    margin-top: 4px;
     font-weight: 500;
 }
 
+/* --- Bills Table Card --- */
 .card-header-flex {
     display: flex;
     justify-content: space-between;
     align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
     margin-bottom: 12px;
+}
+
+.card-header-flex h4 {
+    margin-bottom: 0;
 }
 
 .text-btn {
     background: none;
     border: 1px solid #1c44b2;
-    padding: 2px 8px;
+    padding: 4px 10px;
     border-radius: 10px;
     color: #1c44b2;
-    font-size: 13px;
+    font-size: 12px;
     font-weight: 600;
     cursor: pointer;
+    white-space: nowrap;
 }
 
 .text-btn:hover {
@@ -195,6 +231,7 @@
 .table-responsive {
     width: 100%;
     overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
 }
 
 .bills-table {
@@ -209,6 +246,7 @@
     font-weight: 600;
     padding: 10px 12px;
     border-bottom: 1px solid #f1f5f9;
+    white-space: nowrap;
 }
 
 .bills-table td {
@@ -220,6 +258,7 @@
 .bill-id {
     font-weight: 600;
     color: #0f172a;
+    white-space: nowrap;
 }
 
 .pointer {
@@ -228,15 +267,97 @@
     background: #ff527b;
     display: inline-block;
     border-radius: 2px;
-    margin-right: 2px;
+    margin-right: 6px;
 }
 
 .badge {
     font-size: 11px;
     font-weight: 600;
+    white-space: nowrap;
 }
 
 .amount-cell {
     font-weight: 600;
     color: #0f172a;
+    white-space: nowrap;
+}
+
+/* =========================================
+   RESPONSIVE MEDIA QUERIES
+   ========================================= */
+
+/* Tablet & Small Laptops (<= 992px) */
+@media (max-width: 992px) {
+    .content-body {
+        padding: 16px 18px;
+        gap: 16px;
+    }
+
+    .data-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .analytics-section {
+        grid-template-columns: 1fr;
+    }
+}
+
+/* Mobile Landscape & Portrait Tablets (<= 768px) */
+@media (max-width: 768px) {
+    .content-body {
+        padding: 14px 14px;
+        gap: 14px;
+    }
+
+    .card,
+    .data-card {
+        padding: 16px;
+    }
+
+    .bills-table td:nth-child(2),
+    .bills-table td:nth-child(4),
+    .bills-table td:nth-child(5) {
+        white-space: nowrap;
+    }
+}
+
+/* Small Mobile Phones (<= 480px) */
+@media (max-width: 480px) {
+    .content-body {
+        padding: 10px 12px;
+        gap: 12px;
+    }
+
+    .data-grid {
+        grid-template-columns: 1fr;
+        gap: 8px;
+    }
+
+    .data-card,
+    .card {
+        padding: 14px;
+        border-radius: 10px;
+    }
+
+    .bar-row {
+        gap: 8px;
+        font-size: 11px;
+    }
+
+    .bar-date {
+        width: 68px;
+    }
+
+    .bar-amount {
+        width: 40px;
+    }
+
+    .bills-table {
+        font-size: 12px;
+    }
+
+    .bills-table th,
+    .bills-table td {
+        padding: 8px 8px;
+    }
 }

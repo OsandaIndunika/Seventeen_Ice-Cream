@@ -1,5 +1,5 @@
-import React, {useState} from "react";
-import {useNavigate} from 'react-router-dom';
+import React, { useState } from "react";
+import { useNavigate } from 'react-router-dom';
 import './DailyReports.css';
 import './Navigation.css';
 import {
@@ -7,47 +7,49 @@ import {
     FaCircle,
     FaFileInvoiceDollar,
     FaChartLine,
-    FaReply
+    FaReply,
+    FaBars
 } from 'react-icons/fa';
 
-function DailyReports () {
+function DailyReports() {
     const [activeTab, setActiveTab] = useState('Daily Reports');
+    const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
     const navigate = useNavigate();
     const [userName, setUserName] = useState('Sarah Jenkis');
     const [showPrevious, setShowPrevious] = useState(false);
+
     const handleToggleBillsView = () => {
         setShowPrevious(!showPrevious);
     };
 
-    //Sample Data
     const salesByDate = [
-        {date: '2026-08-12', amount: 482, width: '85%'},
-        {date: '2026-08-13', amount: 412, width: '70%'},
-        {date: '2026-08-14', amount: 535, width: '95%'},
-        {date: '2026-08-15', amount: 395, width: '65%'},
-        {date: '2026-08-16', amount: 283, width: '45%'},
-        {date: '2026-08-17', amount: 412, width: '70%'},
-        {date: '2026-08-18', amount: 351, width: '55%'}
+        { date: '2026-08-12', amount: 482, width: '85%' },
+        { date: '2026-08-13', amount: 412, width: '70%' },
+        { date: '2026-08-14', amount: 535, width: '95%' },
+        { date: '2026-08-15', amount: 395, width: '65%' },
+        { date: '2026-08-16', amount: 283, width: '45%' },
+        { date: '2026-08-17', amount: 412, width: '70%' },
+        { date: '2026-08-18', amount: 351, width: '55%' }
     ];
 
     const previousBills = [
-        {id: 'Bill #4011', time: '10:30 AM', items: 'Double Scoop (Strawberry), Cone', payment: 'Cash', amount: '$24.50'},
-        {id: 'Bill #4012', time: '10:12 AM', items: 'Mint Chocolate Tub (L)', payment: 'Card', amount: '$10.00'},
-        {id: 'Bill #4013', time: '09:50 AM', items: 'Single Scoop x3', payment: 'Cash', amount: '$13.50'},
-        {id: 'Bill #4014', time: '09:45 AM', items: 'Classic Vanilla Tub (L)', payment: 'Cash', amount: '$9.00'},
-        {id: 'Bill #4015', time: '09:20 AM', items: 'Strawberry Tub (1L), Cone', payment: 'Card', amount: '$11.50'}
+        { id: 'Bill #4011', time: '10:30 AM', items: 'Double Scoop (Strawberry), Cone', payment: 'Cash', amount: '$24.50' },
+        { id: 'Bill #4012', time: '10:12 AM', items: 'Mint Chocolate Tub (L)', payment: 'Card', amount: '$10.00' },
+        { id: 'Bill #4013', time: '09:50 AM', items: 'Single Scoop x3', payment: 'Cash', amount: '$13.50' },
+        { id: 'Bill #4014', time: '09:45 AM', items: 'Classic Vanilla Tub (L)', payment: 'Cash', amount: '$9.00' },
+        { id: 'Bill #4015', time: '09:20 AM', items: 'Strawberry Tub (1L), Cone', payment: 'Card', amount: '$11.50' }
     ];
 
     const todayBills = [
-        {id: 'Bill #4020', time: '10:30 AM', items: 'Double Scoop (Strawberry), Cone', payment: 'Cash', amount: '$24.50'},
-        {id: 'Bill #4019', time: '10:12 AM', items: 'Mint Chocolate Tub (L)', payment: 'Card', amount: '$10.00'},
-        {id: 'Bill #4018', time: '09:50 AM', items: 'Single Scoop x3', payment: 'Cash', amount: '$13.50'},
-        {id: 'Bill #4017', time: '09:45 AM', items: 'Classic Vanilla Tub (L)', payment: 'Cash', amount: '$9.00'},
-        {id: 'Bill #4016', time: '09:20 AM', items: 'Strawberry Tub (1L), Cone', payment: 'Card', amount: '$11.50'}
+        { id: 'Bill #4020', time: '10:30 AM', items: 'Double Scoop (Strawberry), Cone', payment: 'Cash', amount: '$24.50' },
+        { id: 'Bill #4019', time: '10:12 AM', items: 'Mint Chocolate Tub (L)', payment: 'Card', amount: '$10.00' },
+        { id: 'Bill #4018', time: '09:50 AM', items: 'Single Scoop x3', payment: 'Cash', amount: '$13.50' },
+        { id: 'Bill #4017', time: '09:45 AM', items: 'Classic Vanilla Tub (L)', payment: 'Cash', amount: '$9.00' },
+        { id: 'Bill #4016', time: '09:20 AM', items: 'Strawberry Tub (1L), Cone', payment: 'Card', amount: '$11.50' }
     ];
 
-    const handleLogout = () => { 
-        localStorage.removeItem('authToken'); 
+    const handleLogout = () => {
+        localStorage.removeItem('authToken');
         sessionStorage.clear();
 
         const confirmLogout = window.confirm("Are you sure you want to log out?");
@@ -68,38 +70,82 @@ function DailyReports () {
 
     return (
         <div className="app-container">
-            <aside className="sidebar">
+            <aside className={`sidebar ${isMobileMenuOpen ? 'mobile-open' : ''}`}>
                 <div className="brand">
                     <img src="src/assets/logo.PNG" alt="logo" />
                 </div>
 
                 <nav className="nav-menu">
-                    <button className={`nav-item ${activeTab === 'Billing' ? 'active' : ''}`}
-                    onClick={() => navigate('/billing')}>
-                        <FaFileInvoiceDollar className="nav-icon"/>
-                        <span>POS & Billing</span>
+                    <button
+                        type="button"
+                        className={`nav-item ${activeTab === 'Billing' ? 'active' : ''}`}
+                        onClick={() => {
+                            setIsMobileMenuOpen(false);
+                            navigate('/billing');
+                        }}
+                    >
+                        <FaFileInvoiceDollar className="nav-icon" />
+                        <span>POS &amp; Billing</span>
                     </button>
 
-                    <button className={`nav-item ${activeTab === 'Daily Reports' ? 'active' : ''}`}
-                    onClick={() => setActiveTab('Daily Reports')}>
-                        <FaChartLine className="nav-icon"/>
+                    <button
+                        type="button"
+                        className={`nav-item ${activeTab === 'Daily Reports' ? 'active' : ''}`}
+                        onClick={() => {
+                            setActiveTab('Daily Reports');
+                            setIsMobileMenuOpen(false);
+                        }}
+                    >
+                        <FaChartLine className="nav-icon" />
                         <span>Daily Reports</span>
                         {activeTab === 'Daily Reports' && <span className="active-dot"></span>}
                     </button>
 
-                    <button className={`nav-item ${activeTab === 'Returns' ? 'active' : ''}`}
-                    onClick={() => navigate('/returns')}>
-                        <FaReply className="nav-icon"/>
+                    <button
+                        type="button"
+                        className={`nav-item ${activeTab === 'Returns' ? 'active' : ''}`}
+                        onClick={() => {
+                            setIsMobileMenuOpen(false);
+                            navigate('/returns');
+                        }}
+                    >
+                        <FaReply className="nav-icon" />
                         <span>Returns</span>
                     </button>
                 </nav>
 
-                <div className="logout-btn" onClick={handleLogout}><FaSignOutAlt /> Logout</div>
+                <div
+                    className="logout-btn"
+                    onClick={() => {
+                        setIsMobileMenuOpen(false);
+                        handleLogout();
+                    }}
+                >
+                    <FaSignOutAlt className="nav-icon" />
+                    <span>Logout</span>
+                </div>
             </aside>
+
+            {isMobileMenuOpen && (
+                <div
+                    className="mobile-nav-backdrop"
+                    onClick={() => setIsMobileMenuOpen(false)}
+                />
+            )}
 
             <div className="main-wrapper">
                 <header className="top-header">
                     <div className="header-left">
+                        <button
+                            type="button"
+                            className="hamburger-btn"
+                            aria-label="Toggle navigation menu"
+                            aria-expanded={isMobileMenuOpen}
+                            onClick={() => setIsMobileMenuOpen(prev => !prev)}
+                        >
+                            <FaBars />
+                        </button>
+
                         <div className="status-indicator">
                             <span className="indicator-icon"><FaCircle /></span>
                         </div>
@@ -150,7 +196,10 @@ function DailyReports () {
                                     <div className="bar-row" key={index}>
                                         <span className="bar-date">{item.date}</span>
                                         <div className="bar-track">
-                                            <div className={`bar-fill ${index === 2 ? 'heighlight-bar' : ''}`} style={{width: item.width}}></div>
+                                            <div
+                                                className={`bar-fill ${index === 2 ? 'heighlight-bar' : ''}`}
+                                                style={{ width: item.width }}
+                                            ></div>
                                         </div>
                                         <span className="bar-amount">${item.amount}</span>
                                     </div>

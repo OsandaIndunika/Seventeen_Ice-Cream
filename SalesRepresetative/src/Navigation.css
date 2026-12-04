@@ -1,48 +1,57 @@
-* {
+*,
+*::before,
+*::after {
     box-sizing: border-box;
     margin: 0;
     padding: 0;
     font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, 'Open Sans', 'Helvetica Neue', sans-serif;
 }
 
-html, 
+html,
 body,
 #root {
     width: 100%;
     height: 100%;
-    margin: 0;
-    overflow: hidden;
 }
 
 body {
-    background-color:#F7FAFF;
+    background-color: #F7FAFF;
     color: #333;
+    overflow-x: hidden;
 }
 
+/* --- Laptop / Desktop Default (> 992px) --- */
 .app-container {
     display: flex;
-    /* min-height: 100vh;
-    box-sizing: border-box; */
     width: 100%;
     height: 100vh;
     overflow: hidden;
 }
 
 .sidebar {
-    width: 200px;
-    min-width: 200px;
+    width: 210px;
+    min-width: 210px;
     background-color: #eaf2ff;
     display: flex;
     flex-direction: column;
-    padding: 24px 16px;
-    position: relative;
+    padding: 20px 14px;
     height: 100vh;
     flex-shrink: 0;
 }
 
-img {
-    height: 180px;
-    width: 180px;
+.brand {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-bottom: 16px;
+}
+
+.brand img {
+    height: auto;
+    max-height: 120px;
+    width: auto;
+    max-width: 150px;
+    object-fit: contain;
 }
 
 .nav-menu {
@@ -58,13 +67,18 @@ img {
     padding: 10px 14px;
     font-size: 0.85rem;
     font-weight: 500;
-    color: 	#3154ff;
+    color: #3154ff;
     cursor: pointer;
     border-radius: 20px;
     display: flex;
     align-items: center;
     justify-content: flex-start;
     transition: all 0.2s ease;
+    white-space: nowrap;
+}
+
+.nav-item:hover {
+    background-color: rgba(49, 84, 255, 0.08);
 }
 
 .nav-item.active {
@@ -74,10 +88,13 @@ img {
 }
 
 .nav-icon {
-    font-size: 18px;
-    min-width: 20px;
-    display: inline-block;
-    margin-right: 20px;
+    font-size: 16px;
+    min-width: 18px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    margin-right: 12px;
+    flex-shrink: 0;
 }
 
 .active-dot {
@@ -85,7 +102,7 @@ img {
     height: 6px;
     background-color: #ffffff;
     border-radius: 50%;
-    margin-left: 10px;
+    margin-left: auto;
 }
 
 .logout-btn {
@@ -95,9 +112,34 @@ img {
     font-weight: 500;
     cursor: pointer;
     padding: 10px 14px;
-    border-top: 1px solid #3154ff;
+    border-top: 1px solid rgba(49, 84, 255, 0.25);
+    display: flex;
+    align-items: center;
+    white-space: nowrap;
 }
 
+.hamburger-btn {
+    display: none;
+    background: transparent;
+    border: none;
+    color: #1c44b2;
+    font-size: 1.15rem;
+    cursor: pointer;
+    padding: 6px;
+    border-radius: 6px;
+    align-items: center;
+    justify-content: center;
+}
+
+.hamburger-btn:hover {
+    background-color: #bbd0ff;
+}
+
+.mobile-nav-backdrop {
+    display: none;
+}
+
+/* --- Main Content Wrapper --- */
 .main-wrapper {
     flex: 1;
     min-width: 0;
@@ -108,24 +150,29 @@ img {
     overflow: hidden;
 }
 
+/* --- Top Header --- */
 .top-header {
-    height: 54px;
+    min-height: 54px;
     background-color: #eaf2ff;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 5px 24px;
+    padding: 6px 24px;
+    gap: 12px;
+    flex-shrink: 0;
 }
 
 .header-left {
     display: flex;
     align-items: center;
     gap: 8px;
+    min-width: 0;
 }
 
 .status-indicator {
-    width: 20px;
-    height: 20px;
+    width: 22px;
+    height: 22px;
+    min-width: 22px;
     background-color: #bbd0ff;
     border-radius: 30%;
     display: flex;
@@ -134,19 +181,22 @@ img {
 }
 
 .indicator-icon {
-    font-size: 12px;
+    font-size: 11px;
     color: #1c44b2;
+    display: flex;
 }
 
 .route-code {
     font-size: 0.8rem;
     font-weight: 700;
     color: #1c44b2;
+    line-height: 1.2;
 }
 
 .route-subtext {
     font-size: 0.65rem;
     color: #1c44b2;
+    line-height: 1.2;
 }
 
 .header-right {
@@ -155,6 +205,7 @@ img {
     align-items: center;
     justify-content: flex-end;
     gap: 10px;
+    flex-shrink: 0;
 }
 
 .user-info {
@@ -165,18 +216,20 @@ img {
     font-size: 0.8rem;
     font-weight: 600;
     color: #1c44b2;
+    line-height: 1.2;
 }
 
 .user-role {
     font-size: 0.6rem;
     color: #1c44b2;
     letter-spacing: 0.5px;
+    line-height: 1.2;
 }
 
 .user-avatar-dot {
-    width: 30px;
-    height: 30px;
-    min-width: 30px;
+    width: 32px;
+    height: 32px;
+    min-width: 32px;
     flex-shrink: 0;
     background-color: #bbd0ff;
     border-radius: 50%;
@@ -184,6 +237,175 @@ img {
     align-items: center;
     justify-content: center;
     color: #1c44b2;
+    font-size: 0.75rem;
     font-weight: 700;
 }
 
+/* --- Tablet Size (769px to 992px): Icons Only --- */
+@media (max-width: 992px) and (min-width: 769px) {
+    .sidebar {
+        width: 68px;
+        min-width: 68px;
+        padding: 16px 10px;
+        align-items: center;
+    }
+
+    .brand {
+        margin-bottom: 20px;
+    }
+
+    .brand img {
+        max-height: 40px;
+        max-width: 44px;
+    }
+
+    .nav-menu {
+        width: 100%;
+        align-items: center;
+    }
+
+    .nav-item {
+        width: 44px;
+        height: 44px;
+        padding: 0;
+        justify-content: center;
+        border-radius: 12px;
+    }
+
+    .nav-item span:not(.nav-icon),
+    .active-dot {
+        display: none;
+    }
+
+    .nav-icon {
+        margin-right: 0;
+        font-size: 18px;
+    }
+
+    .logout-btn {
+        width: 44px;
+        height: 44px;
+        padding: 0;
+        justify-content: center;
+        border-radius: 12px;
+    }
+
+    .logout-btn span:not(.nav-icon) {
+        display: none;
+    }
+
+    .logout-btn .nav-icon {
+        margin-right: 0;
+        font-size: 18px;
+    }
+}
+
+/* --- Mobile Size (<= 768px): Left Sidebar Drawer Below Top Header --- */
+@media (max-width: 768px) {
+    html,
+    body,
+    #root {
+        height: auto;
+        min-height: 100%;
+    }
+
+    .app-container {
+        flex-direction: column;
+        height: auto;
+        min-height: 100dvh;
+        overflow: visible;
+    }
+
+    .main-wrapper {
+        position: relative;
+        height: auto;
+        min-height: 0;
+        overflow: visible;
+    }
+
+    .top-header {
+        position: sticky;
+        top: 0;
+        z-index: 70;
+        min-height: 54px;
+        padding: 8px 14px;
+    }
+
+    .hamburger-btn {
+        display: inline-flex;
+    }
+
+    .brand {
+        display: none;
+    }
+
+    .sidebar {
+        display: none;
+        position: fixed;
+        top: 54px;
+        left: 0;
+        bottom: 0;
+        width: 220px;
+        min-width: 220px;
+        height: calc(100dvh - 54px);
+        padding: 16px 12px;
+        background-color: #eaf2ff;
+        border-right: 1px solid #cbdcf8;
+        box-shadow: 6px 0 20px rgba(15, 23, 42, 0.14);
+        z-index: 60;
+        overflow-y: auto;
+    }
+
+    .sidebar.mobile-open {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+    }
+
+    .mobile-nav-backdrop {
+        display: block;
+        position: fixed;
+        inset: 54px 0 0 0;
+        background: rgba(15, 23, 42, 0.35);
+        z-index: 50;
+    }
+
+    .nav-menu {
+        gap: 6px;
+    }
+
+    .nav-item {
+        width: 100%;
+        padding: 10px 12px;
+        border-radius: 12px;
+        font-size: 0.85rem;
+    }
+
+    .active-dot {
+        display: none;
+    }
+
+    .logout-btn {
+        margin-top: auto;
+        padding: 12px;
+        width: 100%;
+        border-radius: 10px;
+    }
+}
+
+/* --- Extra Small Phones (<= 480px) --- */
+@media (max-width: 480px) {
+    .top-header {
+        padding: 8px 10px;
+    }
+
+    .route-subtext,
+    .user-role {
+        display: none;
+    }
+
+    .route-code,
+    .user-name {
+        font-size: 0.75rem;
+    }
+}

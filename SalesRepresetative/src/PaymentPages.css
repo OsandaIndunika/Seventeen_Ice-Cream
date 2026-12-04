@@ -1,0 +1,231 @@
+.payment-page-wrapper {
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background-color: #f4f7fb;
+    padding: 16px;
+}
+
+.payment-card {
+    width: 100%;
+    max-width: 440px;
+    background: #ffffff;
+    border-radius: 14px;
+    padding: 24px;
+    box-shadow: 0 8px 24px rgba(16, 42, 99, 0.08);
+    border: 1px solid #e6edf7;
+}
+
+.payment-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 18px;
+}
+
+.payment-header h2 {
+    margin: 0;
+    font-size: 1.15rem;
+    color: #1736A8;
+    font-weight: 700;
+}
+
+.payment-inv-badge {
+    background: #eef4ff;
+    color: #1736A8;
+    font-size: 0.75rem;
+    font-weight: 700;
+    padding: 5px 10px;
+    border-radius: 999px;
+}
+
+.payment-summary-box {
+    background: #f8faff;
+    border: 1px solid #e3ebf7;
+    border-radius: 8px;
+    padding: 12px 14px;
+    margin-bottom: 14px;
+}
+
+.payment-summary-box.highlight-box {
+    background: #effaf6;
+    border-color: #bcebd9;
+}
+
+.summary-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    font-size: 0.85rem;
+    color: #334155;
+    margin: 4px 0;
+}
+
+.summary-row strong {
+    color: #102a63;
+    font-size: 0.95rem;
+}
+
+.highlight-value {
+    color: #0b6e4f !important;
+}
+
+.payment-field {
+    display: flex;
+    flex-direction: column;
+    margin-bottom: 14px;
+}
+
+.payment-field label {
+    font-size: 0.68rem;
+    font-weight: 700;
+    color: #64748b;
+    letter-spacing: 0.5px;
+    margin-bottom: 6px;
+}
+
+.payment-field input {
+    padding: 11px 14px;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    font-size: 0.9rem;
+    color: #0f172a;
+    background: #ffffff;
+    outline: none;
+}
+
+.payment-field input:focus {
+    border-color: #1736A8;
+}
+
+/* --- Drag & Drop Cheque Image Upload --- */
+.cheque-dropzone {
+    border: 2px dashed #93b4e8;
+    background-color: #f8fbff;
+    border-radius: 10px;
+    padding: 22px 16px;
+    text-align: center;
+    cursor: pointer;
+    transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+
+.cheque-dropzone:hover,
+.cheque-dropzone.dragging {
+    background-color: #e8f1ff;
+    border-color: #1736A8;
+}
+
+.dropzone-icon {
+    font-size: 2rem;
+    color: #1736A8;
+    margin-bottom: 6px;
+}
+
+.dropzone-title {
+    margin: 0 0 4px;
+    font-size: 0.85rem;
+    font-weight: 700;
+    color: #102a63;
+}
+
+.dropzone-subtext {
+    font-size: 0.72rem;
+    color: #64748b;
+}
+
+.cheque-preview-card {
+    border: 1px solid #cbd5e1;
+    border-radius: 10px;
+    overflow: hidden;
+    background: #f8fafc;
+}
+
+.cheque-preview-card img {
+    width: 100%;
+    max-height: 180px;
+    object-fit: contain;
+    display: block;
+    background: #eef2f7;
+}
+
+.cheque-preview-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 12px;
+    border-top: 1px solid #e2e8f0;
+}
+
+.cheque-file-name {
+    font-size: 0.75rem;
+    color: #334155;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.btn-remove-image {
+    background: #fee2e2;
+    color: #b91c1c;
+    border: none;
+    border-radius: 6px;
+    padding: 6px 10px;
+    font-size: 0.72rem;
+    font-weight: 600;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+}
+
+.btn-remove-image:hover {
+    background: #fecaca;
+}
+
+.payment-actions {
+    display: flex;
+    gap: 10px;
+    margin-top: 18px;
+}
+
+.payment-actions button {
+    flex: 1;
+    min-height: 48px;
+    border-radius: 8px;
+    font-size: 0.85rem;
+    font-weight: 700;
+    cursor: pointer;
+    border: none;
+}
+
+.btn-secondary {
+    background: #e2e8f0;
+    color: #1e293b;
+}
+
+.btn-secondary:hover {
+    background: #cbd5e1;
+}
+
+.btn-primary {
+    background: #43CBA5;
+    color: #102a63;
+}
+
+.btn-primary:hover {
+    background: #35b894;
+}
+
+@media (max-width: 480px) {
+    .payment-card {
+        padding: 18px;
+    }
+
+    .payment-actions {
+        flex-direction: column;
+    }
+}
