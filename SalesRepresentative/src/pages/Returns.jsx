@@ -1,9 +1,8 @@
 import React, { useState } from "react";
-import { useNavigate } from 'react-router-dom';
-import './Returns.css';
-import './Navigation.css';
+import "./Returns.css";
+import Sidebar from "../components/Sidebar/Sidebar";
+import Header from "../components/Header/Header";
 import {
-    FaSignOutAlt,
     FaReply,
     FaCalendarAlt,
     FaStore,
@@ -16,59 +15,37 @@ import {
     FaChevronDown,
     FaHome,
     FaCube,
-    FaMapMarkedAlt,
-    FaFileInvoiceDollar,
-    FaChartLine,
-    FaBars
-} from 'react-icons/fa';
+    FaMapMarkedAlt
+} from "react-icons/fa";
 
 function Returns() {
-    const [activeTab, setActiveTab] = useState('Returns');
+    const [activeTab, setActiveTab] = useState("Returns");
     const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
-    const navigate = useNavigate();
-    const [userName] = useState('Sales Manager');
-    const [returnReason, setReturnReason] = useState('Damaged packaging');
-    const [receivingNote, setReceivingNote] = useState('Sales damaged in transit; set aside quality review.');
+    const [userName] = useState("Sales Manager");
+    const [returnReason, setReturnReason] = useState("Damaged packaging");
+    const [receivingNote, setReceivingNote] = useState("Sales damaged in transit; set aside quality review.");
     const [isSubmitting, setIsSubmitting] = useState(false);
 
     const [returnItems, setReturnItems] = useState([
-        { id: 1, product: 'Classic Vanilla', pack: 'Tub 500ml', quantity: '6' },
-        { id: 2, product: 'Strawberry Swirl', pack: 'Tub-500ml', quantity: '4' }
+        { id: 1, product: "Classic Vanilla", pack: "Tub 500ml", quantity: "6" },
+        { id: 2, product: "Strawberry Swirl", pack: "Tub-500ml", quantity: "4" }
     ]);
-
-    const getUserInitials = (name) => {
-        if (!name) return '';
-        const parts = name.trim().split(' ');
-        if (parts.length >= 2) {
-            return (parts[0][0] + parts[1][0]).toUpperCase();
-        }
-        return name.substring(0, 2).toUpperCase();
-    };
-
-    const handleLogout = () => {
-        localStorage.removeItem('authToken');
-        sessionStorage.clear();
-
-        const confirmLogout = window.confirm("Are you sure you want to log out?");
-        if (!confirmLogout) return;
-        navigate('/');
-    };
 
     const handleAddProduct = () => {
         const newItem = {
             id: Date.now(),
-            product: '',
-            pack: '',
-            quantity: '1'
+            product: "",
+            pack: "",
+            quantity: "1"
         };
         setReturnItems([...returnItems, newItem]);
     };
 
     const handleDeleteProduct = async (id, productName) => {
-        if (!window.confirm(`Are you sure you want to remove ${productName || 'this product'}?`)) return;
+        if (!window.confirm(`Are you sure you want to remove ${productName || "this product"}?`)) return;
 
         try {
-            setReturnItems(returnItems.filter(item => item.id !== id));
+            setReturnItems(returnItems.filter((item) => item.id !== id));
         } catch (error) {
             console.error("Failed to delete item from backend", error);
             alert("Could not delete item. Please try again.");
@@ -76,15 +53,15 @@ function Returns() {
     };
 
     const handleItemChange = (id, field, value) => {
-        setReturnItems(returnItems.map(item =>
+        setReturnItems(returnItems.map((item) =>
             item.id === id ? { ...item, [field]: value } : item
         ));
     };
 
     const handleClearEntry = () => {
         setReturnItems([]);
-        setReturnReason('');
-        setReceivingNote('');
+        setReturnReason("");
+        setReceivingNote("");
     };
 
     const handleRecordReturn = async () => {
@@ -105,15 +82,15 @@ function Returns() {
         };
 
         try {
-            const response = await fetch('https://api.yourdomain.com/returns', {
-                method: 'POST',
+            const response = await fetch("https://api.yourdomain.com/returns", {
+                method: "POST",
                 headers: {
-                    'Content-Type': 'application/json',
+                    "Content-Type": "application/json"
                 },
                 body: JSON.stringify(returnPayload)
             });
 
-            if (!response.ok) throw new Error('Failed to record return');
+            if (!response.ok) throw new Error("Failed to record return");
 
             alert("Return recorded successfully!");
             handleClearEntry();
@@ -127,99 +104,23 @@ function Returns() {
 
     return (
         <div className="app-container">
-            <aside className={`sidebar ${isMobileMenuOpen ? 'mobile-open' : ''}`}>
-                <div className="brand">
-                    <img src="src/assets/logo.PNG" alt="logo" />
-                </div>
-
-                <nav className="nav-menu">
-                    <button
-                        type="button"
-                        className={`nav-item ${activeTab === 'Billing' ? 'active' : ''}`}
-                        onClick={() => {
-                            setIsMobileMenuOpen(false);
-                            navigate('/billing');
-                        }}
-                    >
-                        <FaFileInvoiceDollar className="nav-icon" />
-                        <span>POS &amp; Billing</span>
-                    </button>
-
-                    <button
-                        type="button"
-                        className={`nav-item ${activeTab === 'Daily Reports' ? 'active' : ''}`}
-                        onClick={() => {
-                            setIsMobileMenuOpen(false);
-                            navigate('/dailyReports');
-                        }}
-                    >
-                        <FaChartLine className="nav-icon" />
-                        <span>Daily Reports</span>
-                    </button>
-
-                    <button
-                        type="button"
-                        className={`nav-item ${activeTab === 'Returns' ? 'active' : ''}`}
-                        onClick={() => {
-                            setActiveTab('Returns');
-                            setIsMobileMenuOpen(false);
-                        }}
-                    >
-                        <FaReply className="nav-icon" />
-                        <span>Returns</span>
-                        {activeTab === 'Returns' && <span className="active-dot"></span>}
-                    </button>
-                </nav>
-
-                <div
-                    className="logout-btn"
-                    onClick={() => {
-                        setIsMobileMenuOpen(false);
-                        handleLogout();
-                    }}
-                >
-                    <FaSignOutAlt className="nav-icon" />
-                    <span>Logout</span>
-                </div>
-            </aside>
-
-            {isMobileMenuOpen && (
-                <div
-                    className="mobile-nav-backdrop"
-                    onClick={() => setIsMobileMenuOpen(false)}
-                />
-            )}
+            <Sidebar
+                activeTab={activeTab}
+                onSelectTab={setActiveTab}
+                isMobileMenuOpen={isMobileMenuOpen}
+                onCloseMobileMenu={() => setIsMobileMenuOpen(false)}
+            />
 
             <div className="main-wrapper">
-                <header className="top-header">
-                    <div className="header-left">
-                        <button
-                            type="button"
-                            className="hamburger-btn"
-                            aria-label="Toggle navigation menu"
-                            aria-expanded={isMobileMenuOpen}
-                            onClick={() => setIsMobileMenuOpen(prev => !prev)}
-                        >
-                            <FaBars />
-                        </button>
-
-                        <div className="status-indicator">
-                            <span className="indicator-icon"><FaReply /></span>
-                        </div>
-                        <div>
-                            <div className="route-code">Product Returns</div>
-                            <div className="route-subtext">HEAD OFFICE . SALES OPERATIONS</div>
-                        </div>
-                    </div>
-
-                    <div className="header-right">
-                        <div className="user-info">
-                            <div className="user-name">{userName}</div>
-                            <div className="user-role">SALES &amp; RETURNS</div>
-                        </div>
-                        <span className="user-avatar-dot">{getUserInitials(userName)}</span>
-                    </div>
-                </header>
+                <Header
+                    title="Product Returns"
+                    subtitle="HEAD OFFICE . SALES OPERATIONS"
+                    userName={userName}
+                    userRole="SALES & RETURNS"
+                    isMobileMenuOpen={isMobileMenuOpen}
+                    onToggleMobileMenu={() => setIsMobileMenuOpen((prev) => !prev)}
+                    leftIcon={<FaReply />}
+                />
 
                 <div className="workspace">
                     <div className="workspace-header">
@@ -321,7 +222,7 @@ function Returns() {
                                             <input
                                                 type="text"
                                                 value={item.product}
-                                                onChange={(e) => handleItemChange(item.id, 'product', e.target.value)}
+                                                onChange={(e) => handleItemChange(item.id, "product", e.target.value)}
                                                 placeholder="Product name"
                                                 className="table-input"
                                             />
@@ -330,7 +231,7 @@ function Returns() {
                                             <input
                                                 type="text"
                                                 value={item.pack}
-                                                onChange={(e) => handleItemChange(item.id, 'pack', e.target.value)}
+                                                onChange={(e) => handleItemChange(item.id, "pack", e.target.value)}
                                                 placeholder="Pack size"
                                                 className="table-input"
                                             />
@@ -339,7 +240,7 @@ function Returns() {
                                             <input
                                                 type="text"
                                                 value={item.quantity}
-                                                onChange={(e) => handleItemChange(item.id, 'quantity', e.target.value)}
+                                                onChange={(e) => handleItemChange(item.id, "quantity", e.target.value)}
                                                 className="table-input text-center"
                                             />
                                         </div>
@@ -414,7 +315,7 @@ function Returns() {
                                     <FaTimes />Clear entry
                                 </button>
                                 <button type="button" className="btn-record" onClick={handleRecordReturn}>
-                                    <FaCheck />{isSubmitting ? 'Recording...' : 'Record Return'}
+                                    <FaCheck />{isSubmitting ? "Recording..." : "Record Return"}
                                 </button>
                             </div>
                         </div>
@@ -457,54 +358,54 @@ function Returns() {
 
                             {[
                                 {
-                                    id: 'RET-0105',
-                                    shop: 'Meadow Mini Mart',
-                                    loc: '18 Park Lane, Colombo 05',
-                                    prod: 'Classic Vanilla (500ml)\nStrawberry Swirl (500ml)',
-                                    qty: '8 Tubs\n4 Tubs',
-                                    date: '15 Oct, 2026',
-                                    status: 'Awaiting review',
-                                    statusClass: 'status-pending'
+                                    id: "RET-0105",
+                                    shop: "Meadow Mini Mart",
+                                    loc: "18 Park Lane, Colombo 05",
+                                    prod: "Classic Vanilla (500ml)\nStrawberry Swirl (500ml)",
+                                    qty: "8 Tubs\n4 Tubs",
+                                    date: "15 Oct, 2026",
+                                    status: "Awaiting review",
+                                    statusClass: "status-pending"
                                 },
                                 {
-                                    id: 'RET-0104',
-                                    shop: 'Harbour Stores',
-                                    loc: '24 Lake Road, Nugegoda',
-                                    prod: 'Chocolate Bliss (100ml)',
-                                    qty: '8 cups',
-                                    date: '15 Oct, 2026',
-                                    status: 'Awaiting review',
-                                    statusClass: 'status-pending'
+                                    id: "RET-0104",
+                                    shop: "Harbour Stores",
+                                    loc: "24 Lake Road, Nugegoda",
+                                    prod: "Chocolate Bliss (100ml)",
+                                    qty: "8 cups",
+                                    date: "15 Oct, 2026",
+                                    status: "Awaiting review",
+                                    statusClass: "status-pending"
                                 },
                                 {
-                                    id: 'RET-0103',
-                                    shop: 'Hilltop Grocers',
-                                    loc: '42 Hill Street, Kandy',
-                                    prod: 'Mint Chocolate (1l)',
-                                    qty: '8 tubs',
-                                    date: '15 Oct, 2026',
-                                    status: 'Reviewed',
-                                    statusClass: 'status-reviewed'
+                                    id: "RET-0103",
+                                    shop: "Hilltop Grocers",
+                                    loc: "42 Hill Street, Kandy",
+                                    prod: "Mint Chocolate (1l)",
+                                    qty: "8 tubs",
+                                    date: "15 Oct, 2026",
+                                    status: "Reviewed",
+                                    statusClass: "status-reviewed"
                                 },
                                 {
-                                    id: 'RET-0102',
-                                    shop: 'Orchard Corner',
-                                    loc: '8 Orchard Lane, Nugegoda',
-                                    prod: 'Mango Sorbet (100ml)\nClassic Vanilla (500ml)',
-                                    qty: '8 cups\n2 tubs',
-                                    date: '15 Oct, 2026',
-                                    status: 'Reviewed',
-                                    statusClass: 'status-reviewed'
+                                    id: "RET-0102",
+                                    shop: "Orchard Corner",
+                                    loc: "8 Orchard Lane, Nugegoda",
+                                    prod: "Mango Sorbet (100ml)\nClassic Vanilla (500ml)",
+                                    qty: "8 cups\n2 tubs",
+                                    date: "15 Oct, 2026",
+                                    status: "Reviewed",
+                                    statusClass: "status-reviewed"
                                 },
                                 {
-                                    id: 'RET-0101',
-                                    shop: 'Meadow Mini Mart',
-                                    loc: '18 Park Lane, Colombo 05',
-                                    prod: 'Strawberry Swirl (500ml)',
-                                    qty: '4 tubs',
-                                    date: '15 Oct, 2026',
-                                    status: 'Reviewed',
-                                    statusClass: 'status-reviewed'
+                                    id: "RET-0101",
+                                    shop: "Meadow Mini Mart",
+                                    loc: "18 Park Lane, Colombo 05",
+                                    prod: "Strawberry Swirl (500ml)",
+                                    qty: "4 tubs",
+                                    date: "15 Oct, 2026",
+                                    status: "Reviewed",
+                                    statusClass: "status-reviewed"
                                 }
                             ].map((row, index) => (
                                 <div key={index} className="history-row">

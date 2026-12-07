@@ -1,0 +1,136 @@
+.top-header {
+    min-height: 54px;
+    background-color: #eaf2ff;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 24px;
+    gap: 12px;
+    flex-shrink: 0;
+}
+
+.header-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.hamburger-btn {
+    display: none;
+    background: transparent;
+    border: none;
+    color: #1c44b2;
+    font-size: 1.15rem;
+    cursor: pointer;
+    padding: 6px;
+    border-radius: 6px;
+    align-items: center;
+    justify-content: center;
+}
+
+.hamburger-btn:hover {
+    background-color: #bbd0ff;
+}
+
+.status-indicator {
+    width: 22px;
+    height: 22px;
+    min-width: 22px;
+    background-color: #bbd0ff;
+    border-radius: 30%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.indicator-icon {
+    font-size: 11px;
+    color: #1c44b2;
+    display: flex;
+}
+
+.route-code {
+    font-size: 0.8rem;
+    font-weight: 700;
+    color: #1c44b2;
+    line-height: 1.2;
+}
+
+.route-subtext {
+    font-size: 0.65rem;
+    color: #1c44b2;
+    line-height: 1.2;
+}
+
+.header-right {
+    display: inline-flex;
+    flex-direction: row !important;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 10px;
+    flex-shrink: 0;
+}
+
+.user-info {
+    text-align: right;
+}
+
+.user-name {
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: #1c44b2;
+    line-height: 1.2;
+}
+
+.user-role {
+    font-size: 0.6rem;
+    color: #1c44b2;
+    letter-spacing: 0.5px;
+    line-height: 1.2;
+}
+
+.user-avatar-dot {
+    width: 32px;
+    height: 32px;
+    min-width: 32px;
+    flex-shrink: 0;
+    background-color: #bbd0ff;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #1c44b2;
+    font-size: 0.75rem;
+    font-weight: 700;
+}
+
+@media (max-width: 768px) {
+    .top-header {
+        position: sticky;
+        top: 0;
+        z-index: 70;
+        min-height: 54px;
+        padding: 8px 14px;
+    }
+
+    .hamburger-btn {
+        display: inline-flex;
+    }
+}
+
+@media (max-width: 480px) {
+    .top-header {
+        padding: 8px 10px;
+    }
+
+    .route-subtext,
+    .user-role {
+        display: none;
+    }
+
+    .route-code,
+    .user-name {
+        font-size: 0.75rem;
+    }
+}

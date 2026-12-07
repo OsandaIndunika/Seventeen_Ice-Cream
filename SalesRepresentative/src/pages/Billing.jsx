@@ -1,49 +1,51 @@
 import React, { useState, useEffect, useRef } from "react";
-import { useLocation, useNavigate } from 'react-router-dom';
-import './Billing.css';
-import './Navigation.css';
+import { useLocation, useNavigate } from "react-router-dom";
+import "./Billing.css";
+import Sidebar from "../components/Sidebar/Sidebar";
+import Header from "../components/Header/Header";
 import {
     FaMoneyBillWave,
     FaCreditCard,
     FaMoneyCheck,
-    FaSignOutAlt,
-    FaCircle,
-    FaFileInvoiceDollar,
-    FaChartLine,
-    FaReply,
     FaTimes,
     FaFileInvoice,
     FaPrint,
     FaCalendarAlt,
     FaUser,
-    FaBars,
     FaPlus,
     FaArrowLeft
-} from 'react-icons/fa';
+} from "react-icons/fa";
 
 const INITIAL_CATALOG = {
-    'Strawberry Tub (1L)': { price: '12.00', inventoryKey: 'STRAWBERRY' },
-    'Vanilla Tub (1L)': { price: '12.00', inventoryKey: 'VANILLA' },
-    'Mint Chip Tub (1L)': { price: '13.50', inventoryKey: 'MINT CHIP' },
-    'Chocolate Tub (1L)': { price: '12.50', inventoryKey: 'CHOCOLATE' }
+    "Strawberry Tub (1L)": { price: "12.00", inventoryKey: "STRAWBERRY" },
+    "Vanilla Tub (1L)": { price: "12.00", inventoryKey: "VANILLA" },
+    "Mint Chip Tub (1L)": { price: "13.50", inventoryKey: "MINT CHIP" },
+    "Chocolate Tub (1L)": { price: "12.50", inventoryKey: "CHOCOLATE" }
 };
 
 const INITIAL_INVENTORY = [
-    { name: 'STRAWBERRY', count: 14, max: 24, color: '#ff7b9c' },
-    { name: 'MINT CHIP', count: 8, max: 20, color: '#38d9a9' },
-    { name: 'VANILLA', count: 22, max: 26, color: '#ffe066' },
-    { name: 'CHOCOLATE', count: 5, max: 20, color: '#ff6b6b' }
+    { name: "STRAWBERRY", count: 14, max: 24, color: "#ff7b9c" },
+    { name: "MINT CHIP", count: 8, max: 20, color: "#38d9a9" },
+    { name: "VANILLA", count: 22, max: 26, color: "#ffe066" },
+    { name: "CHOCOLATE", count: 5, max: 20, color: "#ff6b6b" }
 ];
 
-const COLOR_OPTIONS = ['#ff7b9c', '#38d9a9', '#ffe066', '#ff6b6b', '#748ffc', '#ffa94d'];
+const COLOR_OPTIONS = ["#ff7b9c", "#38d9a9", "#ffe066", "#ff6b6b", "#748ffc", "#ffa94d"];
+
+const getLocalDateKey = (date = new Date()) => {
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, "0");
+    const day = String(date.getDate()).padStart(2, "0");
+    return `${year}-${month}-${day}`;
+};
 
 function Billing() {
-    const [activeTab, setActiveTab] = useState('Billing');
+    const [activeTab, setActiveTab] = useState("Billing");
     const processedBillIdsRef = useRef(new Set());
 
     const [itemCatalog, setItemCatalog] = useState(() => {
         try {
-            const saved = localStorage.getItem('lorryItemCatalog');
+            const saved = localStorage.getItem("lorryItemCatalog");
             return saved ? JSON.parse(saved) : INITIAL_CATALOG;
         } catch (e) {
             console.error(e);
@@ -53,7 +55,7 @@ function Billing() {
 
     const [inventoryItems, setInventoryItems] = useState(() => {
         try {
-            const saved = localStorage.getItem('lorryInventoryItems');
+            const saved = localStorage.getItem("lorryInventoryItems");
             return saved ? JSON.parse(saved) : INITIAL_INVENTORY;
         } catch (e) {
             console.error(e);
@@ -63,7 +65,7 @@ function Billing() {
 
     const [invoiceNumber, setInvoiceNumber] = useState(() => {
         try {
-            const saved = localStorage.getItem('lorryInvoiceNumber');
+            const saved = localStorage.getItem("lorryInvoiceNumber");
             return saved ? parseInt(saved, 10) : 28412;
         } catch (e) {
             console.error(e);
@@ -71,37 +73,35 @@ function Billing() {
         }
     });
 
-    const firstItemName = Object.keys(itemCatalog)[0] || 'Strawberry Tub (1L)';
+    const firstItemName = Object.keys(itemCatalog)[0] || "Strawberry Tub (1L)";
     const [selectedItem, setSelectedItem] = useState(firstItemName);
     const [quantity, setQuantity] = useState(1);
-    const [unitPrice, setUnitPrice] = useState(itemCatalog[firstItemName]?.price || '12.00');
+    const [unitPrice, setUnitPrice] = useState(itemCatalog[firstItemName]?.price || "12.00");
     const [currentOrder, setCurrentOrder] = useState([]);
-    const [paymentMethod, setPaymentMethod] = useState('Cash');
+    const [paymentMethod, setPaymentMethod] = useState("Cash");
     const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
     const navigate = useNavigate();
     const location = useLocation();
-    const [userName] = useState('Sarah Jenkis');
+    const [userName] = useState("Sarah Jenkis");
     const [isReceiptOpen, setIsReceiptOpen] = useState(false);
     const [completedBillData, setCompletedBillData] = useState(null);
 
-    // Quick Add modal & mode ('stock' | 'newItem')
     const [isQuickAddOpen, setIsQuickAddOpen] = useState(false);
-    const [quickAddMode, setQuickAddMode] = useState('stock');
+    const [quickAddMode, setQuickAddMode] = useState("stock");
     const [quickAddFlavor, setQuickAddFlavor] = useState(
-        inventoryItems[0]?.name || 'STRAWBERRY'
+        inventoryItems[0]?.name || "STRAWBERRY"
     );
     const [quickAddQty, setQuickAddQty] = useState(5);
 
-    // Add New Item form state (inside Quick Add modal)
-    const [newItemName, setNewItemName] = useState('');
-    const [newItemKey, setNewItemKey] = useState('');
-    const [newItemPrice, setNewItemPrice] = useState('12.00');
+    const [newItemName, setNewItemName] = useState("");
+    const [newItemKey, setNewItemKey] = useState("");
+    const [newItemPrice, setNewItemPrice] = useState("12.00");
     const [newItemInitialQty, setNewItemInitialQty] = useState(10);
-    const [newItemColor, setNewItemColor] = useState('#748ffc');
+    const [newItemColor, setNewItemColor] = useState("#748ffc");
 
     useEffect(() => {
         try {
-            localStorage.setItem('lorryInventoryItems', JSON.stringify(inventoryItems));
+            localStorage.setItem("lorryInventoryItems", JSON.stringify(inventoryItems));
         } catch (e) {
             console.error(e);
         }
@@ -109,7 +109,7 @@ function Billing() {
 
     useEffect(() => {
         try {
-            localStorage.setItem('lorryItemCatalog', JSON.stringify(itemCatalog));
+            localStorage.setItem("lorryItemCatalog", JSON.stringify(itemCatalog));
         } catch (e) {
             console.error(e);
         }
@@ -117,11 +117,54 @@ function Billing() {
 
     useEffect(() => {
         try {
-            localStorage.setItem('lorryInvoiceNumber', String(invoiceNumber));
+            localStorage.setItem("lorryInvoiceNumber", String(invoiceNumber));
         } catch (e) {
             console.error(e);
         }
     }, [invoiceNumber]);
+
+    const handleCreateBill = (newBillData) => {
+        const nowTime = new Date().toLocaleTimeString([], {
+            hour: "2-digit",
+            minute: "2-digit"
+        });
+        const todayKey = getLocalDateKey();
+
+        const billEntry = {
+            id: newBillData.id || `Bill #${Math.floor(4021 + Math.random() * 500)}`,
+            time: newBillData.time || nowTime,
+            items: newBillData.items,
+            payment: newBillData.payment || "Cash",
+            amount:
+                typeof newBillData.amount === "number"
+                    ? `$${newBillData.amount.toFixed(2)}`
+                    : newBillData.amount
+        };
+
+        try {
+            const savedDate = localStorage.getItem("fd_bills_date");
+            let existingToday = JSON.parse(localStorage.getItem("fd_today_bills") || "[]");
+            let existingPrev = JSON.parse(localStorage.getItem("fd_previous_bills") || "[]");
+
+            if (!Array.isArray(existingToday)) existingToday = [];
+            if (!Array.isArray(existingPrev)) existingPrev = [];
+
+            if (savedDate && savedDate !== todayKey) {
+                existingPrev = [...existingToday, ...existingPrev];
+                existingToday = [];
+                localStorage.setItem("fd_previous_bills", JSON.stringify(existingPrev));
+            }
+
+            const updatedToday = [billEntry, ...existingToday];
+            localStorage.setItem("fd_bills_date", todayKey);
+            localStorage.setItem("fd_today_bills", JSON.stringify(updatedToday));
+            window.dispatchEvent(new Event("fd_bills_updated"));
+        } catch (err) {
+            console.error("Failed to save bill to localStorage:", err);
+        }
+
+        return billEntry;
+    };
 
     const deductInventory = (items) => {
         if (!Array.isArray(items) || items.length === 0) return;
@@ -149,13 +192,13 @@ function Billing() {
         if (inventoryItems.length > 0 && !inventoryItems.some((i) => i.name === quickAddFlavor)) {
             setQuickAddFlavor(inventoryItems[0].name);
         }
-        setQuickAddMode('stock');
+        setQuickAddMode("stock");
         setIsQuickAddOpen(true);
     };
 
     const closeQuickAddModal = () => {
         setIsQuickAddOpen(false);
-        setQuickAddMode('stock');
+        setQuickAddMode("stock");
     };
 
     const handleQuickAddSubmit = (e) => {
@@ -185,7 +228,7 @@ function Billing() {
     const handleAddNewItemSubmit = (e) => {
         e.preventDefault();
         const trimmedName = newItemName.trim();
-        const cleanKey = (newItemKey.trim() || trimmedName.replace(/\s*\(.*?\)\s*/g, '')).toUpperCase();
+        const cleanKey = (newItemKey.trim() || trimmedName.replace(/\s*\(.*?\)\s*/g, "")).toUpperCase();
         const parsedPrice = parseFloat(newItemPrice);
         const parsedQty = parseInt(newItemInitialQty, 10);
 
@@ -240,9 +283,9 @@ function Billing() {
         setUnitPrice(formattedPrice);
         setQuickAddFlavor(cleanKey);
         setQuantity(1);
-        setNewItemName('');
-        setNewItemKey('');
-        setNewItemPrice('12.00');
+        setNewItemName("");
+        setNewItemKey("");
+        setNewItemPrice("12.00");
         setNewItemInitialQty(10);
         closeQuickAddModal();
     };
@@ -261,6 +304,19 @@ function Billing() {
         if (bill.items?.length) {
             deductInventory(bill.items);
         }
+
+        const formattedItems = Array.isArray(bill.items)
+            ? bill.items.map((item) => item.name || `${item.qty}x ${item.itemName}`).join(", ")
+            : String(bill.items || "");
+
+        handleCreateBill({
+            id: bill.id,
+            time: bill.time,
+            items: formattedItems,
+            payment: bill.paymentMethod || "Cash",
+            amount: Number(bill.total || 0)
+        });
+
         setIsReceiptOpen(true);
         setCurrentOrder([]);
         setInvoiceNumber((prev) => prev + 1);
@@ -294,7 +350,7 @@ function Billing() {
             return;
         }
 
-        const inventoryKey = itemCatalog[selectedItem]?.inventoryKey || '';
+        const inventoryKey = itemCatalog[selectedItem]?.inventoryKey || "";
         const invRecord = inventoryItems.find((inv) => inv.name === inventoryKey);
         const alreadyInOrderQty = currentOrder
             .filter((item) => item.inventoryKey === inventoryKey)
@@ -365,119 +421,24 @@ function Billing() {
         });
     };
 
-    const getUserInitials = (name) => {
-        if (!name) return '';
-        const parts = name.trim().split(' ');
-        if (parts.length >= 2) {
-            return (parts[0][0] + parts[1][0]).toUpperCase();
-        }
-        return name.substring(0, 2).toUpperCase();
-    };
-
-    const handleLogout = () => {
-        localStorage.removeItem('authToken');
-        sessionStorage.clear();
-
-        const confirmLogout = window.confirm("Are you sure you want to log out?");
-        if (!confirmLogout) return;
-        navigate('/');
-    };
-
     return (
         <div className="app-container">
-            <aside className={`sidebar ${isMobileMenuOpen ? 'mobile-open' : ''}`}>
-                <div className="brand">
-                    <img src="src/assets/logo.PNG" alt="logo" />
-                </div>
-
-                <nav className="nav-menu">
-                    <button
-                        type="button"
-                        className={`nav-item ${activeTab === 'Billing' ? 'active' : ''}`}
-                        onClick={() => {
-                            setActiveTab('Billing');
-                            setIsMobileMenuOpen(false);
-                        }}
-                    >
-                        <FaFileInvoiceDollar className="nav-icon" />
-                        <span>POS &amp; Billing</span>
-                        {activeTab === 'Billing' && <span className="active-dot"></span>}
-                    </button>
-
-                    <button
-                        type="button"
-                        className={`nav-item ${activeTab === 'Daily Reports' ? 'active' : ''}`}
-                        onClick={() => {
-                            setIsMobileMenuOpen(false);
-                            navigate('/dailyReports');
-                        }}
-                    >
-                        <FaChartLine className="nav-icon" />
-                        <span>Daily Reports</span>
-                    </button>
-
-                    <button
-                        type="button"
-                        className={`nav-item ${activeTab === 'Returns' ? 'active' : ''}`}
-                        onClick={() => {
-                            setIsMobileMenuOpen(false);
-                            navigate('/returns');
-                        }}
-                    >
-                        <FaReply className="nav-icon" />
-                        <span>Returns</span>
-                    </button>
-                </nav>
-
-                <div
-                    className="logout-btn"
-                    onClick={() => {
-                        setIsMobileMenuOpen(false);
-                        handleLogout();
-                    }}
-                >
-                    <FaSignOutAlt className="nav-icon" />
-                    <span>Logout</span>
-                </div>
-            </aside>
-
-            {isMobileMenuOpen && (
-                <div
-                    className="mobile-nav-backdrop"
-                    onClick={() => setIsMobileMenuOpen(false)}
-                />
-            )}
+            <Sidebar
+                activeTab={activeTab}
+                onSelectTab={setActiveTab}
+                isMobileMenuOpen={isMobileMenuOpen}
+                onCloseMobileMenu={() => setIsMobileMenuOpen(false)}
+            />
 
             <div className="main-wrapper">
-                <header className="top-header">
-                    <div className="header-left">
-                        <button
-                            type="button"
-                            className="hamburger-btn"
-                            aria-label="Toggle navigation menu"
-                            aria-expanded={isMobileMenuOpen}
-                            onClick={() => setIsMobileMenuOpen((prev) => !prev)}
-                        >
-                            <FaBars />
-                        </button>
-
-                        <div className="status-indicator">
-                            <span className="indicator-icon"><FaCircle /></span>
-                        </div>
-                        <div>
-                            <div className="route-code">LC-0710</div>
-                            <div className="route-subtext">Battaramulla Route</div>
-                        </div>
-                    </div>
-
-                    <div className="header-right">
-                        <div className="user-info">
-                            <div className="user-name">{userName}</div>
-                            <div className="user-role">DELIVERY MANAGER</div>
-                        </div>
-                        <span className="user-avatar-dot">{getUserInitials(userName)}</span>
-                    </div>
-                </header>
+                <Header
+                    title="LC-0710"
+                    subtitle="Battaramulla Route"
+                    userName={userName}
+                    userRole="DELIVERY MANAGER"
+                    isMobileMenuOpen={isMobileMenuOpen}
+                    onToggleMobileMenu={() => setIsMobileMenuOpen((prev) => !prev)}
+                />
 
                 <main className="dashboard-content">
                     <section className="inventory-section">
@@ -488,7 +449,7 @@ function Billing() {
                                 className="quick-add-btn"
                                 onClick={openQuickAddModal}
                             >
-                                <FaPlus style={{ marginRight: '4px', fontSize: '0.68rem' }} />
+                                <FaPlus style={{ marginRight: "4px", fontSize: "0.68rem" }} />
                                 Quick Add
                             </button>
                         </div>
@@ -500,7 +461,7 @@ function Billing() {
                                     <div key={idx} className="inventory-card">
                                         <div className="inventory-card-label">{item.name}</div>
                                         <div className="inventory-card-count">
-                                            {String(item.count).padStart(2, '0')} Tubs
+                                            {String(item.count).padStart(2, "0")} Tubs
                                         </div>
                                         <div className="progress-bar-bg">
                                             <div
@@ -548,7 +509,7 @@ function Billing() {
                                 <input
                                     type="text"
                                     value={`$ ${unitPrice}`}
-                                    onChange={(e) => setUnitPrice(e.target.value.replace('$ ', ''))}
+                                    onChange={(e) => setUnitPrice(e.target.value.replace("$ ", ""))}
                                 />
                             </div>
                         </div>
@@ -571,12 +532,12 @@ function Billing() {
                                 currentOrder.map((orderItem) => (
                                     <div key={orderItem.id} className="order-item-row">
                                         <span>
-                                            {orderItem.name}{' '}
+                                            {orderItem.name}{" "}
                                             <small className="unit-rate-hint">
                                                 (@ ${orderItem.unitPrice.toFixed(2)})
                                             </small>
                                         </span>
-                                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                                        <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
                                             <span className="order-item-price">{orderItem.price}</span>
                                             <button
                                                 type="button"
@@ -601,24 +562,24 @@ function Billing() {
                         <div className="payment-options">
                             <button
                                 type="button"
-                                className={`payment-btn cash ${paymentMethod === 'Cash' ? 'active' : ''}`}
-                                onClick={() => handleGoToPayment('/cash', 'Cash')}
+                                className={`payment-btn cash ${paymentMethod === "Cash" ? "active" : ""}`}
+                                onClick={() => handleGoToPayment("/cash", "Cash")}
                             >
                                 <span className="icon"><FaMoneyBillWave /></span> Cash
                             </button>
 
                             <button
                                 type="button"
-                                className={`payment-btn credit ${paymentMethod === 'Credit' ? 'active' : ''}`}
-                                onClick={() => handleGoToPayment('/credit', 'Credit')}
+                                className={`payment-btn credit ${paymentMethod === "Credit" ? "active" : ""}`}
+                                onClick={() => handleGoToPayment("/credit", "Credit")}
                             >
                                 <span className="icon"><FaCreditCard /></span> Credit
                             </button>
 
                             <button
                                 type="button"
-                                className={`payment-btn cheque ${paymentMethod === 'Cheque' ? 'active' : ''}`}
-                                onClick={() => handleGoToPayment('/cheque', 'Cheque')}
+                                className={`payment-btn cheque ${paymentMethod === "Cheque" ? "active" : ""}`}
+                                onClick={() => handleGoToPayment("/cheque", "Cheque")}
                             >
                                 <span className="icon"><FaMoneyCheck /></span> Cheque
                             </button>
@@ -629,7 +590,6 @@ function Billing() {
                         </div>
                     </section>
 
-                    {/* Quick Add Modal (includes "Add New Item" inside) */}
                     {isQuickAddOpen && (
                         <div
                             className="receipt-modal-overlay"
@@ -641,9 +601,9 @@ function Billing() {
                             >
                                 <div className="quick-add-header">
                                     <h3>
-                                        {quickAddMode === 'stock'
-                                            ? 'Quick Add Lorry Stock'
-                                            : 'Add New Item'}
+                                        {quickAddMode === "stock"
+                                            ? "Quick Add Lorry Stock"
+                                            : "Add New Item"}
                                     </h3>
                                     <button
                                         type="button"
@@ -655,7 +615,7 @@ function Billing() {
                                     </button>
                                 </div>
 
-                                {quickAddMode === 'stock' ? (
+                                {quickAddMode === "stock" ? (
                                     <form onSubmit={handleQuickAddSubmit}>
                                         <div className="form-group">
                                             <label>FLAVOR / ITEM</label>
@@ -686,9 +646,9 @@ function Billing() {
                                         <button
                                             type="button"
                                             className="add-new-item-inside-btn"
-                                            onClick={() => setQuickAddMode('newItem')}
+                                            onClick={() => setQuickAddMode("newItem")}
                                         >
-                                            <FaPlus style={{ marginRight: '6px' }} />
+                                            <FaPlus style={{ marginRight: "6px" }} />
                                             Add New Item
                                         </button>
 
@@ -760,7 +720,7 @@ function Billing() {
                                                     <button
                                                         key={hex}
                                                         type="button"
-                                                        className={`color-swatch ${newItemColor === hex ? 'selected' : ''}`}
+                                                        className={`color-swatch ${newItemColor === hex ? "selected" : ""}`}
                                                         style={{ backgroundColor: hex }}
                                                         onClick={() => setNewItemColor(hex)}
                                                         aria-label={`Select color ${hex}`}
@@ -773,9 +733,9 @@ function Billing() {
                                             <button
                                                 type="button"
                                                 className="quick-cancel-btn"
-                                                onClick={() => setQuickAddMode('stock')}
+                                                onClick={() => setQuickAddMode("stock")}
                                             >
-                                                <FaArrowLeft style={{ marginRight: '6px' }} />
+                                                <FaArrowLeft style={{ marginRight: "6px" }} />
                                                 Back
                                             </button>
                                             <button type="submit" className="quick-submit-btn">
@@ -836,7 +796,7 @@ function Billing() {
                                         <strong>${Number(completedBillData.total).toFixed(2)}</strong>
                                     </div>
 
-                                    {completedBillData.paymentMethod === 'Cash' && (
+                                    {completedBillData.paymentMethod === "Cash" && (
                                         <>
                                             <div className="receipt-summary-row">
                                                 <span>Received from Customer:</span>
@@ -849,7 +809,7 @@ function Billing() {
                                         </>
                                     )}
 
-                                    {completedBillData.paymentMethod === 'Credit' && (
+                                    {completedBillData.paymentMethod === "Credit" && (
                                         <>
                                             <div className="receipt-summary-row">
                                                 <span>Received from Customer:</span>
@@ -861,16 +821,16 @@ function Billing() {
                                             </div>
                                             <div className="receipt-summary-row">
                                                 <span>Settle Date:</span>
-                                                <strong>{completedBillData.settleDate || '-'}</strong>
+                                                <strong>{completedBillData.settleDate || "-"}</strong>
                                             </div>
                                         </>
                                     )}
 
-                                    {completedBillData.paymentMethod === 'Cheque' && (
+                                    {completedBillData.paymentMethod === "Cheque" && (
                                         <>
                                             <div className="receipt-summary-row">
                                                 <span>Cheque Date:</span>
-                                                <strong>{completedBillData.chequeDate || '-'}</strong>
+                                                <strong>{completedBillData.chequeDate || "-"}</strong>
                                             </div>
                                             {completedBillData.chequeImage && (
                                                 <div className="receipt-cheque-preview">
