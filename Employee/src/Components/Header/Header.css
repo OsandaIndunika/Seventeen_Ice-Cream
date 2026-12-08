@@ -13,10 +13,10 @@
   padding: 18px 28px;
   margin-bottom: 10px;
 
-  background: #f6fafa;
-  border-bottom: 1px solid #dcebe8;
+  background: #ffffff;
+  border-bottom: 1px solid #e2e8f0;
 
-  box-shadow: 0 3px 15px rgba(28, 80, 75, 0.05);
+  box-shadow: 0 3px 15px rgba(15, 23, 42, 0.05);
 
   font-family: Inter, "Segoe UI", system-ui, sans-serif;
   box-sizing: border-box;
@@ -38,7 +38,7 @@
 
 .employee-header-title {
   margin: 0;
-  color: #203c42;
+  color: #0f172a;
   font-size: 19px;
   font-weight: 650;
   letter-spacing: -0.3px;
@@ -47,7 +47,7 @@
 
 .employee-header-description {
   margin: 0;
-  color: #819498;
+  color: #64748b;
   font-size: 12px;
   font-weight: 400;
   line-height: 1.5;
@@ -67,18 +67,23 @@
 
   background: linear-gradient(
     115deg,
-    #e9f9f4,
-    #d7f2e9
+    #eff6ff,
+    #dbeafe
   );
 
-  border: 1px solid #c8e9df;
+  border: 1px solid #bfdbfe;
   border-radius: 30px;
 
-  color: #238b7a;
+  color: #1d4ed8;
   font-size: 13px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+.employee-header-center svg {
+  color: #2563eb;
+  flex-shrink: 0;
 }
 
 .employee-header-center p {
@@ -107,32 +112,34 @@
 
 .employee-header-user-info h4 {
   margin: 0;
-  color: #203c42;
+  color: #1e293b;
   font-size: 14px;
   font-weight: 700;
 }
 
 .employee-header-user-info span {
-  color: #819498;
+  color: #64748b;
   font-size: 10px;
   font-weight: 500;
   text-transform: uppercase;
   letter-spacing: 0.5px;
 }
 
-/* PROFILE IMAGE */
+/* =========================
+   PROFILE IMAGE
+========================= */
 
 .employee-profile-image,
 .employee-profile-placeholder {
   width: 44px;
   height: 44px;
 
-  border: 3px solid #d7f2e9;
+  border: 3px solid #bfdbfe;
   border-radius: 50%;
 
   flex-shrink: 0;
 
-  box-shadow: 0 3px 10px rgba(35, 139, 122, 0.12);
+  box-shadow: 0 3px 10px rgba(37, 99, 235, 0.12);
 
   transition:
     transform 0.2s ease,
@@ -148,14 +155,15 @@
   align-items: center;
   justify-content: center;
 
-  background: #fce6ef;
-  color: #d33b81;
+  background: #dbeafe;
+  color: #2563eb;
 }
 
 .employee-profile-image:hover,
 .employee-profile-placeholder:hover {
   transform: scale(1.06);
-  box-shadow: 0 5px 14px rgba(35, 139, 122, 0.2);
+
+  box-shadow: 0 5px 14px rgba(37, 99, 235, 0.2);
 }
 
 /* =========================
@@ -250,5 +258,22 @@
 
   .employee-header-user-info {
     display: none;
+  }
+}
+
+/* =========================
+   REDUCED MOTION
+========================= */
+
+@media (prefers-reduced-motion: reduce) {
+
+  .employee-profile-image,
+  .employee-profile-placeholder {
+    transition: none;
+  }
+
+  .employee-profile-image:hover,
+  .employee-profile-placeholder:hover {
+    transform: none;
   }
 }

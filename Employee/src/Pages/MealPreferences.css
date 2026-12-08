@@ -1,14 +1,19 @@
 
-/* PAGE BODY */
+/* =========================
+   PAGE BODY
+========================= */
 
 .meal-page-body {
   width: 100%;
   min-width: 0;
   padding: 28px;
-  background: #f6fafa;
+  background: #f1f5f9;
+  box-sizing: border-box;
 }
 
-/* MONTH FILTER */
+/* =========================
+   MONTH FILTER
+========================= */
 
 .meal-page-heading {
   display: flex;
@@ -26,20 +31,44 @@
 .meal-date-field label {
   font-size: 12px;
   font-weight: 600;
-  color: #527b78;
+  color: #475569;
 }
 
 .meal-month-filter input,
 .meal-date-field input {
   padding: 10px 12px;
-  border: 1px solid #dcebe8;
+
+  border: 1px solid #cbd5e1;
   border-radius: 9px;
+
   background: #ffffff;
-  color: #244842;
+  color: #1e293b;
+
   font-size: 13px;
+  font-family: inherit;
+
+  cursor: pointer;
+
+  transition:
+    border-color 0.2s ease,
+    box-shadow 0.2s ease;
 }
 
-/* SUMMARY CARDS */
+.meal-month-filter input:hover,
+.meal-date-field input:hover {
+  border-color: #93c5fd;
+}
+
+.meal-month-filter input:focus,
+.meal-date-field input:focus {
+  outline: none;
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+}
+
+/* =========================
+   SUMMARY CARDS
+========================= */
 
 .meal-summary-grid {
   display: grid;
@@ -52,75 +81,112 @@
   min-width: 0;
   min-height: 165px;
   padding: 20px;
-  border: 1px solid #e3eeeb;
+
+  border: 1px solid #e2e8f0;
   border-radius: 15px;
+
   background: #ffffff;
-  box-shadow: 0 3px 12px rgba(35, 75, 70, 0.04);
+
+  box-shadow: 0 3px 12px rgba(15, 23, 42, 0.05);
+
+  transition:
+    transform 0.2s ease,
+    box-shadow 0.2s ease,
+    border-color 0.2s ease;
+}
+
+.meal-summary-card:hover {
+  transform: translateY(-3px);
+  border-color: #bfdbfe;
+  box-shadow: 0 7px 20px rgba(37, 99, 235, 0.10);
 }
 
 .meal-summary-icon {
   display: flex;
   align-items: center;
   justify-content: center;
+
   width: 44px;
   height: 44px;
+
   margin-bottom: 16px;
   border-radius: 12px;
 }
 
 .meal-summary-card p {
   margin: 0 0 7px;
+
   font-size: 13px;
-  color: #6b8581;
+  font-weight: 500;
+  color: #64748b;
 }
 
 .meal-summary-card h2 {
   margin: 0;
+
   font-size: clamp(17px, 1.7vw, 26px);
   font-weight: 700;
-  color: #244842;
+  color: #0f172a;
+
   overflow-wrap: anywhere;
 }
 
 .meal-card-description {
   display: block;
   margin-top: 8px;
+
   font-size: 11px;
-  color: #91a19f;
+  color: #64748b;
 }
 
-/* CARD COLORS */
+/* =========================
+   CARD ICON COLORS
+========================= */
+
+/* PREFERENCES RECORDED */
 
 .meal-summary-card.green .meal-summary-icon {
-  background: #e5f6f0;
-  color: #168a77;
+  background: #dbeafe;
+  color: #2563eb;
 }
+
+/* MEAL REQUIRED DAYS */
 
 .meal-summary-card.pink .meal-summary-icon {
-  background: #fce6ef;
-  color: #d33b81;
+  background: #e0f2fe;
+  color: #0369a1;
 }
+
+/* NO MEAL DAYS */
 
 .meal-summary-card.blue .meal-summary-icon {
-  background: #e9eeff;
-  color: #6373c6;
+  background: #e0e7ff;
+  color: #4338ca;
 }
+
+/* ESTIMATED ALLOWANCE */
 
 .meal-summary-card.orange .meal-summary-icon {
-  background: #fff1df;
-  color: #c48a35;
+  background: #eff6ff;
+  color: #1e40af;
 }
 
-/* COMMON SECTIONS */
+/* =========================
+   COMMON SECTIONS
+========================= */
 
 .meal-preference-section,
 .meal-history-section {
   min-width: 0;
   padding: 24px;
   margin-bottom: 28px;
-  border: 1px solid #e3eeeb;
+
+  border: 1px solid #e2e8f0;
   border-radius: 15px;
+
   background: #ffffff;
+
+  box-shadow: 0 3px 12px rgba(15, 23, 42, 0.04);
 }
 
 .meal-section-header,
@@ -129,6 +195,7 @@
   justify-content: space-between;
   align-items: center;
   gap: 12px;
+
   margin-bottom: 24px;
 }
 
@@ -137,54 +204,74 @@
   display: flex;
   align-items: flex-start;
   gap: 12px;
-  color: #168a77;
+
+  color: #2563eb;
+}
+
+.meal-section-title svg,
+.meal-history-title svg {
+  flex-shrink: 0;
 }
 
 .meal-section-title h2,
 .meal-history-title h2 {
   margin: 0;
+
   font-size: 19px;
   font-weight: 700;
-  color: #244842;
+  color: #0f172a;
 }
 
 .meal-section-title p,
 .meal-history-title p {
   margin: 5px 0 0;
+
   font-size: 12px;
-  color: #7c9692;
+  color: #64748b;
 }
 
-/* DATE FIELD */
+/* =========================
+   DATE FIELD
+========================= */
 
 .meal-date-field {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: 7px;
+
   margin-bottom: 22px;
 }
 
-/* CHOICE CARDS */
+/* =========================
+   CHOICE CARDS
+========================= */
 
 .meal-choice-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 18px;
+
   margin-bottom: 20px;
 }
 
 .meal-choice-card {
   position: relative;
+
   display: flex;
   align-items: flex-start;
   gap: 15px;
+
   min-width: 0;
   padding: 20px;
-  border: 2px solid #e3eeeb;
+
+  border: 2px solid #e2e8f0;
   border-radius: 14px;
+
   background: #ffffff;
+
   cursor: pointer;
+
   transition:
     border-color 0.2s ease,
     background 0.2s ease,
@@ -192,137 +279,191 @@
 }
 
 .meal-choice-card:hover {
-  border-color: #8ad3bd;
+  border-color: #93c5fd;
+  background: #f8fafc;
 }
 
 .meal-choice-card.selected {
-  border-color: #168a77;
-  background: #f3fcf8;
-  box-shadow: 0 3px 12px rgba(22, 138, 119, 0.07);
+  border-color: #2563eb;
+  background: #eff6ff;
+
+  box-shadow: 0 3px 12px rgba(37, 99, 235, 0.08);
+}
+
+.meal-choice-card:focus-within {
+  outline: 2px solid #93c5fd;
+  outline-offset: 3px;
 }
 
 .meal-choice-card input[type="radio"] {
   position: absolute;
   top: 17px;
   right: 17px;
+
   width: 17px;
   height: 17px;
-  accent-color: #168a77;
+
+  accent-color: #2563eb;
+  cursor: pointer;
 }
 
 .meal-choice-icon {
   display: flex;
   align-items: center;
   justify-content: center;
+
   flex-shrink: 0;
+
   width: 48px;
   height: 48px;
+
   border-radius: 12px;
 }
 
+/* MEAL REQUIRED ICON */
+
 .meal-choice-icon.green {
-  background: #e5f6f0;
-  color: #168a77;
+  background: #dbeafe;
+  color: #2563eb;
 }
 
+/* NO MEAL ICON */
+
 .meal-choice-icon.pink {
-  background: #fce6ef;
-  color: #d33b81;
+  background: #e0e7ff;
+  color: #4338ca;
 }
 
 .meal-choice-content {
   min-width: 0;
-  padding-right: 14px;
+  padding-right: 24px;
 }
 
 .meal-choice-content h3 {
   margin: 0 0 8px;
+
   font-size: 15px;
   font-weight: 700;
-  color: #244842;
+  color: #0f172a;
 }
 
 .meal-choice-content p {
   margin: 0 0 13px;
+
   font-size: 12px;
   line-height: 1.6;
-  color: #7c9692;
+  color: #64748b;
 }
 
 .meal-choice-tag {
   display: inline-flex;
+
   padding: 6px 11px;
   border-radius: 20px;
+
   font-size: 11px;
   font-weight: 600;
 }
 
 .meal-choice-tag.green {
-  background: #e5f6f0;
-  color: #168a77;
+  background: #dbeafe;
+  color: #1d4ed8;
 }
 
 .meal-choice-tag.pink {
-  background: #fce6ef;
-  color: #d33b81;
+  background: #e0e7ff;
+  color: #4338ca;
 }
 
-/* ALLOWANCE INFO */
+/* =========================
+   ALLOWANCE INFO
+========================= */
 
 .meal-allowance-info {
   display: flex;
   align-items: flex-start;
   gap: 12px;
+
   padding: 15px;
   margin-bottom: 18px;
-  border: 1px solid #d5e8fc;
+
+  border: 1px solid #bfdbfe;
   border-radius: 11px;
-  background: #f1f7ff;
-  color: #5275a3;
+
+  background: #eff6ff;
+  color: #1e40af;
 }
 
 .meal-allowance-info svg {
   flex-shrink: 0;
+  color: #2563eb;
 }
 
 .meal-allowance-info p {
   margin: 0;
+
   font-size: 12px;
   line-height: 1.7;
 }
 
-/* EXISTING PREFERENCE */
+.meal-allowance-info strong {
+  color: #1d4ed8;
+}
+
+/* =========================
+   EXISTING PREFERENCE
+========================= */
 
 .meal-existing-info {
   padding: 12px 15px;
   margin-bottom: 16px;
+
+  border: 1px solid #e2e8f0;
   border-radius: 10px;
-  background: #f7faf9;
-  color: #527b78;
+
+  background: #f8fafc;
+  color: #475569;
+
   font-size: 12px;
 }
 
-/* MESSAGES */
+.meal-existing-info strong {
+  color: #1e293b;
+}
+
+/* =========================
+   FEEDBACK MESSAGES
+========================= */
 
 .meal-message {
   padding: 12px 15px;
   margin: 0 0 18px;
+
   border-radius: 10px;
+
   font-size: 12px;
   font-weight: 600;
 }
 
+/* SUCCESS MESSAGE */
+
 .meal-message.success {
-  background: #e5f6f0;
-  color: #168a77;
+  background: #dcfce7;
+  color: #15803d;
+  border: 1px solid #bbf7d0;
 }
+
+/* ERROR MESSAGE */
 
 .meal-message.error {
-  background: #ffe8ec;
-  color: #c62842;
+  background: #fee2e2;
+  color: #b91c1c;
+  border: 1px solid #fecaca;
 }
 
-/* SAVE BUTTON */
+/* =========================
+   SAVE BUTTON
+========================= */
 
 .meal-form-actions {
   display: flex;
@@ -334,105 +475,177 @@
   align-items: center;
   justify-content: center;
   gap: 9px;
+
   padding: 12px 22px;
+
   border: none;
   border-radius: 10px;
-  background: #168a77;
+
+  background: #2563eb;
   color: #ffffff;
+
   font-size: 13px;
   font-weight: 600;
+  font-family: inherit;
+
   cursor: pointer;
-  transition: background 0.2s ease;
+
+  box-shadow: 0 3px 8px rgba(37, 99, 235, 0.15);
+
+  transition:
+    background 0.2s ease,
+    box-shadow 0.2s ease,
+    transform 0.2s ease;
 }
 
 .meal-save-btn:hover {
-  background: #117463;
+  background: #1d4ed8;
+  box-shadow: 0 5px 12px rgba(37, 99, 235, 0.22);
 }
 
-/* HISTORY */
+.meal-save-btn:active {
+  transform: translateY(1px);
+}
+
+.meal-save-btn:focus-visible {
+  outline: 3px solid #93c5fd;
+  outline-offset: 3px;
+}
+
+.meal-save-btn:disabled {
+  background: #94a3b8;
+  cursor: not-allowed;
+  box-shadow: none;
+  transform: none;
+}
+
+/* =========================
+   HISTORY
+========================= */
 
 .meal-history-count {
   padding: 7px 12px;
   border-radius: 20px;
-  background: #e5f6f0;
-  color: #168a77;
+
+  background: #dbeafe;
+  color: #1d4ed8;
+
   font-size: 12px;
   font-weight: 600;
+
   white-space: nowrap;
 }
+
+/* =========================
+   HISTORY TABLE
+========================= */
 
 .meal-table-wrapper {
   width: 100%;
   overflow-x: auto;
+
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 #f1f5f9;
 }
 
 .meal-table {
   width: 100%;
   min-width: 600px;
+
   border-collapse: collapse;
   text-align: left;
 }
 
 .meal-table th {
   padding: 14px 12px;
-  background: #f0f8f6;
-  color: #527b78;
+
+  background: #eff6ff;
+  color: #1e40af;
+
   font-size: 12px;
   font-weight: 600;
 }
 
 .meal-table td {
   padding: 15px 12px;
-  border-bottom: 1px solid #edf2f0;
-  color: #526b68;
+
+  border-bottom: 1px solid #e2e8f0;
+
+  color: #475569;
   font-size: 13px;
 }
 
-.meal-table tbody tr:hover {
-  background: #f9fcfb;
+.meal-table tbody tr {
+  transition: background 0.15s ease;
 }
+
+.meal-table tbody tr:hover {
+  background: #f8fafc;
+}
+
+.meal-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+/* =========================
+   PREFERENCE STATUS
+========================= */
 
 .meal-status {
   display: inline-flex;
   align-items: center;
+
   padding: 6px 11px;
   border-radius: 20px;
+
   font-size: 11px;
   font-weight: 600;
+
   white-space: nowrap;
 }
 
+/* MEAL REQUIRED */
+
 .meal-status.required {
-  background: #e5f6f0;
-  color: #168a77;
+  background: #dbeafe;
+  color: #1d4ed8;
 }
 
+/* NO MEAL */
+
 .meal-status.no-meal {
-  background: #fce6ef;
-  color: #d33b81;
+  background: #e0e7ff;
+  color: #4338ca;
 }
+
+/* EMPTY TABLE */
 
 .meal-empty-row {
   padding: 35px !important;
   text-align: center;
-  color: #7c9692 !important;
+  color: #64748b !important;
 }
 
-/* RESPONSIVE */
+/* =========================
+   TABLET RESPONSIVE
+========================= */
 
 @media (max-width: 1200px) {
+
   .meal-summary-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
 @media (max-width: 900px) {
+
   .meal-choice-grid {
     grid-template-columns: 1fr;
   }
 }
 
 @media (max-width: 768px) {
+
   .meal-page-body {
     padding: 18px;
   }
@@ -443,7 +656,12 @@
   }
 }
 
+/* =========================
+   MOBILE RESPONSIVE
+========================= */
+
 @media (max-width: 600px) {
+
   .meal-summary-grid {
     grid-template-columns: 1fr;
   }
@@ -460,5 +678,26 @@
 
   .meal-save-btn {
     width: 100%;
+  }
+}
+
+/* =========================
+   REDUCED MOTION
+========================= */
+
+@media (prefers-reduced-motion: reduce) {
+
+  .meal-summary-card,
+  .meal-choice-card,
+  .meal-save-btn,
+  .meal-month-filter input,
+  .meal-date-field input,
+  .meal-table tbody tr {
+    transition: none;
+  }
+
+  .meal-summary-card:hover,
+  .meal-save-btn:active {
+    transform: none;
   }
 }

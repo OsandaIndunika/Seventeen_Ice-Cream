@@ -7,26 +7,16 @@
     display: flex;
     width: 100%;
     min-height: 100vh;
-    background: #F3F7FF;
-    color: #1E2B4B;
+    background: #f1f5f9;
+    color: #0f172a;
     font-family: Inter, "Segoe UI", system-ui, sans-serif;
 }
 
-.delivery-page .app-header {
-    background: #FFFFFF;
-    border-bottom-color: #E1EAF5;
-}
 
-.delivery-page .header-left p,
-.delivery-page .header-right h4 {
-    color: #1E2B4B;
-}
 
-.delivery-page .header-center {
-    border-color: #DCE7F7;
-    background: #F3F7FF;
-    color: #43536F;
-}
+
+
+
 
 .delivery-page .main-content {
     flex: 1;
@@ -61,11 +51,11 @@
     min-height: 112px;
     box-sizing: border-box;
     padding: 20px 24px;
-    border-radius: 14px;
-    border: 1px solid #E1EAF5;
-    background: #FFFFFF;
-    color: #1E2B4B;
-    box-shadow: 0 5px 18px rgba(30, 43, 75, 0.06);
+    border-radius: 15px;
+    border: 1px solid #e2e8f0;
+    background: #ffffff;
+    color: #0f172a;
+    box-shadow: 0 5px 18px rgba(15, 23, 42, 0.05);
 
     display: flex;
     flex-direction: column;
@@ -78,7 +68,7 @@
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.05em;
-    color: #667085;
+    color: #64748b;
 }
 
 .delivery-summary-value {
@@ -89,7 +79,7 @@
 
 .delivery-summary-detail {
     font-size: 12px;
-    color: #667085;
+    color: #64748b;
 }
 
 /* ========================================
@@ -101,11 +91,11 @@
     min-width: 0;
     box-sizing: border-box;
     padding: 22px;
-    background: #FFFFFF;
-    border-radius: 14px;
-    border: 1px solid #E1EAF5;
-    color: #1E2B4B;
-    box-shadow: 0 5px 18px rgba(30, 43, 75, 0.06);
+    background: #ffffff;
+    border-radius: 15px;
+    border: 1px solid #e2e8f0;
+    color: #0f172a;
+    box-shadow: 0 5px 18px rgba(15, 23, 42, 0.05);
 }
 
 .vehicle-sales-heading {
@@ -114,14 +104,14 @@
 
 .vehicle-sales-heading h2 {
     margin: 0;
-    color: #1E2B4B;
+    color: #0f172a;
     font-size: 1.08rem;
     font-weight: 700;
 }
 
 .vehicle-sales-heading p {
     margin: 6px 0 0;
-    color: #667085;
+    color: #64748b;
     font-size: 0.85rem;
     line-height: 1.5;
 }
@@ -141,14 +131,14 @@
     border-collapse: collapse;
     text-align: left;
     white-space: nowrap;
-    background: #FFFFFF;
+    background: #ffffff;
 }
 
 .vehicle-sales-table th {
     padding: 12px 14px;
-    border-bottom: 1px solid #DCE7F7;
-    background: #EAF3FF;
-    color: #43536F;
+    border-bottom: 1px solid #e2e8f0;
+    background: #eff6ff;
+    color: #1e40af;
     font-size: 0.73rem;
     font-weight: 700;
     text-transform: uppercase;
@@ -157,13 +147,13 @@
 
 .vehicle-sales-table td {
     padding: 18px 14px;
-    border-bottom: 1px solid #E6EDF7;
+    border-bottom: 1px solid #e2e8f0;
     color: #334155;
     font-size: 0.85rem;
 }
 
 .vehicle-sales-table tbody tr:hover {
-    background: #F7FAFF;
+    background: #f8fafc;
 }
 
 .vehicle-sales-table tbody tr:last-child td {
@@ -179,11 +169,11 @@
     min-width: 0;
     box-sizing: border-box;
     padding: 22px;
-    background: #FFFFFF;
-    border-radius: 14px;
-    border: 1px solid #E1EAF5;
-    color: #1E2B4B;
-    box-shadow: 0 5px 18px rgba(30, 43, 75, 0.06);
+    background: #ffffff;
+    border-radius: 15px;
+    border: 1px solid #e2e8f0;
+    color: #0f172a;
+    box-shadow: 0 5px 18px rgba(15, 23, 42, 0.05);
 }
 
 .weekly-sales-heading {
@@ -192,14 +182,14 @@
 
 .weekly-sales-heading h2 {
     margin: 0;
-    color: #1E2B4B;
+    color: #0f172a;
     font-size: 1.08rem;
     font-weight: 700;
 }
 
 .weekly-sales-heading p {
     margin: 6px 0 0;
-    color: #667085;
+    color: #64748b;
     font-size: 0.85rem;
     line-height: 1.5;
 }
@@ -215,35 +205,35 @@
 }
 
 .weekly-sales-chart .recharts-cartesian-grid line {
-    stroke: #DCE7F7;
+    stroke: #e2e8f0;
 }
 
 .weekly-sales-chart .recharts-cartesian-axis-line,
 .weekly-sales-chart .recharts-cartesian-axis-tick-line {
-    stroke: #A9C4FF;
+    stroke: #60a5fa;
 }
 
 .weekly-sales-chart .recharts-cartesian-axis-tick text {
-    fill: #667085;
+    fill: #64748b;
 }
 
 .weekly-sales-chart .recharts-bar-rectangle path {
-    fill: #A9C4FF;
+    fill: #60a5fa;
 }
 
 .weekly-sales-chart .recharts-line-curve,
 .weekly-sales-chart .recharts-line-dot {
-    stroke: #3554FF;
+    stroke: #1e40af;
 }
 
 .weekly-sales-chart .recharts-line-dot {
-    fill: #3554FF;
+    fill: #1e40af;
 }
 
 .weekly-sales-chart .recharts-default-tooltip {
-    border: 1px solid #DCE7F7 !important;
+    border: 1px solid #e2e8f0 !important;
     border-radius: 8px;
-    background: #FFFFFF !important;
+    background: #ffffff !important;
     box-shadow: 0 4px 14px rgba(30, 43, 75, 0.1);
 }
 
@@ -339,11 +329,11 @@
     min-width: 0;
     box-sizing: border-box;
     padding: 22px;
-    background: #FFFFFF;
-    border-radius: 14px;
-    border: 1px solid #E1EAF5;
-    color: #1E2B4B;
-    box-shadow: 0 5px 18px rgba(30, 43, 75, 0.06);
+    background: #ffffff;
+    border-radius: 15px;
+    border: 1px solid #e2e8f0;
+    color: #0f172a;
+    box-shadow: 0 5px 18px rgba(15, 23, 42, 0.05);
 }
 
 .shop-distribution-heading {
@@ -352,14 +342,14 @@
 
 .shop-distribution-heading h2 {
     margin: 0;
-    color: #1E2B4B;
+    color: #0f172a;
     font-size: 1.08rem;
     font-weight: 700;
 }
 
 .shop-distribution-heading p {
     margin: 6px 0 0;
-    color: #667085;
+    color: #64748b;
     font-size: 0.85rem;
 }
 
@@ -375,14 +365,14 @@
     border-collapse: collapse;
     text-align: left;
     white-space: nowrap;
-    background: #FFFFFF;
+    background: #ffffff;
 }
 
 .shop-distribution-table th {
     padding: 12px 14px;
-    border-bottom: 1px solid #DCE7F7;
-    background: #EAF3FF;
-    color: #43536F;
+    border-bottom: 1px solid #e2e8f0;
+    background: #eff6ff;
+    color: #1e40af;
     font-size: 0.73rem;
     font-weight: 700;
     text-transform: uppercase;
@@ -390,13 +380,13 @@
 
 .shop-distribution-table td {
     padding: 16px 14px;
-    border-bottom: 1px solid #E6EDF7;
+    border-bottom: 1px solid #e2e8f0;
     font-size: 0.85rem;
     color: #334155;
 }
 
 .shop-distribution-table tbody tr:hover {
-    background: #F7FAFF;
+    background: #f8fafc;
 }
 
 .shop-distribution-table tbody tr:last-child td {
@@ -456,24 +446,24 @@
     min-width: 150px;
     max-width: 240px;
     padding: 10px 12px;
-    border: 1px solid #d5d9ff;
+    border: 1px solid #cbd5e1;
     border-radius: 8px;
     background: #ffffff;
-    color: #233b40;
+    color: #1e293b;
     font-size: 13px;
     cursor: pointer;
     outline: none;
 }
 
 .shop-distribution-filters select:focus {
-    border-color: #3554FF;
-    box-shadow: 0 0 0 3px rgba(53, 84, 255, 0.14);
+    border-color: #2563eb;
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
 }
 
 .distribution-empty {
     text-align: center;
     padding: 24px !important;
-    color: #667085;
+    color: #64748b;
 }
 
 /* Date Filter */
@@ -484,10 +474,10 @@
     min-width: 150px;
     max-width: 240px;
     padding: 10px 12px;
-    border: 1px solid #d5d9ff;
+    border: 1px solid #cbd5e1;
     border-radius: 8px;
     background: #ffffff;
-    color: #233b40;
+    color: #1e293b;
     font-size: 13px;
     outline: none;
     cursor: pointer;
@@ -503,8 +493,8 @@
 }
 
 .distribution-date-filter:focus {
-    border-color: #3554FF;
-    box-shadow: 0 0 0 3px rgba(53, 84, 255, 0.14);
+    border-color: #2563eb;
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
 }
 
 
@@ -518,13 +508,13 @@
     flex-wrap: wrap;
     gap: 12px;
     margin-bottom: 16px;
-    color: #667085;
+    color: #64748b;
     font-size: 13px;
 }
 
 .distribution-results strong {
     font-size: 14px;
-    color: #1E2B4B;
+    color: #0f172a;
 }
 
 /* Clear Filters Button */
@@ -535,10 +525,10 @@
     justify-content: center;
     gap: 8px;
     padding: 10px 16px;
-    border: 1px solid #3554FF;
+    border: 1px solid #2563eb;
     border-radius: 8px;
-    background: #3554FF;
-    color: #FFFFFF;
+    background: #2563eb;
+    color: #ffffff;
     font-size: 13px;
     font-weight: 600;
     cursor: pointer;
@@ -546,7 +536,7 @@
 }
 
 .distribution-clear-btn:hover {
-    background: #2C49DC;
+    background: #1d4ed8;
 }
 
 .distribution-clear-btn svg {
@@ -564,10 +554,29 @@
 
 .delivery-summary-top svg {
     flex-shrink: 0;
-    color: #3554FF;
+    color: #2563eb;
     opacity: 0.9;
 }
 
 .delivery-summary-label {
     line-height: 1.4;
+}
+
+/* Consistent sizing and interaction states */
+.delivery-page * { box-sizing: border-box; }
+.delivery-summary-card { transition: transform 160ms ease, box-shadow 160ms ease, border-color 160ms ease; }
+.delivery-summary-card:hover { transform: translateY(-3px); border-color: #bfdbfe; box-shadow: 0 6px 16px rgba(37,99,235,.08); }
+.delivery-summary-value { overflow-wrap: anywhere; }
+.shop-distribution-table-wrap { min-width: 0; }
+.shop-distribution-table { min-width: 760px; }
+.vehicle-sales-table { min-width: 650px; }
+.distribution-results { background: #f8fafc; padding: 12px 14px; border-radius: 9px; }
+.distribution-results strong { color: #1d4ed8; }
+.delivery-page .distribution-clear-btn:focus-visible { outline: 3px solid #93c5fd; outline-offset: 2px; }
+@media (max-width: 600px) {
+  .shop-distribution-filters select, .distribution-date-filter, .distribution-clear-btn { flex: 1 1 100%; min-width: 0; max-width: none; width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .delivery-summary-card, .distribution-clear-btn { transition: none; }
+  .delivery-summary-card:hover { transform: none; }
 }

@@ -63,3 +63,39 @@ button {
 a {
   text-decoration: none;
 }
+/* =========================
+   SHARED EMPLOYEE LAYOUT
+========================= */
+
+.employee-app-container {
+  display: flex;
+  width: 100%;
+  min-height: 100vh;
+  background: #f1f5f9;
+}
+
+.employee-main-content {
+  flex: 1;
+  min-width: 0;
+  min-height: 100vh;
+  background: #f1f5f9;
+}
+
+.employee-dashboard-body {
+  width: 100%;
+  min-width: 0;
+  padding: 28px;
+  box-sizing: border-box;
+}
+
+@media (max-width: 1024px) {
+  .employee-dashboard-body {
+    padding: 20px;
+  }
+}
+
+@media (max-width: 600px) {
+  .employee-dashboard-body {
+    padding: 15px;
+  }
+}

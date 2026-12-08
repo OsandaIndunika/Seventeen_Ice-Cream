@@ -1,6 +1,5 @@
 import { createRoot } from 'react-dom/client'
 import './index.css'
-import App from './App.jsx'
 import EditPrice from './Pages/EditPrice.jsx'
 import Production from './Pages/Production.jsx'
 import Employees from './Pages/Employees.jsx'

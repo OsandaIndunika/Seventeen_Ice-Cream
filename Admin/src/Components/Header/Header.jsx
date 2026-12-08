@@ -5,13 +5,16 @@ import adminImage from '../../assets/admin.jpg'
 
 function Header(props) {
     const [currentTime, setCurrentTime] = useState(new Date());
+
     useEffect(() => {
         const timer = setInterval(() => {
             setCurrentTime(new Date());
         }, 1000);
 
+        //cleanup function
         return () => clearInterval(timer);
     }, []);
+
     return (
         <>
             <div className='app-header'>

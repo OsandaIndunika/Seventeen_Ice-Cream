@@ -1,14 +1,20 @@
 
-/* PAGE BODY */
+/* =========================
+   PAGE BODY
+========================= */
 
 .leave-page-body {
   width: 100%;
   min-width: 0;
   padding: 28px;
-  background: #f6fafa;
+
+  background: #f1f5f9;
+  box-sizing: border-box;
 }
 
-/* MONTH FILTER */
+/* =========================
+   MONTH FILTER
+========================= */
 
 .leave-page-heading {
   display: flex;
@@ -26,19 +32,41 @@
 .leave-month-filter label {
   font-size: 12px;
   font-weight: 600;
-  color: #527b78;
+  color: #475569;
 }
 
 .leave-month-filter input {
   padding: 10px 12px;
-  border: 1px solid #dcebe8;
+
+  border: 1px solid #cbd5e1;
   border-radius: 9px;
+
   background: #ffffff;
-  color: #244842;
+  color: #1e293b;
+
   font-size: 13px;
+  font-family: inherit;
+
+  cursor: pointer;
+
+  transition:
+    border-color 0.2s ease,
+    box-shadow 0.2s ease;
 }
 
-/* SUMMARY GRID */
+.leave-month-filter input:hover {
+  border-color: #93c5fd;
+}
+
+.leave-month-filter input:focus {
+  outline: none;
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+}
+
+/* =========================
+   SUMMARY GRID
+========================= */
 
 .leave-summary-grid {
   display: grid;
@@ -47,88 +75,128 @@
   margin-bottom: 28px;
 }
 
-/* SUMMARY CARDS */
+/* =========================
+   SUMMARY CARDS
+========================= */
 
 .leave-summary-card {
   min-width: 0;
   min-height: 165px;
   padding: 20px;
-  border: 1px solid #e3eeeb;
+
+  border: 1px solid #e2e8f0;
   border-radius: 15px;
+
   background: #ffffff;
-  box-shadow: 0 3px 12px rgba(35, 75, 70, 0.04);
+
+  box-shadow: 0 3px 12px rgba(15, 23, 42, 0.05);
+
+  transition:
+    transform 0.2s ease,
+    box-shadow 0.2s ease,
+    border-color 0.2s ease;
+}
+
+.leave-summary-card:hover {
+  transform: translateY(-3px);
+  border-color: #bfdbfe;
+
+  box-shadow: 0 7px 20px rgba(37, 99, 235, 0.10);
 }
 
 .leave-summary-icon {
   display: flex;
   align-items: center;
   justify-content: center;
+
   width: 44px;
   height: 44px;
+
   margin-bottom: 16px;
   border-radius: 12px;
 }
 
 .leave-summary-card p {
   margin: 0 0 7px;
+
   font-size: 13px;
-  color: #6b8581;
+  font-weight: 500;
+  color: #64748b;
 }
 
 .leave-summary-card h2 {
   display: flex;
   align-items: baseline;
   gap: 7px;
+
   margin: 0;
+
   font-size: 27px;
   font-weight: 700;
-  color: #244842;
+  color: #0f172a;
 }
 
 .leave-days-label {
   font-size: 12px;
   font-weight: 500;
-  color: #91a19f;
+  color: #64748b;
 }
 
 .leave-card-description {
   display: block;
   margin-top: 7px;
+
   font-size: 11px;
-  color: #91a19f;
+  color: #64748b;
 }
 
-/* CARD COLORS */
+/* =========================
+   CARD ICON COLORS
+========================= */
+
+/* TOTAL LEAVE ALLOWANCE */
 
 .leave-summary-card.green .leave-summary-icon {
-  background: #e5f6f0;
-  color: #168a77;
+  background: #dbeafe;
+  color: #2563eb;
 }
+
+/* LEAVES TAKEN */
 
 .leave-summary-card.pink .leave-summary-icon {
-  background: #fce6ef;
-  color: #d33b81;
+  background: #e0f2fe;
+  color: #0369a1;
 }
+
+/* REMAINING LEAVES */
 
 .leave-summary-card.blue .leave-summary-icon {
-  background: #e9eeff;
-  color: #6373c6;
+  background: #e0e7ff;
+  color: #4338ca;
 }
+
+/* THIS MONTH LEAVES */
 
 .leave-summary-card.orange .leave-summary-icon {
-  background: #fff1df;
-  color: #c48a35;
+  background: #eff6ff;
+  color: #1e40af;
 }
 
-/* LEAVE BALANCE SECTION */
+/* =========================
+   LEAVE BALANCE SECTION
+========================= */
 
 .leave-balance-section {
   min-width: 0;
   padding: 24px;
   margin-bottom: 28px;
-  border: 1px solid #e3eeeb;
+
+  border: 1px solid #e2e8f0;
   border-radius: 15px;
+
   background: #ffffff;
+
+  box-shadow: 0 3px 12px rgba(15, 23, 42, 0.04);
 }
 
 .leave-section-header {
@@ -136,6 +204,7 @@
   justify-content: space-between;
   align-items: center;
   gap: 12px;
+
   margin-bottom: 25px;
 }
 
@@ -143,26 +212,32 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  color: #168a77;
+
+  color: #2563eb;
 }
 
 .leave-section-title h2 {
   margin: 0;
+
   font-size: 19px;
   font-weight: 700;
-  color: #244842;
+  color: #0f172a;
 }
 
 .leave-year-badge {
   padding: 7px 13px;
   border-radius: 20px;
-  background: #e5f6f0;
-  color: #168a77;
+
+  background: #dbeafe;
+  color: #1d4ed8;
+
   font-size: 12px;
   font-weight: 600;
 }
 
-/* BALANCE DETAILS */
+/* =========================
+   BALANCE DETAILS
+========================= */
 
 .leave-balance-details {
   display: flex;
@@ -178,25 +253,31 @@
 
 .leave-balance-info > div {
   padding: 18px;
+
   border-radius: 12px;
-  background: #f9fcfb;
-  border: 1px solid #e3eeeb;
+  border: 1px solid #e2e8f0;
+
+  background: #f8fafc;
 }
 
 .leave-balance-info p {
   margin: 0 0 10px;
+
   font-size: 12px;
-  color: #6b8581;
+  color: #64748b;
 }
 
 .leave-balance-info h3 {
   margin: 0;
+
   font-size: 21px;
   font-weight: 700;
-  color: #244842;
+  color: #0f172a;
 }
 
-/* PROGRESS BAR */
+/* =========================
+   PROGRESS BAR
+========================= */
 
 .leave-progress-container {
   width: 100%;
@@ -206,48 +287,64 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
+
   margin-bottom: 10px;
 }
 
 .leave-progress-label span {
   font-size: 13px;
   font-weight: 600;
-  color: #527b78;
+  color: #475569;
+}
+
+.leave-progress-label span:last-child {
+  color: #2563eb;
 }
 
 .leave-progress-bar {
   width: 100%;
   height: 12px;
+
   overflow: hidden;
   border-radius: 20px;
-  background: #e5f6f0;
+
+  background: #dbeafe;
 }
 
 .leave-progress-fill {
   height: 100%;
   border-radius: 20px;
+
   background: linear-gradient(
     90deg,
-    #5cc9ad,
-    #168a77
+    #60a5fa,
+    #2563eb
   );
+
   transition: width 0.3s ease;
 }
 
 .leave-progress-note {
   margin: 10px 0 0;
+
   font-size: 12px;
-  color: #91a19f;
+  color: #64748b;
 }
 
-/* HISTORY SECTION */
+/* =========================
+   HISTORY SECTION
+========================= */
 
 .leave-history-section {
   min-width: 0;
   padding: 22px;
-  border: 1px solid #e3eeeb;
+
+  border: 1px solid #e2e8f0;
   border-radius: 15px;
+
   background: #ffffff;
+
+  box-shadow: 0 3px 12px rgba(15, 23, 42, 0.04);
 }
 
 .leave-history-heading {
@@ -255,6 +352,7 @@
   justify-content: space-between;
   align-items: center;
   gap: 12px;
+
   margin-bottom: 20px;
 }
 
@@ -262,120 +360,165 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  color: #168a77;
+
+  color: #2563eb;
 }
 
 .leave-history-title h2 {
   margin: 0;
+
   font-size: 19px;
   font-weight: 700;
-  color: #244842;
+  color: #0f172a;
 }
 
 .leave-history-title p {
   margin: 5px 0 0;
+
   font-size: 12px;
-  color: #7c9692;
+  color: #64748b;
 }
 
 .leave-history-count {
   padding: 7px 12px;
   border-radius: 20px;
-  background: #e5f6f0;
-  color: #168a77;
+
+  background: #dbeafe;
+  color: #1d4ed8;
+
   font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
 }
 
-/* LEAVE TABLE */
+/* =========================
+   LEAVE TABLE
+========================= */
 
 .leave-table-wrapper {
   width: 100%;
   overflow-x: auto;
+
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 #f1f5f9;
 }
 
 .leave-table {
   width: 100%;
   min-width: 700px;
+
   border-collapse: collapse;
   text-align: left;
 }
 
 .leave-table th {
   padding: 14px 12px;
-  background: #f0f8f6;
-  color: #527b78;
+
+  background: #eff6ff;
+  color: #1e40af;
+
   font-size: 12px;
   font-weight: 600;
 }
 
 .leave-table td {
   padding: 15px 12px;
-  border-bottom: 1px solid #edf2f0;
-  color: #526b68;
+
+  border-bottom: 1px solid #e2e8f0;
+
+  color: #475569;
   font-size: 13px;
 }
 
-.leave-table tbody tr:hover {
-  background: #f9fcfb;
+.leave-table tbody tr {
+  transition: background 0.15s ease;
 }
 
-/* STATUS BADGES */
+.leave-table tbody tr:hover {
+  background: #f8fafc;
+}
+
+.leave-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+/* =========================
+   STATUS BADGES
+========================= */
 
 .leave-status {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+
   padding: 6px 10px;
   border-radius: 20px;
+
   font-size: 11px;
   font-weight: 600;
   white-space: nowrap;
 }
 
+/* APPROVED */
+
 .leave-status.approved {
-  background: #e5f6f0;
-  color: #168a77;
+  background: #dcfce7;
+  color: #15803d;
 }
+
+/* PENDING */
 
 .leave-status.pending {
-  background: #fff1df;
-  color: #b7791f;
+  background: #fef3c7;
+  color: #92400e;
 }
 
+/* REJECTED */
+
 .leave-status.rejected {
-  background: #ffe4e8;
-  color: #c62842;
+  background: #fee2e2;
+  color: #b91c1c;
 }
+
+/* EMPTY TABLE */
 
 .leave-empty-row {
   padding: 35px !important;
   text-align: center;
-  color: #7c9692 !important;
+  color: #64748b !important;
 }
 
-/* RESPONSIVE */
+/* =========================
+   TABLET RESPONSIVE
+========================= */
 
 @media (max-width: 1200px) {
+
   .leave-summary-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
 @media (max-width: 900px) {
+
   .leave-balance-info {
     grid-template-columns: 1fr;
   }
 }
 
 @media (max-width: 768px) {
+
   .leave-page-body {
     padding: 18px;
   }
 }
 
+/* =========================
+   MOBILE RESPONSIVE
+========================= */
+
 @media (max-width: 600px) {
+
   .leave-summary-grid {
     grid-template-columns: 1fr;
   }
@@ -387,5 +530,23 @@
 
   .leave-history-heading {
     align-items: flex-start;
+  }
+}
+
+/* =========================
+   REDUCED MOTION
+========================= */
+
+@media (prefers-reduced-motion: reduce) {
+
+  .leave-summary-card,
+  .leave-month-filter input,
+  .leave-progress-fill,
+  .leave-table tbody tr {
+    transition: none;
+  }
+
+  .leave-summary-card:hover {
+    transform: none;
   }
 }

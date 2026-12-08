@@ -1,36 +1,47 @@
 
-/* PAGE BODY */
+/* =========================
+   PAGE BODY
+========================= */
 
 .attendance-page-body {
   width: 100%;
   min-width: 0;
   padding: 28px;
-  background: #f6fafa;
+
+  background: #f1f5f9;
+  box-sizing: border-box;
 }
 
-/* PAGE HEADING */
+/* =========================
+   PAGE HEADING
+========================= */
 
 .attendance-page-heading {
-   display: flex;
+  display: flex;
   justify-content: flex-end;
   align-items: center;
+
   margin-bottom: 25px;
 }
 
 .attendance-page-heading h1 {
   margin: 0;
+
   font-size: 25px;
   font-weight: 700;
-  color: #244842;
+  color: #0f172a;
 }
 
 .attendance-page-heading p {
   margin: 7px 0 0;
+
   font-size: 13px;
-  color: #7c9692;
+  color: #64748b;
 }
 
-/* MONTH FILTER */
+/* =========================
+   MONTH FILTER
+========================= */
 
 .attendance-month-filter {
   display: flex;
@@ -40,93 +51,159 @@
 
 .attendance-month-filter label {
   font-size: 12px;
-  color: #527b78;
   font-weight: 600;
+  color: #475569;
 }
 
 .attendance-month-filter input {
   padding: 10px 12px;
-  border: 1px solid #dcebe8;
+
+  border: 1px solid #cbd5e1;
   border-radius: 9px;
+
   background: #ffffff;
-  color: #244842;
+  color: #1e293b;
+
   font-size: 13px;
+  font-family: inherit;
+
+  cursor: pointer;
+
+  transition:
+    border-color 0.2s ease,
+    box-shadow 0.2s ease;
 }
 
-/* SUMMARY GRID */
+.attendance-month-filter input:hover {
+  border-color: #93c5fd;
+}
+
+.attendance-month-filter input:focus {
+  outline: none;
+  border-color: #2563eb;
+
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+}
+
+/* =========================
+   SUMMARY GRID
+========================= */
 
 .attendance-summary-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 18px;
+
   margin-bottom: 28px;
 }
 
-/* SUMMARY CARDS */
+/* =========================
+   SUMMARY CARDS
+========================= */
 
 .attendance-summary-card {
   min-width: 0;
   min-height: 150px;
   padding: 20px;
-  border: 1px solid #e3eeeb;
+
+  border: 1px solid #e2e8f0;
   border-radius: 15px;
+
   background: #ffffff;
-  box-shadow: 0 3px 12px rgba(35, 75, 70, 0.04);
+
+  box-shadow: 0 3px 12px rgba(15, 23, 42, 0.05);
+
+  transition:
+    transform 0.2s ease,
+    box-shadow 0.2s ease,
+    border-color 0.2s ease;
+}
+
+.attendance-summary-card:hover {
+  transform: translateY(-3px);
+  border-color: #bfdbfe;
+
+  box-shadow: 0 7px 20px rgba(37, 99, 235, 0.10);
 }
 
 .attendance-summary-icon {
   display: flex;
   justify-content: center;
   align-items: center;
+
   width: 44px;
   height: 44px;
+
   border-radius: 12px;
   margin-bottom: 18px;
 }
 
 .attendance-summary-card p {
   margin: 0 0 7px;
+
   font-size: 13px;
-  color: #6b8581;
+  font-weight: 500;
+  color: #64748b;
 }
 
 .attendance-summary-card h2 {
   margin: 0;
+
   font-size: 26px;
   font-weight: 700;
-  color: #244842;
+  line-height: 1.2;
+
+  color: #0f172a;
+
+  overflow-wrap: anywhere;
 }
 
-/* CARD COLORS */
+/* =========================
+   CARD ICON COLORS
+========================= */
+
+/* PRESENT DAYS */
 
 .attendance-summary-card.green .attendance-summary-icon {
-  background: #e5f6f0;
-  color: #168a77;
+  background: #dbeafe;
+  color: #2563eb;
 }
+
+/* LATE ARRIVALS */
 
 .attendance-summary-card.pink .attendance-summary-icon {
-  background: #fce6ef;
-  color: #d33b81;
+  background: #e0f2fe;
+  color: #0369a1;
 }
+
+/* EARLY DEPARTURES */
 
 .attendance-summary-card.orange .attendance-summary-icon {
-  background: #fff1df;
-  color: #c48a35;
+  background: #eff6ff;
+  color: #1e40af;
 }
+
+/* TOTAL WORK HOURS */
 
 .attendance-summary-card.blue .attendance-summary-icon {
-  background: #e9eeff;
-  color: #6373c6;
+  background: #e0e7ff;
+  color: #4338ca;
 }
 
-/* RECORD SECTION */
+/* =========================
+   RECORD SECTION
+========================= */
 
 .attendance-record-section {
   min-width: 0;
   padding: 22px;
+
   background: #ffffff;
-  border: 1px solid #e3eeeb;
+
+  border: 1px solid #e2e8f0;
   border-radius: 15px;
+
+  box-shadow: 0 3px 12px rgba(15, 23, 42, 0.04);
 }
 
 .attendance-record-header {
@@ -134,116 +211,165 @@
   justify-content: space-between;
   align-items: center;
   gap: 12px;
+
   margin-bottom: 20px;
 }
 
 .attendance-record-header h2 {
   margin: 0;
+
   font-size: 19px;
   font-weight: 700;
-  color: #244842;
+  color: #0f172a;
 }
 
 .attendance-record-header p {
   margin: 5px 0 0;
-  color: #7c9692;
+
+  color: #64748b;
   font-size: 12px;
 }
 
 .attendance-record-count {
   padding: 7px 12px;
   border-radius: 20px;
-  background: #e5f6f0;
-  color: #168a77;
+
+  background: #dbeafe;
+  color: #1d4ed8;
+
   font-size: 12px;
   font-weight: 600;
+
   white-space: nowrap;
 }
 
-/* TABLE */
+/* =========================
+   ATTENDANCE TABLE
+========================= */
 
 .attendance-table-wrapper {
   width: 100%;
   overflow-x: auto;
+
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 #f1f5f9;
 }
 
 .attendance-table {
   width: 100%;
   min-width: 700px;
+
   border-collapse: collapse;
   text-align: left;
 }
 
 .attendance-table th {
   padding: 14px 12px;
-  background: #f0f8f6;
-  color: #527b78;
+
+  background: #eff6ff;
+  color: #1e40af;
+
   font-size: 12px;
   font-weight: 600;
 }
 
 .attendance-table td {
   padding: 15px 12px;
-  border-bottom: 1px solid #edf2f0;
-  color: #526b68;
+
+  border-bottom: 1px solid #e2e8f0;
+
+  color: #475569;
   font-size: 13px;
 }
 
-.attendance-table tbody tr:hover {
-  background: #f9fcfb;
+.attendance-table tbody tr {
+  transition: background 0.15s ease;
 }
 
-/* STATUS BADGES */
+.attendance-table tbody tr:hover {
+  background: #f8fafc;
+}
+
+.attendance-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+/* =========================
+   STATUS BADGES
+========================= */
 
 .attendance-status {
   display: inline-block;
+
   padding: 6px 10px;
   border-radius: 20px;
+
   font-size: 11px;
   font-weight: 600;
+
   white-space: nowrap;
 }
 
+/* ON TIME */
+
 .attendance-status.ontime {
-  background: #e5f6f0;
-  color: #168a77;
+  background: #dcfce7;
+  color: #15803d;
 }
+
+/* LATE ARRIVAL */
 
 .attendance-status.late {
-  background: #ffe4e8;
-  color: #c62842;
+  background: #fee2e2;
+  color: #b91c1c;
 }
+
+/* EARLY DEPARTURE */
 
 .attendance-status.early {
-  background: #fff1df;
-  color: #b7791f;
+  background: #fef3c7;
+  color: #92400e;
 }
+
+/* NOT CHECKED OUT */
 
 .attendance-status.pending {
-  background: #e9eeff;
-  color: #6373c6;
+  background: #dbeafe;
+  color: #1d4ed8;
 }
 
+/* ABSENT */
+
 .attendance-status.absent {
-  background: #f1f2f4;
-  color: #737b83;
+  background: #f1f5f9;
+  color: #475569;
 }
+
+/* =========================
+   EMPTY TABLE
+========================= */
 
 .attendance-empty {
   padding: 35px !important;
+
   text-align: center;
-  color: #7c9692 !important;
+  color: #64748b !important;
 }
 
-/* TABLET */
+/* =========================
+   TABLET RESPONSIVE
+========================= */
 
 @media (max-width: 1200px) {
+
   .attendance-summary-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+
 }
 
 @media (max-width: 768px) {
+
   .attendance-page-body {
     padding: 18px;
   }
@@ -256,11 +382,15 @@
   .attendance-summary-grid {
     gap: 12px;
   }
+
 }
 
-/* MOBILE */
+/* =========================
+   MOBILE RESPONSIVE
+========================= */
 
 @media (max-width: 600px) {
+
   .attendance-summary-grid {
     grid-template-columns: 1fr;
   }
@@ -268,4 +398,28 @@
   .attendance-record-section {
     padding: 14px;
   }
+
+  .attendance-record-header {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+
+}
+
+/* =========================
+   REDUCED MOTION
+========================= */
+
+@media (prefers-reduced-motion: reduce) {
+
+  .attendance-summary-card,
+  .attendance-month-filter input,
+  .attendance-table tbody tr {
+    transition: none;
+  }
+
+  .attendance-summary-card:hover {
+    transform: none;
+  }
+
 }

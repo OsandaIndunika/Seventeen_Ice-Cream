@@ -4,9 +4,9 @@ import { House, IceCreamCone, CircleDollarSign, Store, Truck, UserGroup, Boxes, 
 import SidebarElements from './SidebarElements'
 import logo from '../../assets/logo.PNG'
 
-function SideBar(props) {
+function SideBar() {
     return (
-        <>
+        
             <div className='sidebar'>
                 <div className='logo-section'>
                     <img src={logo} alt="Seventeen Ice Cream" className="sidebar-logo" />
@@ -54,7 +54,7 @@ function SideBar(props) {
                     
                 </button>
             </div>
-        </>
+        
     )
 }
 

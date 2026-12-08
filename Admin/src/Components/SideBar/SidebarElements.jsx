@@ -6,7 +6,7 @@ function SidebarElements(props) {
     return (
          <NavLink
             to={props.path}
-            end={props.path === "/"}
+            // end={props.path === "/"}
             className={({ isActive }) =>
                 isActive ? 'sidebar-button active' : 'sidebar-button'
             }
