@@ -6,6 +6,93 @@
     width: 100%;
 }
 
+/* --- Sales Vehicles Section --- */
+.vehicles-section {
+    margin-bottom: 16px;
+}
+
+.vehicles-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+}
+
+.vehicles-title {
+    font-size: 0.72rem;
+    font-weight: 700;
+    color: #1736A8;
+    letter-spacing: 0.5px;
+}
+
+.vehicles-hint {
+    font-size: 0.7rem;
+    color: #64748b;
+}
+
+.vehicles-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 12px;
+}
+
+.vehicle-card {
+    background: #ffffff;
+    border: 2px solid #e2e8f0;
+    border-radius: 10px;
+    padding: 12px 16px;
+    text-align: left;
+    cursor: pointer;
+    transition: border-color 0.2s ease, background-color 0.2s ease, box-shadow 0.2s ease;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+}
+
+.vehicle-card:hover {
+    border-color: #93b4e8;
+    background-color: #f8fbff;
+}
+
+.vehicle-card.selected {
+    border-color: #1736A8;
+    background-color: #eef4ff;
+    box-shadow: 0 4px 12px rgba(23, 54, 168, 0.12);
+}
+
+.vehicle-card-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 4px;
+}
+
+.vehicle-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.9rem;
+    font-weight: 700;
+    color: #1736A8;
+}
+
+.vehicle-tubs-pill {
+    background: #ffffff;
+    color: #102a63;
+    border: 1px solid #cbd5e1;
+    border-radius: 999px;
+    padding: 2px 10px;
+    font-size: 0.72rem;
+    font-weight: 700;
+}
+
+.vehicle-route {
+    font-size: 0.76rem;
+    color: #475569;
+    font-weight: 500;
+}
+
 /* --- Inventory Section --- */
 .inventory-section {
     margin-bottom: 16px;
@@ -207,6 +294,12 @@
     font-size: 0.85rem;
     color: #333;
     outline: none;
+}
+
+.readonly-price-input {
+    background-color: #f1f5f9 !important;
+    color: #475569 !important;
+    cursor: default;
 }
 
 .form-row {
@@ -587,6 +680,12 @@
     .payment-btn {
         padding: 12px 6px;
         font-size: 0.75rem;
+    }
+}
+
+@media (max-width: 600px) {
+    .vehicles-grid {
+        grid-template-columns: 1fr;
     }
 }
 

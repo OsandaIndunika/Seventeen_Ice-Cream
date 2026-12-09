@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useRef } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import "./Billing.css";
-import Sidebar from "../components/Sidebar/Sidebar";
-import Header from "../components/Header/Header";
+import Sidebar from "../Components/Sidebar/Sidebar";
+import Header from "../Components/Header/Header";
 import {
     FaMoneyBillWave,
     FaCreditCard,
@@ -13,22 +13,45 @@ import {
     FaCalendarAlt,
     FaUser,
     FaPlus,
-    FaArrowLeft
+    FaArrowLeft,
+    FaTruck
 } from "react-icons/fa";
 
+// temporary data
 const INITIAL_CATALOG = {
-    "Strawberry Tub (1L)": { price: "12.00", inventoryKey: "STRAWBERRY" },
-    "Vanilla Tub (1L)": { price: "12.00", inventoryKey: "VANILLA" },
-    "Mint Chip Tub (1L)": { price: "13.50", inventoryKey: "MINT CHIP" },
-    "Chocolate Tub (1L)": { price: "12.50", inventoryKey: "CHOCOLATE" }
+    "Strawberry Tub (1L)": { price: "1200.00", inventoryKey: "STRAWBERRY" },
+    "Vanilla Tub (1L)": { price: "1200.00", inventoryKey: "VANILLA" },
+    "Mint Chip Tub (1L)": { price: "1350.00", inventoryKey: "MINT CHIP" },
+    "Chocolate Tub (1L)": { price: "1250.00", inventoryKey: "CHOCOLATE" }
 };
 
-const INITIAL_INVENTORY = [
-    { name: "STRAWBERRY", count: 14, max: 24, color: "#ff7b9c" },
-    { name: "MINT CHIP", count: 8, max: 20, color: "#38d9a9" },
-    { name: "VANILLA", count: 22, max: 26, color: "#ffe066" },
-    { name: "CHOCOLATE", count: 5, max: 20, color: "#ff6b6b" }
+const SALES_VEHICLES = [
+    {
+        id: "LC-0710",
+        label: "LC-0710",
+        route: "Battaramulla Route"
+    },
+    {
+        id: "WP-4829",
+        label: "WP-4829",
+        route: "Nugegoda Route"
+    }
 ];
+
+const INITIAL_INVENTORY_BY_VEHICLE = {
+    "LC-0710": [
+        { name: "STRAWBERRY", count: 14, max: 24, color: "#ff7b9c" },
+        { name: "MINT CHIP", count: 8, max: 20, color: "#38d9a9" },
+        { name: "VANILLA", count: 22, max: 26, color: "#ffe066" },
+        { name: "CHOCOLATE", count: 5, max: 20, color: "#ff6b6b" }
+    ],
+    "WP-4829": [
+        { name: "STRAWBERRY", count: 18, max: 24, color: "#ff7b9c" },
+        { name: "MINT CHIP", count: 15, max: 20, color: "#38d9a9" },
+        { name: "VANILLA", count: 12, max: 26, color: "#ffe066" },
+        { name: "CHOCOLATE", count: 16, max: 20, color: "#ff6b6b" }
+    ]
+};
 
 const COLOR_OPTIONS = ["#ff7b9c", "#38d9a9", "#ffe066", "#ff6b6b", "#748ffc", "#ffa94d"];
 
@@ -42,7 +65,26 @@ const getLocalDateKey = (date = new Date()) => {
 function Billing() {
     const [activeTab, setActiveTab] = useState("Billing");
     const processedBillIdsRef = useRef(new Set());
+    const navigate = useNavigate();
+    const location = useLocation();
 
+    // Selected sales vehicle
+    const [selectedVehicleId, setSelectedVehicleId] = useState(() => {
+        try {
+            const saved = localStorage.getItem("lorrySelectedVehicle");
+            const validIds = SALES_VEHICLES.map((v) => v.id);
+            return saved && validIds.includes(saved) ? saved : SALES_VEHICLES[0].id;
+        } catch (e) {
+            console.error(e);
+            return SALES_VEHICLES[0].id;
+        }
+    });
+
+    //gets the full objects ofnthe selected vehicle
+    const activeVehicle =
+        SALES_VEHICLES.find((v) => v.id === selectedVehicleId) || SALES_VEHICLES[0];
+
+    // Load saved catalog once on mount.
     const [itemCatalog, setItemCatalog] = useState(() => {
         try {
             const saved = localStorage.getItem("lorryItemCatalog");
@@ -53,16 +95,43 @@ function Billing() {
         }
     });
 
-    const [inventoryItems, setInventoryItems] = useState(() => {
+    // Load saved lorry inventory per vehicle once on first render.
+    const [inventoryByVehicle, setInventoryByVehicle] = useState(() => {
         try {
-            const saved = localStorage.getItem("lorryInventoryItems");
-            return saved ? JSON.parse(saved) : INITIAL_INVENTORY;
+            const savedByVehicle = localStorage.getItem("lorryInventoryByVehicle");
+            if (savedByVehicle) {
+                return JSON.parse(savedByVehicle);
+            }
+
+            const legacySaved = localStorage.getItem("lorryInventoryItems");
+            if (legacySaved) {
+                return {
+                    ...INITIAL_INVENTORY_BY_VEHICLE,
+                    "LC-0710": JSON.parse(legacySaved)
+                };
+            }
+
+            return INITIAL_INVENTORY_BY_VEHICLE;
         } catch (e) {
             console.error(e);
-            return INITIAL_INVENTORY;
+            return INITIAL_INVENTORY_BY_VEHICLE;
         }
     });
 
+    const inventoryItems = inventoryByVehicle[selectedVehicleId] || [];
+
+    const updateActiveVehicleInventory = (updaterFn) => {
+        setInventoryByVehicle((prev) => {
+            const currentList = prev[selectedVehicleId] || [];
+            const nextList = updaterFn(currentList);
+            return {
+                ...prev,
+                [selectedVehicleId]: nextList
+            };
+        });
+    };
+
+    // Load saved invoice number once on first render; start at 28412 if missing or invalid.
     const [invoiceNumber, setInvoiceNumber] = useState(() => {
         try {
             const saved = localStorage.getItem("lorryInvoiceNumber");
@@ -80,12 +149,11 @@ function Billing() {
     const [currentOrder, setCurrentOrder] = useState([]);
     const [paymentMethod, setPaymentMethod] = useState("Cash");
     const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
-    const navigate = useNavigate();
-    const location = useLocation();
     const [userName] = useState("Sarah Jenkis");
     const [isReceiptOpen, setIsReceiptOpen] = useState(false);
     const [completedBillData, setCompletedBillData] = useState(null);
 
+    // Quick Add modal & mode ('stock' | 'newItem')
     const [isQuickAddOpen, setIsQuickAddOpen] = useState(false);
     const [quickAddMode, setQuickAddMode] = useState("stock");
     const [quickAddFlavor, setQuickAddFlavor] = useState(
@@ -93,6 +161,7 @@ function Billing() {
     );
     const [quickAddQty, setQuickAddQty] = useState(5);
 
+    // Add New Item form state (inside Quick Add modal)
     const [newItemName, setNewItemName] = useState("");
     const [newItemKey, setNewItemKey] = useState("");
     const [newItemPrice, setNewItemPrice] = useState("12.00");
@@ -101,11 +170,19 @@ function Billing() {
 
     useEffect(() => {
         try {
-            localStorage.setItem("lorryInventoryItems", JSON.stringify(inventoryItems));
+            localStorage.setItem("lorrySelectedVehicle", selectedVehicleId);
         } catch (e) {
             console.error(e);
         }
-    }, [inventoryItems]);
+    }, [selectedVehicleId]);
+
+    useEffect(() => {
+        try {
+            localStorage.setItem("lorryInventoryByVehicle", JSON.stringify(inventoryByVehicle));
+        } catch (e) {
+            console.error(e);
+        }
+    }, [inventoryByVehicle]);
 
     useEffect(() => {
         try {
@@ -122,6 +199,17 @@ function Billing() {
             console.error(e);
         }
     }, [invoiceNumber]);
+
+    const handleSelectVehicle = (vehicleId) => {
+        if (vehicleId === selectedVehicleId) return;
+        setSelectedVehicleId(vehicleId);
+        setCurrentOrder([]);
+
+        const nextVehicleInv = inventoryByVehicle[vehicleId] || [];
+        if (nextVehicleInv.length > 0 && !nextVehicleInv.some((i) => i.name === quickAddFlavor)) {
+            setQuickAddFlavor(nextVehicleInv[0].name);
+        }
+    };
 
     const handleCreateBill = (newBillData) => {
         const nowTime = new Date().toLocaleTimeString([], {
@@ -166,7 +254,7 @@ function Billing() {
         return billEntry;
     };
 
-    const deductInventory = (items) => {
+    const deductInventory = (items, targetVehicleId = selectedVehicleId) => {
         if (!Array.isArray(items) || items.length === 0) return;
 
         const soldByKey = {};
@@ -176,16 +264,22 @@ function Billing() {
             soldByKey[item.inventoryKey] = (soldByKey[item.inventoryKey] || 0) + qtyToDeduct;
         });
 
-        setInventoryItems((prev) =>
-            prev.map((inv) => {
+        setInventoryByVehicle((prev) => {
+            const targetList = prev[targetVehicleId] || [];
+            const nextList = targetList.map((inv) => {
                 const soldQty = soldByKey[inv.name] || 0;
                 if (soldQty === 0) return inv;
                 return {
                     ...inv,
                     count: Math.max(0, inv.count - soldQty)
                 };
-            })
-        );
+            });
+
+            return {
+                ...prev,
+                [targetVehicleId]: nextList
+            };
+        });
     };
 
     const openQuickAddModal = () => {
@@ -209,7 +303,7 @@ function Billing() {
             return;
         }
 
-        setInventoryItems((prev) =>
+        updateActiveVehicleInventory((prev) =>
             prev.map((inv) => {
                 if (inv.name !== quickAddFlavor) return inv;
                 const nextCount = inv.count + addedQty;
@@ -259,7 +353,7 @@ function Billing() {
             }
         }));
 
-        setInventoryItems((prev) => {
+        updateActiveVehicleInventory((prev) => {
             const exists = prev.some((inv) => inv.name === cleanKey);
             if (exists) {
                 return prev.map((inv) => {
@@ -297,12 +391,17 @@ function Billing() {
         if (processedBillIdsRef.current.has(bill.id)) return;
         processedBillIdsRef.current.add(bill.id);
 
+        const targetVehicle = bill.vehicleId || selectedVehicleId;
+        if (bill.vehicleId && bill.vehicleId !== selectedVehicleId) {
+            setSelectedVehicleId(bill.vehicleId);
+        }
+
         setCompletedBillData(bill);
         if (bill.paymentMethod) {
             setPaymentMethod(bill.paymentMethod);
         }
         if (bill.items?.length) {
-            deductInventory(bill.items);
+            deductInventory(bill.items, targetVehicle);
         }
 
         const formattedItems = Array.isArray(bill.items)
@@ -321,8 +420,8 @@ function Billing() {
         setCurrentOrder([]);
         setInvoiceNumber((prev) => prev + 1);
 
-        navigate(location.pathname, { replace: true, state: {} });
-    }, [location.state, location.pathname, navigate]);
+        navigate("/billing", { replace: true, state: {} });
+    }, [location.state, navigate, selectedVehicleId]);
 
     const handleItemChange = (e) => {
         const nextItem = e.target.value;
@@ -358,7 +457,7 @@ function Billing() {
 
         if (invRecord && alreadyInOrderQty + parsedQty > invRecord.count) {
             alert(
-                `Only ${invRecord.count} ${inventoryKey} tubs available in lorry inventory (${alreadyInOrderQty} already in current bill).`
+                `Only ${invRecord.count} ${inventoryKey} tubs available in ${activeVehicle.label} inventory (${alreadyInOrderQty} already in current bill).`
             );
             return;
         }
@@ -416,7 +515,8 @@ function Billing() {
                 invoiceNumber: `INV-${invoiceNumber}`,
                 billTotal: calculateTotalDue(),
                 items: currentOrder,
-                paymentMethod: method
+                paymentMethod: method,
+                vehicleId: activeVehicle.id
             }
         });
     };
@@ -432,18 +532,52 @@ function Billing() {
 
             <div className="main-wrapper">
                 <Header
-                    title="LC-0710"
-                    subtitle="Battaramulla Route"
+                    title={activeVehicle.label}
+                    subtitle={activeVehicle.route}
                     userName={userName}
-                    userRole="DELIVERY MANAGER"
+                    userRole="SALES MANAGER"
                     isMobileMenuOpen={isMobileMenuOpen}
                     onToggleMobileMenu={() => setIsMobileMenuOpen((prev) => !prev)}
                 />
 
                 <main className="dashboard-content">
+                    {/* Sales Vehicles Bar Above Lorry Inventory */}
+                    <section className="vehicles-section" aria-label="Sales Vehicles">
+                        <div className="vehicles-header">
+                            <span className="vehicles-title">SALES VEHICLES</span>
+                            <span className="vehicles-hint">Select vehicle to view and manage its lorry inventory</span>
+                        </div>
+
+                        <div className="vehicles-grid">
+                            {SALES_VEHICLES.map((vehicle) => {
+                                const isSelected = vehicle.id === selectedVehicleId;
+                                const vehicleStock = inventoryByVehicle[vehicle.id] || [];
+                                const totalTubs = vehicleStock.reduce((sum, inv) => sum + inv.count, 0);
+
+                                return (
+                                    <button
+                                        key={vehicle.id}
+                                        type="button"
+                                        className={`vehicle-card ${isSelected ? "selected" : ""}`}
+                                        onClick={() => handleSelectVehicle(vehicle.id)}
+                                        aria-pressed={isSelected}
+                                    >
+                                        <div className="vehicle-card-top">
+                                            <span className="vehicle-badge">
+                                                <FaTruck /> {vehicle.label}
+                                            </span>
+                                            <span className="vehicle-tubs-pill">{totalTubs} Tubs</span>
+                                        </div>
+                                        <div className="vehicle-route">{vehicle.route}</div>
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    </section>
+
                     <section className="inventory-section">
                         <div className="section-header">
-                            <h2>Lorry Inventory</h2>
+                            <h2>Lorry Inventory ({activeVehicle.label})</h2>
                             <button
                                 type="button"
                                 className="quick-add-btn"
@@ -509,7 +643,8 @@ function Billing() {
                                 <input
                                     type="text"
                                     value={`$ ${unitPrice}`}
-                                    onChange={(e) => setUnitPrice(e.target.value.replace("$ ", ""))}
+                                    readOnly
+                                    className="readonly-price-input"
                                 />
                             </div>
                         </div>
@@ -590,6 +725,7 @@ function Billing() {
                         </div>
                     </section>
 
+                    {/* Quick Add Modal (includes "Add New Item" inside) */}
                     {isQuickAddOpen && (
                         <div
                             className="receipt-modal-overlay"
@@ -602,8 +738,8 @@ function Billing() {
                                 <div className="quick-add-header">
                                     <h3>
                                         {quickAddMode === "stock"
-                                            ? "Quick Add Lorry Stock"
-                                            : "Add New Item"}
+                                            ? `Quick Add Stock (${activeVehicle.label})`
+                                            : `Add New Item (${activeVehicle.label})`}
                                     </h3>
                                     <button
                                         type="button"
@@ -748,6 +884,7 @@ function Billing() {
                         </div>
                     )}
 
+                    {/* Receipt */}
                     {isReceiptOpen && completedBillData && (
                         <div className="receipt-modal-overlay">
                             <div className="receipt-modal">

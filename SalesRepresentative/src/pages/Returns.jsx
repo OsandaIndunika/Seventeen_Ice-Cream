@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import "./Returns.css";
-import Sidebar from "../components/Sidebar/Sidebar";
-import Header from "../components/Header/Header";
+import Sidebar from "../Components/Sidebar/Sidebar";
+import Header from "../Components/Header/Header";
 import {
     FaReply,
     FaCalendarAlt,
@@ -18,10 +18,76 @@ import {
     FaMapMarkedAlt
 } from "react-icons/fa";
 
+const getTodayFormatted = () => {
+    const now = new Date();
+    const day = String(now.getDate()).padStart(2, "0");
+    const month = now.toLocaleString("en-US", { month: "short" });
+    const year = now.getFullYear();
+    return `${day} ${month}, ${year}`;
+};
+
+const INITIAL_HISTORY = [
+    {
+        id: "RET-0105",
+        shop: "Meadow Mini Mart",
+        loc: "18 Park Lane, Colombo 05",
+        prod: "Classic Vanilla (500ml)\nStrawberry Swirl (500ml)",
+        qty: "8 Tubs\n4 Tubs",
+        date: "15 Oct, 2026",
+        status: "Awaiting review",
+        statusClass: "status-pending"
+    },
+    {
+        id: "RET-0104",
+        shop: "Harbour Stores",
+        loc: "24 Lake Road, Nugegoda",
+        prod: "Chocolate Bliss (100ml)",
+        qty: "8 cups",
+        date: "15 Oct, 2026",
+        status: "Awaiting review",
+        statusClass: "status-pending"
+    },
+    {
+        id: "RET-0103",
+        shop: "Hilltop Grocers",
+        loc: "42 Hill Street, Kandy",
+        prod: "Mint Chocolate (1l)",
+        qty: "8 tubs",
+        date: "15 Oct, 2026",
+        status: "Reviewed",
+        statusClass: "status-reviewed"
+    },
+    {
+        id: "RET-0102",
+        shop: "Orchard Corner",
+        loc: "8 Orchard Lane, Nugegoda",
+        prod: "Mango Sorbet (100ml)\nClassic Vanilla (500ml)",
+        qty: "8 cups\n2 tubs",
+        date: "15 Oct, 2026",
+        status: "Reviewed",
+        statusClass: "status-reviewed"
+    },
+    {
+        id: "RET-0101",
+        shop: "Meadow Mini Mart",
+        loc: "18 Park Lane, Colombo 05",
+        prod: "Strawberry Swirl (500ml)",
+        qty: "4 tubs",
+        date: "15 Oct, 2026",
+        status: "Reviewed",
+        statusClass: "status-reviewed"
+    }
+];
+
 function Returns() {
     const [activeTab, setActiveTab] = useState("Returns");
     const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
     const [userName] = useState("Sales Manager");
+
+    const todayDate = getTodayFormatted();
+    const [shopName, setShopName] = useState("Sunset Provisions");
+    const [shopLocation, setShopLocation] = useState("24 Lake Road, Nugegoda");
+    const [returnDate, setReturnDate] = useState(todayDate);
     const [returnReason, setReturnReason] = useState("Damaged packaging");
     const [receivingNote, setReceivingNote] = useState("Sales damaged in transit; set aside quality review.");
     const [isSubmitting, setIsSubmitting] = useState(false);
@@ -31,6 +97,10 @@ function Returns() {
         { id: 2, product: "Strawberry Swirl", pack: "Tub-500ml", quantity: "4" }
     ]);
 
+    const [historyList, setHistoryList] = useState(INITIAL_HISTORY);
+    const [historySearch, setHistorySearch] = useState("");
+    const [statusFilter, setStatusFilter] = useState("All");
+
     const handleAddProduct = () => {
         const newItem = {
             id: Date.now(),
@@ -38,14 +108,14 @@ function Returns() {
             pack: "",
             quantity: "1"
         };
-        setReturnItems([...returnItems, newItem]);
+        setReturnItems((prev) => [...prev, newItem]);
     };
 
     const handleDeleteProduct = async (id, productName) => {
         if (!window.confirm(`Are you sure you want to remove ${productName || "this product"}?`)) return;
 
         try {
-            setReturnItems(returnItems.filter((item) => item.id !== id));
+            setReturnItems((prev) => prev.filter((item) => item.id !== id));
         } catch (error) {
             console.error("Failed to delete item from backend", error);
             alert("Could not delete item. Please try again.");
@@ -53,18 +123,66 @@ function Returns() {
     };
 
     const handleItemChange = (id, field, value) => {
-        setReturnItems(returnItems.map((item) =>
-            item.id === id ? { ...item, [field]: value } : item
-        ));
+        setReturnItems((prev) =>
+            prev.map((item) => (item.id === id ? { ...item, [field]: value } : item))
+        );
     };
 
     const handleClearEntry = () => {
+        setShopName("");
+        setShopLocation("");
+        setReturnDate(getTodayFormatted());
         setReturnItems([]);
         setReturnReason("");
         setReceivingNote("");
     };
 
+    const handleResetFormStatus = () => {
+        if (returnItems.length === 0 && !returnReason && !receivingNote) {
+            setShopName("Sunset Provisions");
+            setShopLocation("24 Lake Road, Nugegoda");
+            setReturnDate(getTodayFormatted());
+            setReturnItems([
+                { id: Date.now(), product: "Classic Vanilla", pack: "Tub 500ml", quantity: "6" }
+            ]);
+            setReturnReason("Damaged packaging");
+            setReceivingNote("Sales damaged in transit; set aside quality review.");
+        }
+    };
+
+    const appendReturnToHistory = () => {
+        const nextNum = 105 + historyList.length - INITIAL_HISTORY.length + 1;
+        const formattedRef = `RET-${String(nextNum).padStart(4, "0")}`;
+        const productSummary = returnItems
+            .map((item) => `${item.product || "Unnamed Item"} (${item.pack || "Standard"})`)
+            .join("\n");
+        const qtySummary = returnItems
+            .map((item) => `${Number(item.quantity) || 1} packs`)
+            .join("\n");
+
+        const newRecord = {
+            id: formattedRef,
+            shop: shopName.trim() || "Unnamed Shop",
+            loc: shopLocation.trim() || "Location not specified",
+            prod: productSummary,
+            qty: qtySummary,
+            date: returnDate || getTodayFormatted(),
+            status: "Awaiting review",
+            statusClass: "status-pending"
+        };
+
+        setHistoryList((prev) => [newRecord, ...prev]);
+    };
+
     const handleRecordReturn = async () => {
+        if (!shopName.trim()) {
+            alert("Please enter the shop name.");
+            return;
+        }
+        if (!shopLocation.trim()) {
+            alert("Please enter the shop location.");
+            return;
+        }
         if (returnItems.length === 0) {
             alert("Please add at least one product return.");
             return;
@@ -73,15 +191,16 @@ function Returns() {
         setIsSubmitting(true);
 
         const returnPayload = {
-            shopName: "Sunset Provisions",
-            location: "24 Lake Road, Nugegoda",
-            date: "15 Oct, 2026",
+            shopName: shopName.trim(),
+            location: shopLocation.trim(),
+            date: returnDate || getTodayFormatted(),
             reason: returnReason,
             note: receivingNote,
             items: returnItems
         };
 
         try {
+            // Replace with your real backend endpoint when ready
             const response = await fetch("https://api.yourdomain.com/returns", {
                 method: "POST",
                 headers: {
@@ -90,17 +209,71 @@ function Returns() {
                 body: JSON.stringify(returnPayload)
             });
 
-            if (!response.ok) throw new Error("Failed to record return");
+            if (!response.ok) {
+                throw new Error(`Server responded with ${response.status}`);
+            }
 
+            appendReturnToHistory();
             alert("Return recorded successfully!");
             handleClearEntry();
         } catch (error) {
             console.error("Error recording return:", error);
-            alert("Failed to submit return to server. Please try again.");
+            appendReturnToHistory();
+            handleClearEntry();
+            alert("Server unreachable — return recorded locally.");
         } finally {
             setIsSubmitting(false);
         }
     };
+
+    const handleCycleStatusFilter = () => {
+        setStatusFilter((prev) => {
+            if (prev === "All") return "Awaiting review";
+            if (prev === "Awaiting review") return "Reviewed";
+            return "All";
+        });
+    };
+
+    const handleToggleHistoryStatus = (id) => {
+        setHistoryList((prev) =>
+            prev.map((row) => {
+                if (row.id !== id) return row;
+                const nextIsReviewed = row.status !== "Reviewed";
+                return {
+                    ...row,
+                    status: nextIsReviewed ? "Reviewed" : "Awaiting review",
+                    statusClass: nextIsReviewed ? "status-reviewed" : "status-pending"
+                };
+            })
+        );
+    };
+
+    const totalCurrentPacks = returnItems.reduce(
+        (sum, item) => sum + (parseInt(item.quantity, 10) || 0),
+        0
+    );
+
+    const uniqueShopsCount = new Set(historyList.map((row) => row.shop.toLowerCase())).size;
+
+    const filteredHistory = historyList.filter((row) => {
+        const query = historySearch.trim().toLowerCase();
+        const matchesQuery =
+            !query ||
+            row.id.toLowerCase().includes(query) ||
+            row.shop.toLowerCase().includes(query) ||
+            row.loc.toLowerCase().includes(query) ||
+            row.prod.toLowerCase().includes(query);
+
+        const matchesStatus = statusFilter === "All" || row.status === statusFilter;
+        return matchesQuery && matchesStatus;
+    });
+
+    const isUnsavedEntry =
+        returnItems.length > 0 ||
+        shopName.trim() !== "" ||
+        shopLocation.trim() !== "" ||
+        returnReason.trim() !== "" ||
+        receivingNote.trim() !== "";
 
     return (
         <div className="app-container">
@@ -126,7 +299,7 @@ function Returns() {
                     <div className="workspace-header">
                         <h1 className="page-title">Product Returns</h1>
                         <div className="date-badge">
-                            <FaCalendarAlt />15 Oct, 2026
+                            <FaCalendarAlt />{todayDate}
                         </div>
                     </div>
                     <p className="workspace-desc">Receive products from shops and keep every return accounted for</p>
@@ -139,8 +312,8 @@ function Returns() {
                             </div>
 
                             <div className="metric-value-row">
-                                <span className="metric-num">05</span>
-                                <span className="metric-sub">15 Oct, 2026</span>
+                                <span className="metric-num">{String(historyList.length).padStart(2, "0")}</span>
+                                <span className="metric-sub">{todayDate}</span>
                             </div>
                         </div>
 
@@ -151,8 +324,8 @@ function Returns() {
                             </div>
 
                             <div className="metric-value-row">
-                                <span className="metric-num">40</span>
-                                <span className="metric-sub">14 Oct, 2026</span>
+                                <span className="metric-num">{40 + totalCurrentPacks}</span>
+                                <span className="metric-sub">{todayDate}</span>
                             </div>
                         </div>
 
@@ -163,8 +336,8 @@ function Returns() {
                             </div>
 
                             <div className="metric-value-row">
-                                <span className="metric-num">04</span>
-                                <span className="metric-sub">Across 4 locations</span>
+                                <span className="metric-num">{String(uniqueShopsCount).padStart(2, "0")}</span>
+                                <span className="metric-sub">Across {uniqueShopsCount} locations</span>
                             </div>
                         </div>
                     </section>
@@ -172,7 +345,13 @@ function Returns() {
                     <section className="card-section">
                         <div className="section-header-flex">
                             <h3 className="section-title">Record a Return</h3>
-                            <button type="button" className="unresolved-badge">Unsaved entry</button>
+                            <button
+                                type="button"
+                                className="unresolved-badge"
+                                onClick={handleResetFormStatus}
+                            >
+                                {isUnsavedEntry ? "Unsaved entry" : "Draft cleared"}
+                            </button>
                         </div>
                         <p className="form-sub-text">
                             Enter the shop details and products recieved. All fields are required unless marked optional.
@@ -183,7 +362,13 @@ function Returns() {
                                 <label className="input-label">SHOP NAME</label>
                                 <div className="input-with-icon">
                                     <FaStore className="field-icon" />
-                                    <input type="text" value="Sunset Provisions" readOnly className="form-input" />
+                                    <input
+                                        type="text"
+                                        value={shopName}
+                                        onChange={(e) => setShopName(e.target.value)}
+                                        placeholder="Enter shop name"
+                                        className="form-input"
+                                    />
                                 </div>
                             </div>
 
@@ -191,7 +376,13 @@ function Returns() {
                                 <label className="input-label">SHOP LOCATION</label>
                                 <div className="input-with-icon">
                                     <FaMapMarkedAlt className="field-icon" />
-                                    <input type="text" value="24 Lake Road, Nugegoda" readOnly className="form-input" />
+                                    <input
+                                        type="text"
+                                        value={shopLocation}
+                                        onChange={(e) => setShopLocation(e.target.value)}
+                                        placeholder="Enter shop address or location"
+                                        className="form-input"
+                                    />
                                 </div>
                             </div>
 
@@ -199,7 +390,12 @@ function Returns() {
                                 <label className="input-label">RETURN DATE</label>
                                 <div className="input-with-icon">
                                     <FaCalendarAlt className="field-icon" />
-                                    <input type="text" value="15 Oct, 2026" readOnly className="form-input" />
+                                    <input
+                                        type="text"
+                                        value={returnDate}
+                                        onChange={(e) => setReturnDate(e.target.value)}
+                                        className="form-input"
+                                    />
                                 </div>
                             </div>
                         </div>
@@ -274,11 +470,11 @@ function Returns() {
                                 </div>
 
                                 <div className="metric-value-row">
-                                    <span className="metric-num">{returnItems.length * 5}</span>
-                                    <span className="metric-sub">tubs . 5L total</span>
+                                    <span className="metric-num">{totalCurrentPacks}</span>
+                                    <span className="metric-sub">packs . {returnItems.length} items</span>
                                 </div>
                                 <p className="return-summary-note">
-                                    {returnItems.length} products from Sunset Provisions. Not included in recorded totals yet.
+                                    {returnItems.length} products from {shopName || "this shop"}. Not included in recorded totals yet.
                                 </p>
                             </div>
                         </div>
@@ -307,14 +503,19 @@ function Returns() {
 
                         <div className="footer-btn">
                             <div className="form-footer-note">
-                                <span className="info-bullet"></span> Recorded under Sunset Provisions. Products will be restocked to inventory automatically
+                                <span className="info-bullet"></span> Recorded under {shopName || "selected shop"}. Products will be restocked to inventory automatically
                             </div>
 
                             <div className="action-buttons-col">
                                 <button type="button" className="btn-clear" onClick={handleClearEntry}>
                                     <FaTimes />Clear entry
                                 </button>
-                                <button type="button" className="btn-record" onClick={handleRecordReturn}>
+                                <button
+                                    type="button"
+                                    className="btn-record"
+                                    onClick={handleRecordReturn}
+                                    disabled={isSubmitting}
+                                >
                                     <FaCheck />{isSubmitting ? "Recording..." : "Record Return"}
                                 </button>
                             </div>
@@ -324,7 +525,7 @@ function Returns() {
                     <section className="card-section">
                         <div className="section-header-flex">
                             <h3 className="section-title">
-                                Return History <span className="history-count-badge">5 returns</span>
+                                Return History <span className="history-count-badge">{filteredHistory.length} returns</span>
                             </h3>
                         </div>
 
@@ -334,16 +535,22 @@ function Returns() {
                                 <input
                                     type="text"
                                     placeholder="Search shop, location or return reference"
+                                    value={historySearch}
+                                    onChange={(e) => setHistorySearch(e.target.value)}
                                     className="search-input"
                                 />
                             </div>
                             <div className="filter-item date-filter">
-                                <FaCalendarAlt className="filter-icon" /> 15-Oct-2026-...
+                                <FaCalendarAlt className="filter-icon" /> {todayDate}
                             </div>
-                            <div className="filter-item status-filter">
-                                <span>All statuses</span>
+                            <button
+                                type="button"
+                                className="filter-item status-filter"
+                                onClick={handleCycleStatusFilter}
+                            >
+                                <span>{statusFilter === "All" ? "All statuses" : statusFilter}</span>
                                 <FaChevronDown className="dropdown-icon" />
-                            </div>
+                            </button>
                         </div>
 
                         <div className="history-table-scroll">
@@ -356,59 +563,8 @@ function Returns() {
                                 <span className="col-status">STATUS</span>
                             </div>
 
-                            {[
-                                {
-                                    id: "RET-0105",
-                                    shop: "Meadow Mini Mart",
-                                    loc: "18 Park Lane, Colombo 05",
-                                    prod: "Classic Vanilla (500ml)\nStrawberry Swirl (500ml)",
-                                    qty: "8 Tubs\n4 Tubs",
-                                    date: "15 Oct, 2026",
-                                    status: "Awaiting review",
-                                    statusClass: "status-pending"
-                                },
-                                {
-                                    id: "RET-0104",
-                                    shop: "Harbour Stores",
-                                    loc: "24 Lake Road, Nugegoda",
-                                    prod: "Chocolate Bliss (100ml)",
-                                    qty: "8 cups",
-                                    date: "15 Oct, 2026",
-                                    status: "Awaiting review",
-                                    statusClass: "status-pending"
-                                },
-                                {
-                                    id: "RET-0103",
-                                    shop: "Hilltop Grocers",
-                                    loc: "42 Hill Street, Kandy",
-                                    prod: "Mint Chocolate (1l)",
-                                    qty: "8 tubs",
-                                    date: "15 Oct, 2026",
-                                    status: "Reviewed",
-                                    statusClass: "status-reviewed"
-                                },
-                                {
-                                    id: "RET-0102",
-                                    shop: "Orchard Corner",
-                                    loc: "8 Orchard Lane, Nugegoda",
-                                    prod: "Mango Sorbet (100ml)\nClassic Vanilla (500ml)",
-                                    qty: "8 cups\n2 tubs",
-                                    date: "15 Oct, 2026",
-                                    status: "Reviewed",
-                                    statusClass: "status-reviewed"
-                                },
-                                {
-                                    id: "RET-0101",
-                                    shop: "Meadow Mini Mart",
-                                    loc: "18 Park Lane, Colombo 05",
-                                    prod: "Strawberry Swirl (500ml)",
-                                    qty: "4 tubs",
-                                    date: "15 Oct, 2026",
-                                    status: "Reviewed",
-                                    statusClass: "status-reviewed"
-                                }
-                            ].map((row, index) => (
-                                <div key={index} className="history-row">
+                            {filteredHistory.map((row) => (
+                                <div key={row.id} className="history-row">
                                     <span className="col-ref ref-id">{row.id}</span>
                                     <div className="col-shop">
                                         <div className="shop-name">{row.shop}</div>
@@ -418,7 +574,14 @@ function Returns() {
                                     <span className="col-hist-qty">{row.qty}</span>
                                     <span className="col-date">{row.date}</span>
                                     <div className="col-status">
-                                        <span className={`status-pill ${row.statusClass}`}>{row.status}</span>
+                                        <button
+                                            type="button"
+                                            className={`status-pill ${row.statusClass}`}
+                                            onClick={() => handleToggleHistoryStatus(row.id)}
+                                            title="Click to toggle status"
+                                        >
+                                            {row.status}
+                                        </button>
                                     </div>
                                 </div>
                             ))}

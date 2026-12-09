@@ -11,19 +11,19 @@ const getLocalDateKey = (date = new Date()) => {
 };
 
 const DEFAULT_TODAY_BILLS = [
-    { id: "Bill #4020", time: "10:30 AM", items: "Double Scoop (Strawberry), Cone", payment: "Cash", amount: "$24.50" },
-    { id: "Bill #4019", time: "10:12 AM", items: "Mint Chocolate Tub (L)", payment: "Card", amount: "$10.00" },
-    { id: "Bill #4018", time: "09:50 AM", items: "Single Scoop x3", payment: "Cash", amount: "$13.50" },
-    { id: "Bill #4017", time: "09:45 AM", items: "Classic Vanilla Tub (L)", payment: "Cash", amount: "$9.00" },
-    { id: "Bill #4016", time: "09:20 AM", items: "Strawberry Tub (1L), Cone", payment: "Card", amount: "$11.50" }
+    { id: "INV-28411", time: "10:30 AM", items: "Double Scoop (Strawberry), Cone", payment: "Cash", amount: "$24.50" },
+    { id: "INV-28410", time: "10:12 AM", items: "Mint Chocolate Tub (L)", payment: "Card", amount: "$10.00" },
+    { id: "INV-28409", time: "09:50 AM", items: "Single Scoop x3", payment: "Cash", amount: "$13.50" },
+    { id: "INV-28408", time: "09:45 AM", items: "Classic Vanilla Tub (L)", payment: "Cash", amount: "$9.00" },
+    { id: "INV-28407", time: "09:20 AM", items: "Strawberry Tub (1L), Cone", payment: "Card", amount: "$11.50" }
 ];
 
 const DEFAULT_PREVIOUS_BILLS = [
-    { id: "Bill #4011", time: "10:30 AM", items: "Double Scoop (Strawberry), Cone", payment: "Cash", amount: "$24.50" },
-    { id: "Bill #4012", time: "10:12 AM", items: "Mint Chocolate Tub (L)", payment: "Card", amount: "$10.00" },
-    { id: "Bill #4013", time: "09:50 AM", items: "Single Scoop x3", payment: "Cash", amount: "$13.50" },
-    { id: "Bill #4014", time: "09:45 AM", items: "Classic Vanilla Tub (L)", payment: "Cash", amount: "$9.00" },
-    { id: "Bill #4015", time: "09:20 AM", items: "Strawberry Tub (1L), Cone", payment: "Card", amount: "$11.50" }
+    { id: "INV-28406", time: "10:30 AM", items: "Double Scoop (Strawberry), Cone", payment: "Cash", amount: "$24.50" },
+    { id: "INV-28405", time: "10:12 AM", items: "Mint Chocolate Tub (L)", payment: "Card", amount: "$10.00" },
+    { id: "INV-28404", time: "09:50 AM", items: "Single Scoop x3", payment: "Cash", amount: "$13.50" },
+    { id: "INV-28403", time: "09:45 AM", items: "Classic Vanilla Tub (L)", payment: "Cash", amount: "$9.00" },
+    { id: "INV-28402", time: "09:20 AM", items: "Strawberry Tub (1L), Cone", payment: "Card", amount: "$11.50" }
 ];
 
 const syncBillsForCurrentDay = () => {
