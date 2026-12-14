@@ -6,5 +6,6 @@ public enum Role {
     SALES_MANAGER,
     OUTLET_MANAGER,
     DELIVERY_PERSON,
-    WHOLESALE
+    WHOLESALE,
+    EMPLOYEE
 }

@@ -26,16 +26,11 @@ public class AccountInitializer {
 
         return args -> {
 
-            // ==========================================
             // CREATE DEFAULT ACCOUNTS
-            // ==========================================
-
+            
             if (enabled) {
 
-                // ======================================
                 // ADMIN ACCOUNT
-                // ======================================
-
                 create(
                         users,
                         encoder,
@@ -45,10 +40,7 @@ public class AccountInitializer {
                         Role.ADMIN
                 );
 
-                // ======================================
                 // FACTORY MANAGER ACCOUNT
-                // ======================================
-
                 create(
                         users,
                         encoder,
@@ -58,13 +50,7 @@ public class AccountInitializer {
                         Role.FACTORY_MANAGER
                 );
 
-                // ======================================
                 // SALES REPRESENTATIVE 1
-                // ======================================
-
-                // Existing Sales Manager account.
-                // Used for vehicle-based sales.
-
                 create(
                         users,
                         encoder,
@@ -74,14 +60,7 @@ public class AccountInitializer {
                         Role.SALES_MANAGER
                 );
 
-                // ======================================
-                // SALES REPRESENTATIVE 2 - NEW ACCOUNT
-                // ======================================
-
-                // Second representative.
-                // Uses the same dashboard and role.
-                // Selects a delivery vehicle after login.
-
+                // SALES REPRESENTATIVE 2 
                 create(
                         users,
                         encoder,
@@ -91,10 +70,7 @@ public class AccountInitializer {
                         Role.SALES_MANAGER
                 );
 
-                // ======================================
                 // OUTLET MANAGER ACCOUNT
-                // ======================================
-
                 create(
                         users,
                         encoder,
@@ -104,10 +80,7 @@ public class AccountInitializer {
                         Role.OUTLET_MANAGER
                 );
 
-                // ======================================
                 // DELIVERY PERSON 1
-                // ======================================
-
                 create(
                         users,
                         encoder,
@@ -117,10 +90,8 @@ public class AccountInitializer {
                         Role.DELIVERY_PERSON
                 );
 
-                // ======================================
-                // DELIVERY PERSON 2
-                // ======================================
 
+                // DELIVERY PERSON 2
                 create(
                         users,
                         encoder,
@@ -131,14 +102,7 @@ public class AccountInitializer {
                 );
             }
 
-            // ==========================================
-            // OPTIONAL PASSWORD RESETS
-            // ==========================================
-
-            // ======================================
             // ADMIN PASSWORD RESET
-            // ======================================
-
             resetPasswordIfRequested(
                     users,
                     encoder,
@@ -148,10 +112,7 @@ public class AccountInitializer {
                     Role.ADMIN
             );
 
-            // ======================================
             // FACTORY MANAGER PASSWORD RESET
-            // ======================================
-
             resetPasswordIfRequested(
                     users,
                     encoder,
@@ -161,10 +122,7 @@ public class AccountInitializer {
                     Role.FACTORY_MANAGER
             );
 
-            // ======================================
             // SALES REPRESENTATIVE 1 PASSWORD RESET
-            // ======================================
-
             resetPasswordIfRequested(
                     users,
                     encoder,
@@ -174,10 +132,7 @@ public class AccountInitializer {
                     Role.SALES_MANAGER
             );
 
-            // ======================================
             // SALES REPRESENTATIVE 2 PASSWORD RESET
-            // ======================================
-
             resetPasswordIfRequested(
                     users,
                     encoder,
@@ -187,10 +142,7 @@ public class AccountInitializer {
                     Role.SALES_MANAGER
             );
 
-            // ======================================
             // OUTLET MANAGER PASSWORD RESET
-            // ======================================
-
             resetPasswordIfRequested(
                     users,
                     encoder,
@@ -200,10 +152,7 @@ public class AccountInitializer {
                     Role.OUTLET_MANAGER
             );
 
-            // ======================================
             // DELIVERY PERSON 1 PASSWORD RESET
-            // ======================================
-
             resetPasswordIfRequested(
                     users,
                     encoder,
@@ -213,10 +162,7 @@ public class AccountInitializer {
                     Role.DELIVERY_PERSON
             );
 
-            // ======================================
             // DELIVERY PERSON 2 PASSWORD RESET
-            // ======================================
-
             resetPasswordIfRequested(
                     users,
                     encoder,
@@ -228,10 +174,7 @@ public class AccountInitializer {
         };
     }
 
-    // ==========================================
     // CREATE ACCOUNT IF IT DOES NOT EXIST
-    // ==========================================
-
     private void create(
             UserRepository users,
             PasswordEncoder encoder,
@@ -305,10 +248,7 @@ public class AccountInitializer {
         );
     }
 
-    // ==========================================
     // RESET PASSWORD WHEN REQUESTED
-    // ==========================================
-
     private void resetPasswordIfRequested(
             UserRepository users,
             PasswordEncoder encoder,
@@ -319,7 +259,6 @@ public class AccountInitializer {
     ) {
 
         // Reset only when explicitly enabled.
-
         String resetRequested =
                 System.getenv(resetEnv);
 
@@ -332,7 +271,6 @@ public class AccountInitializer {
         }
 
         // Read the new password.
-
         String newPassword =
                 System.getenv(passwordEnv);
 
@@ -349,7 +287,6 @@ public class AccountInitializer {
         }
 
         // Find existing user.
-
         AppUser account = users
                 .findByEmailIgnoreCase(email)
                 .orElseThrow(
@@ -361,7 +298,6 @@ public class AccountInitializer {
 
         // Prevent reset for an account
         // with an unexpected role.
-
         if (account.getRole() != expectedRole) {
 
             throw new IllegalStateException(
@@ -371,7 +307,6 @@ public class AccountInitializer {
         }
 
         // Encrypt new password.
-
         account.setPassword(
                 encoder.encode(newPassword)
         );

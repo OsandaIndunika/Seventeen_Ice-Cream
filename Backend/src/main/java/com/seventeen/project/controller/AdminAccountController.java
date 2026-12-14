@@ -1,4 +1,3 @@
-
 package com.seventeen.project.controller;
 
 import com.seventeen.project.dto.AuthDtos.*;
@@ -38,10 +37,7 @@ public class AdminAccountController {
 
     private final JdbcTemplate jdbc;
 
-    // =====================================================
     // CONSTRUCTOR
-    // =====================================================
-
     public AdminAccountController(
             AdminAccountService service,
             WholesalePaymentService paymentService,
@@ -52,14 +48,8 @@ public class AdminAccountController {
         this.jdbc = jdbc;
     }
 
-    // =====================================================
     // SECTION 1: EXISTING ADMIN ACCOUNT MANAGEMENT
-    //
-    // All existing URLs and functionality retained.
-    // =====================================================
-
     // 1. GET ALL ACCOUNTS
-
     @GetMapping("/accounts")
     public List<UserResponse> all() {
 
@@ -67,7 +57,6 @@ public class AdminAccountController {
     }
 
     // 2. CREATE STAFF ACCOUNT
-
     @PostMapping("/accounts")
     public ResponseEntity<UserResponse> create(
             @Valid @RequestBody CreateStaffRequest req
@@ -79,7 +68,6 @@ public class AdminAccountController {
     }
 
     // 3. CHANGE EMAIL
-
     @PutMapping("/accounts/{id}/email")
     public UserResponse email(
             @PathVariable Long id,
@@ -90,7 +78,6 @@ public class AdminAccountController {
     }
 
     // 4. RESET PASSWORD
-
     @PutMapping("/accounts/{id}/password")
     public ResponseEntity<Void> password(
             @PathVariable Long id,
@@ -103,7 +90,6 @@ public class AdminAccountController {
     }
 
     // 5. UPDATE ACCOUNT STATUS
-
     @PatchMapping("/accounts/{id}/status")
     public UserResponse status(
             @PathVariable Long id,
@@ -114,7 +100,6 @@ public class AdminAccountController {
     }
 
     // 6. CHANGE ACCOUNT ROLE
-
     @PutMapping("/accounts/{id}/role")
     public UserResponse role(
             @PathVariable Long id,
@@ -124,14 +109,8 @@ public class AdminAccountController {
         return service.changeRole(id, req);
     }
 
-    // =====================================================
     // SECTION 2: EXISTING BANK TRANSFER MANAGEMENT
-    //
-    // All existing bank transfer endpoints retained.
-    // =====================================================
-
     // 7. LIST BANK TRANSFERS
-
     @GetMapping("/payments/bank-transfers")
     public ResponseEntity<List<Map<String, Object>>>
             getBankTransfers(
@@ -149,7 +128,6 @@ public class AdminAccountController {
     }
 
     // 8. VIEW BANK TRANSFER PROOF
-
     @GetMapping(
             "/payments/bank-transfers/{receiptId}/proof"
     )
@@ -202,7 +180,6 @@ public class AdminAccountController {
     }
 
     // 9. APPROVE BANK TRANSFER
-
     @PostMapping(
             "/payments/bank-transfers/{receiptId}/approve"
     )
@@ -223,7 +200,6 @@ public class AdminAccountController {
     }
 
     // 10. REJECT BANK TRANSFER
-
     @PostMapping(
             "/payments/bank-transfers/{receiptId}/reject"
     )
@@ -243,39 +219,8 @@ public class AdminAccountController {
         return ResponseEntity.noContent().build();
     }
 
-    // =====================================================
     // SECTION 3: NEW ADMIN CHEQUE PAYMENT MANAGEMENT
-    //
-    // Only ADMIN can use these endpoints.
-    //
-    // Cheque status workflow:
-    //
-    // PENDING_REVIEW -> APPROVED -> CONFIRMED
-    //
-    // Rejection:
-    //
-    // PENDING_REVIEW -> REJECTED
-    // APPROVED       -> REJECTED
-    //
-    // A cheque only counts as paid once CONFIRMED.
-    // =====================================================
-
-    // =====================================================
     // 11. GET ALL CHEQUE PAYMENT RECEIPTS
-    //
-    // GET /api/admin/payments/cheques
-    //
-    // Includes:
-    //
-    // - Pending cheques
-    // - Approved cheques
-    // - Confirmed cheques
-    // - Rejected cheques
-    // - Proof availability
-    //
-    // Uses the existing payment records table.
-    // =====================================================
-
     @GetMapping("/payments/cheques")
     public ResponseEntity<List<Map<String, Object>>>
             getChequePayments(
@@ -340,20 +285,7 @@ public class AdminAccountController {
                 .body(cheques);
     }
 
-    // =====================================================
     // 12. GET UPLOADED CHEQUE PHOTO
-    //
-    // GET /api/admin/payments/cheques/{receiptId}/proof
-    //
-    // Uses existing secure proof storage.
-    //
-    // Confirms that the requested receipt
-    // is specifically a CHEQUE receipt.
-    //
-    // Does not expose bank transfer slips
-    // through the cheque endpoint.
-    // =====================================================
-
     @GetMapping(
             "/payments/cheques/{receiptId}/proof"
     )
@@ -371,7 +303,6 @@ public class AdminAccountController {
         }
 
         // Confirm that this is a cheque record.
-
         List<Long> chequeIds =
                 jdbc.query(
                         """
@@ -395,9 +326,7 @@ public class AdminAccountController {
             );
         }
 
-        // Existing service checks Admin identity
-        // and validates the private proof path.
-
+        // Existing service checks Admin identity and validates the private proof path.
         Path path =
                 paymentService.proofForAdmin(
                         auth.getName(),
@@ -437,17 +366,7 @@ public class AdminAccountController {
                 .body(resource);
     }
 
-    // =====================================================
     // 13. APPROVE CHEQUE
-    //
-    // POST /api/admin/payments/cheques/{receiptId}/approve
-    //
-    // PENDING_REVIEW -> APPROVED
-    //
-    // Important:
-    // Approval is not bank clearance.
-    // =====================================================
-
     @PostMapping(
             "/payments/cheques/{receiptId}/approve"
     )
@@ -464,20 +383,7 @@ public class AdminAccountController {
         return ResponseEntity.noContent().build();
     }
 
-    // =====================================================
     // 14. CONFIRM CHEQUE BANK CLEARANCE
-    //
-    // POST /api/admin/payments/cheques/{receiptId}/confirm-cleared
-    //
-    // APPROVED -> CONFIRMED
-    //
-    // Only use after verifying the cheque has
-    // actually cleared through the bank.
-    //
-    // This updates the confirmed paid amount
-    // and the customer's remaining balance.
-    // =====================================================
-
     @PostMapping(
             "/payments/cheques/{receiptId}/confirm-cleared"
     )
@@ -494,18 +400,7 @@ public class AdminAccountController {
         return ResponseEntity.noContent().build();
     }
 
-    // =====================================================
     // 15. REJECT CHEQUE
-    //
-    // POST /api/admin/payments/cheques/{receiptId}/reject
-    //
-    // Uses the existing rejection_reason column.
-    //
-    // A rejected cheque does not count as paid.
-    //
-    // This operation is transactional.
-    // =====================================================
-
     @PostMapping(
             "/payments/cheques/{receiptId}/reject"
     )
@@ -529,7 +424,6 @@ public class AdminAccountController {
         String reason = request.reason().trim();
 
         // Find the authenticated enabled Admin ID.
-
         List<Long> adminIds =
                 jdbc.query(
                         """
@@ -558,7 +452,6 @@ public class AdminAccountController {
         long adminId = adminIds.get(0);
 
         // Find the order associated with this cheque.
-
         List<Long> orderIds =
                 jdbc.query(
                         """
@@ -585,13 +478,8 @@ public class AdminAccountController {
 
         long orderId = orderIds.get(0);
 
-        // Lock the wholesale order so that cheque
-        // rejection and bank-clearance confirmation
-        // cannot modify this order concurrently.
-        //
-        // This follows the same locking approach
-        // used by the payment service.
-
+        // Lock the wholesale order so that chequerejection and bank-clearance confirmation
+        // This follows the same locking approach used by the payment service.
         List<Long> lockedOrders =
                 jdbc.query(
                         """
@@ -618,10 +506,8 @@ public class AdminAccountController {
         }
 
         // Reject only a pending or approved cheque.
-        //
         // An already CONFIRMED cheque cannot be
         // rejected through this endpoint.
-
         int changed =
                 jdbc.update(
                         """
@@ -659,14 +545,7 @@ public class AdminAccountController {
         return ResponseEntity.noContent().build();
     }
 
-    // =====================================================
     // SECTION 4: PROOF FILE CONTENT TYPE HELPERS
-    //
-    // Existing helpers retained.
-    //
-    // Reused for bank slips and cheque photos.
-    // =====================================================
-
     private MediaType getProofMediaType(
             String filename
     ) {
@@ -717,15 +596,8 @@ public class AdminAccountController {
         return "";
     }
 
-    // =====================================================
     // SECTION 5: REQUEST DTOs
-    //
-    // Existing bank transfer DTOs retained.
-    // New cheque rejection DTO added.
-    // =====================================================
-
     // EXISTING BANK TRANSFER APPROVAL DTO
-
     public record BankTransferApprovalRequest(
 
             @NotNull(
@@ -749,7 +621,6 @@ public class AdminAccountController {
     }
 
     // EXISTING BANK TRANSFER REJECTION DTO
-
     public record BankTransferRejectionRequest(
 
             @NotBlank(
@@ -767,7 +638,6 @@ public class AdminAccountController {
     }
 
     // NEW CHEQUE REJECTION DTO
-
     public record ChequeRejectionRequest(
 
             @NotBlank(

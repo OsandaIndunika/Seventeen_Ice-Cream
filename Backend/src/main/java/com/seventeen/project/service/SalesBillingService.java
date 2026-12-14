@@ -1,8 +1,12 @@
-
 package com.seventeen.project.service;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.OffsetDateTime;
+
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -16,12 +20,30 @@ import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.web.server.ResponseStatusException;
 
 @Service
 public class SalesBillingService {
 
     private final JdbcTemplate jdbc;
+
+    // ======================================
+    // NEW: INVOICE HISTORY CONFIGURATION
+    // ======================================
+
+    private static final ZoneId BUSINESS_ZONE =
+        ZoneId.of("Asia/Colombo");
+
+    private static final int MAX_HISTORY_PAGE_SIZE =
+        100;
+
+    private static final int MAX_HISTORY_SEARCH_LENGTH =
+        200;
+
+    // ======================================
+    // EXISTING CONSTRUCTOR
+    // ======================================
 
     public SalesBillingService(JdbcTemplate jdbc) {
         this.jdbc = jdbc;
@@ -30,19 +52,33 @@ public class SalesBillingService {
     // ======================================
     // REQUEST DTOs
     //
-    // Each bill line identifies the exact
-    // production batch on the active lorry.
-    //
-    // Multiple batches of the same product
-    // can appear as separate invoice lines.
+    // Existing constructor compatibility
+    // and optional expectedPrice preserved.
     // ======================================
 
     public record BillLineRequest(
         String productId,
         String flavour,
         Integer quantity,
-        Long vehicleBatchStockId
-    ) {}
+        Long vehicleBatchStockId,
+        BigDecimal expectedPrice
+    ) {
+
+        public BillLineRequest(
+            String productId,
+            String flavour,
+            Integer quantity,
+            Long vehicleBatchStockId
+        ) {
+            this(
+                productId,
+                flavour,
+                quantity,
+                vehicleBatchStockId,
+                null
+            );
+        }
+    }
 
     public record CreateBillRequest(
         UUID receiptKey,
@@ -103,6 +139,7 @@ public class SalesBillingService {
     private long salesUserId(String email) {
 
         if (email == null || email.isBlank()) {
+
             throw new ResponseStatusException(
                 HttpStatus.UNAUTHORIZED,
                 "Sales Representative login required"
@@ -122,6 +159,7 @@ public class SalesBillingService {
         );
 
         if (ids.isEmpty()) {
+
             throw new ResponseStatusException(
                 HttpStatus.FORBIDDEN,
                 "Sales Representative account required"
@@ -133,6 +171,9 @@ public class SalesBillingService {
 
     // ======================================
     // ACTIVE VEHICLE
+    //
+    // Existing vehicle sales session
+    // functionality preserved.
     // ======================================
 
     private long activeVehicle(long userId) {
@@ -151,6 +192,7 @@ public class SalesBillingService {
         );
 
         if (vehicles.isEmpty()) {
+
             throw conflict(
                 "Select a sales vehicle first"
             );
@@ -171,12 +213,14 @@ public class SalesBillingService {
             amount == null ||
             amount.compareTo(BigDecimal.ZERO) <= 0
         ) {
+
             throw bad(
                 "Amount must be positive"
             );
         }
 
         try {
+
             return amount.setScale(
                 2,
                 RoundingMode.UNNECESSARY
@@ -191,41 +235,205 @@ public class SalesBillingService {
     }
 
     // ======================================
-    // 1. SAME PRICES USED BY HOMEPAGE
+    // VALIDATE DATABASE WHOLESALE PRICE
     //
-    // EXISTING METHOD - UNCHANGED
+    // Authoritative source:
+    // public.wholesale_price_catalog.unit_price
+    // ======================================
+
+    private BigDecimal validateCataloguePrice(
+        Object value,
+        String productId,
+        String flavour
+    ) {
+
+        if (value == null) {
+
+            throw conflict(
+                "Wholesale price is missing for " +
+                productId + " / " + flavour
+            );
+        }
+
+        BigDecimal price;
+
+        try {
+
+            price =
+                value instanceof BigDecimal decimal
+                    ? decimal
+                    : new BigDecimal(
+                        String.valueOf(value)
+                    );
+
+        } catch (NumberFormatException ex) {
+
+            throw conflict(
+                "Invalid wholesale price for " +
+                productId + " / " + flavour
+            );
+        }
+
+        if (
+            price.compareTo(BigDecimal.ZERO) <= 0
+        ) {
+
+            throw conflict(
+                "Wholesale price must be positive for " +
+                productId + " / " + flavour
+            );
+        }
+
+        try {
+
+            return price.setScale(
+                2,
+                RoundingMode.UNNECESSARY
+            );
+
+        } catch (ArithmeticException ex) {
+
+            throw conflict(
+                "Invalid wholesale price precision for " +
+                productId + " / " + flavour
+            );
+        }
+    }
+
+    // ======================================
+    // VALIDATE CATALOGUE PRICE ROWS
+    //
+    // Existing duplicate price prevention
+    // remains unchanged.
+    // ======================================
+
+    private List<Map<String, Object>> validatePriceRows(
+        List<Map<String, Object>> rows
+    ) {
+
+        Set<String> variants =
+            new HashSet<>();
+
+        for (Map<String, Object> row : rows) {
+
+            String productId =
+                String.valueOf(
+                    row.get("productId")
+                );
+
+            Object rawFlavour =
+                row.get("flavour");
+
+            String flavour =
+                rawFlavour == null
+                    ? ""
+                    : rawFlavour.toString().trim();
+
+            if (flavour.isBlank()) {
+
+                throw conflict(
+                    "Missing catalogue flavour for " +
+                    productId
+                );
+            }
+
+            String key =
+                productId + "\u0000" +
+                flavour.toLowerCase(Locale.ROOT);
+
+            if (!variants.add(key)) {
+
+                throw conflict(
+                    "Duplicate wholesale price records for " +
+                    productId + " / " + flavour
+                );
+            }
+
+            validateCataloguePrice(
+                row.get("unitPrice"),
+                productId,
+                flavour
+            );
+        }
+
+        return rows;
+    }
+
+    // ======================================
+    // CHECK EXPECTED WHOLESALE PRICE
+    // ======================================
+
+    private void verifyExpectedPrice(
+        BigDecimal currentPrice,
+        BigDecimal expectedPrice,
+        String productId,
+        String flavour
+    ) {
+
+        if (expectedPrice == null) {
+            return;
+        }
+
+        BigDecimal expected =
+            validMoney(expectedPrice);
+
+        if (
+            currentPrice.compareTo(expected) != 0
+        ) {
+
+            throw conflict(
+                "Wholesale price has changed for " +
+                productId + " / " + flavour +
+
+                ". Previous displayed price: Rs. " +
+                expected.toPlainString() +
+
+                ". Current price: Rs. " +
+                currentPrice.toPlainString() +
+
+                ". Refresh the prices and review " +
+                "the invoice before continuing."
+            );
+        }
+    }
+
+    // ======================================
+    // 1. CURRENT WHOLESALE CATALOGUE PRICES
     // ======================================
 
     @Transactional(readOnly = true)
     public List<Map<String, Object>> wholesalePrices() {
 
-        return jdbc.queryForList(
-            """
-            SELECT
-                p.id AS "productId",
-                p.name AS "productName",
-                p.size AS "size",
-                c.flavour AS "flavour",
-                c.unit_price AS "unitPrice"
-            FROM public.wholesale_price_catalog c
-            JOIN public.wholesale_products p
-              ON p.id = c.product_id
-            ORDER BY p.name, p.size, c.flavour
-            """
-        );
+        List<Map<String, Object>> rows =
+            jdbc.queryForList(
+                """
+                SELECT
+                    p.id AS "productId",
+                    p.name AS "productName",
+                    p.size AS "size",
+                    c.flavour AS "flavour",
+                    c.unit_price AS "unitPrice"
+
+                FROM public.wholesale_price_catalog c
+
+                JOIN public.wholesale_products p
+                  ON p.id = c.product_id
+
+                WHERE p.active = TRUE
+                  AND c.unit_price > 0
+
+                ORDER BY
+                    p.name,
+                    p.size,
+                    c.flavour
+                """
+            );
+
+        return validatePriceRows(rows);
     }
 
     // ======================================
     // 2. VEHICLE INVENTORY + LIVE PRICES
-    //
-    // EXISTING METHOD - UNCHANGED
-    //
-    // Product-level inventory remains
-    // available to the billing interface.
-    //
-    // Batch information is loaded through:
-    //
-    // GET /api/sales/vehicles/{id}/batch-inventory
     // ======================================
 
     @Transactional(readOnly = true)
@@ -233,61 +441,65 @@ public class SalesBillingService {
         String email
     ) {
 
-        long userId = salesUserId(email);
-        long vehicleId = activeVehicle(userId);
+        long userId =
+            salesUserId(email);
 
-        return jdbc.queryForList(
-            """
-            SELECT
-                s.id AS "stockId",
-                s.vehicle_id AS "vehicleId",
-                s.product_id AS "productId",
-                p.name AS "productName",
-                p.size AS "size",
-                s.flavour AS "flavour",
-                s.quantity AS "quantity",
-                s.reserved_quantity
-                    AS "reservedQuantity",
-                (s.quantity - s.reserved_quantity)
-                    AS "availableQuantity",
-                c.unit_price AS "unitPrice"
-            FROM public.vehicle_stock s
-            JOIN public.wholesale_products p
-              ON p.id = s.product_id
-            JOIN public.wholesale_price_catalog c
-              ON c.product_id = s.product_id
-             AND LOWER(TRIM(c.flavour))
-                 = LOWER(TRIM(s.flavour))
-            WHERE s.vehicle_id = ?
-              AND s.quantity - s.reserved_quantity > 0
-            ORDER BY
-                p.name, p.size, s.flavour
-            """,
-            vehicleId
-        );
+        long vehicleId =
+            activeVehicle(userId);
+
+        List<Map<String, Object>> rows =
+            jdbc.queryForList(
+                """
+                SELECT
+                    s.id AS "stockId",
+                    s.vehicle_id AS "vehicleId",
+                    s.product_id AS "productId",
+                    p.name AS "productName",
+                    p.size AS "size",
+                    s.flavour AS "flavour",
+                    s.quantity AS "quantity",
+
+                    s.reserved_quantity
+                        AS "reservedQuantity",
+
+                    (s.quantity - s.reserved_quantity)
+                        AS "availableQuantity",
+
+                    c.unit_price AS "unitPrice"
+
+                FROM public.vehicle_stock s
+
+                JOIN public.wholesale_products p
+                  ON p.id = s.product_id
+
+                JOIN public.wholesale_price_catalog c
+                  ON c.product_id = s.product_id
+                 AND LOWER(TRIM(c.flavour))
+                     = LOWER(TRIM(s.flavour))
+
+                WHERE s.vehicle_id = ?
+                  AND p.active = TRUE
+                  AND s.quantity - s.reserved_quantity > 0
+
+                ORDER BY
+                    p.name,
+                    p.size,
+                    s.flavour
+                """,
+                vehicleId
+            );
+
+        return validatePriceRows(rows);
     }
 
     // ======================================
     // 3. CREATE BILL + DEDUCT BATCH STOCK
     //
-    // UPDATED:
+    // Existing invoice creation, inventory
+    // deduction and Admin Sales Monitoring
+    // integration preserved.
     //
-    // 1. Validate authenticated session.
-    // 2. Check receipt-key idempotency.
-    // 3. Validate product and batch number.
-    // 4. Check available batch quantity.
-    // 5. Read Admin-controlled unit price.
-    // 6. Deduct aggregate lorry stock.
-    // 7. Deduct selected batch stock.
-    // 8. Save bill and bill items.
-    // 9. Save immutable batch snapshots.
-    //
-    // No batch quality-status dependency.
-    //
-    // All stock changes and invoice inserts
-    // occur in a single transaction.
-    //
-    // Any failure rolls everything back.
+    // All operations remain transactional.
     // ======================================
 
     @Transactional
@@ -304,6 +516,7 @@ public class SalesBillingService {
             request == null ||
             request.receiptKey() == null
         ) {
+
             throw bad(
                 "Receipt key is required"
             );
@@ -313,6 +526,7 @@ public class SalesBillingService {
             request.customerName() == null ||
             request.customerName().isBlank()
         ) {
+
             throw bad(
                 "Customer or shop name is required"
             );
@@ -322,20 +536,23 @@ public class SalesBillingService {
             request.items() == null ||
             request.items().isEmpty()
         ) {
+
             throw bad(
                 "Add at least one product"
             );
         }
 
         if (request.items().size() > 100) {
+
             throw bad(
                 "Too many bill items"
             );
         }
 
-        String method = String.valueOf(
-            request.paymentMethod()
-        ).trim().toUpperCase(Locale.ROOT);
+        String method =
+            String.valueOf(
+                request.paymentMethod()
+            ).trim().toUpperCase(Locale.ROOT);
 
         if (
             !List.of(
@@ -345,18 +562,17 @@ public class SalesBillingService {
                 "CHEQUE"
             ).contains(method)
         ) {
+
             throw bad(
                 "Invalid payment method"
             );
         }
 
-        long userId = salesUserId(email);
+        long userId =
+            salesUserId(email);
 
         // ==================================
         // LOCK ACTIVE SALES SESSION
-        //
-        // Prevent the current lorry session
-        // from ending during bill creation.
         // ==================================
 
         List<Long> lockedVehicles =
@@ -375,6 +591,7 @@ public class SalesBillingService {
             );
 
         if (lockedVehicles.isEmpty()) {
+
             throw conflict(
                 "No active vehicle session"
             );
@@ -384,11 +601,9 @@ public class SalesBillingService {
             lockedVehicles.get(0);
 
         // ==================================
-        // IDEMPOTENT RETRY
+        // EXISTING INVOICE RETRY
         //
-        // Prevent duplicate invoice creation
-        // and stock deduction when retrying
-        // with the same receipt key.
+        // Prevent duplicate stock deduction.
         // ==================================
 
         List<Long> existing =
@@ -405,6 +620,7 @@ public class SalesBillingService {
             );
 
         if (!existing.isEmpty()) {
+
             return billById(
                 email,
                 existing.get(0)
@@ -413,12 +629,6 @@ public class SalesBillingService {
 
         // ==================================
         // VALIDATE BILL ITEMS
-        //
-        // Different batches of the same
-        // product are allowed.
-        //
-        // Duplicate batch stock IDs are
-        // rejected.
         // ==================================
 
         Set<Long> selectedBatchIds =
@@ -437,6 +647,7 @@ public class SalesBillingService {
                 item.vehicleBatchStockId() == null ||
                 item.vehicleBatchStockId() <= 0
             ) {
+
                 throw bad(
                     "Each bill item must include " +
                     "a valid product, flavour, " +
@@ -449,22 +660,24 @@ public class SalesBillingService {
                     item.vehicleBatchStockId()
                 )
             ) {
+
                 throw bad(
                     "Duplicate batch in bill. " +
                     "Combine quantities for the " +
                     "same production batch."
                 );
             }
+
+            if (item.expectedPrice() != null) {
+
+                validMoney(
+                    item.expectedPrice()
+                );
+            }
         }
 
         // ==================================
-        // FIND AGGREGATE STOCK ROWS
-        //
-        // Every selected batch must belong
-        // to the authenticated lorry.
-        //
-        // Do not trust frontend stock IDs
-        // as proof of vehicle ownership.
+        // FIND AGGREGATE VEHICLE STOCK ROWS
         // ==================================
 
         List<Long> aggregateStockIds =
@@ -475,8 +688,8 @@ public class SalesBillingService {
             List<Long> matchingStocks =
                 jdbc.queryForList(
                     """
-                    SELECT
-                        s.id
+                    SELECT s.id
+
                     FROM public.vehicle_batch_stock vbs
 
                     JOIN public.vehicle_stock s
@@ -502,6 +715,7 @@ public class SalesBillingService {
                 );
 
             if (matchingStocks.size() != 1) {
+
                 throw conflict(
                     "Selected batch is not assigned " +
                     "to this product on the current lorry."
@@ -514,10 +728,7 @@ public class SalesBillingService {
         }
 
         // ==================================
-        // SORT AGGREGATE STOCK IDs
-        //
-        // Lock in a consistent order to
-        // reduce database deadlocks.
+        // SORT AND LOCK AGGREGATE STOCK
         // ==================================
 
         aggregateStockIds =
@@ -543,6 +754,7 @@ public class SalesBillingService {
                 );
 
             if (lockedStock.size() != 1) {
+
                 throw conflict(
                     "Selected lorry stock is no " +
                     "longer available."
@@ -551,10 +763,7 @@ public class SalesBillingService {
         }
 
         // ==================================
-        // LOCK SELECTED BATCH ROWS
-        //
-        // Batch locks are acquired only
-        // after aggregate stock locks.
+        // LOCK SELECTED BATCH STOCK
         // ==================================
 
         List<Long> sortedBatchIds =
@@ -577,6 +786,7 @@ public class SalesBillingService {
                 );
 
             if (lockedBatch.size() != 1) {
+
                 throw conflict(
                     "Selected production batch " +
                     "is no longer available."
@@ -586,9 +796,6 @@ public class SalesBillingService {
 
         // ==================================
         // CALCULATE INVOICE LINES
-        //
-        // All prices are read directly from
-        // PostgreSQL.
         // ==================================
 
         List<CalculatedLine> lines =
@@ -614,17 +821,9 @@ public class SalesBillingService {
             long batchStockId =
                 item.vehicleBatchStockId();
 
-            // ==================================
+            // ==============================
             // AUTHORITATIVE BATCH LOOKUP
-            //
-            // FIXED:
-            //
-            // The removed database column is
-            // not referenced anywhere.
-            //
-            // The trailing SQL comma after
-            // pb.batch_number is also removed.
-            // ==================================
+            // ==============================
 
             List<Map<String, Object>> batchRows =
                 jdbc.queryForList(
@@ -671,6 +870,7 @@ public class SalesBillingService {
                 );
 
             if (batchRows.size() != 1) {
+
                 throw conflict(
                     "Selected production batch does " +
                     "not belong to this lorry stock."
@@ -693,24 +893,16 @@ public class SalesBillingService {
                     ? ""
                     : rawBatchNumber.toString().trim();
 
-            // ==================================
-            // VALIDATE BATCH NUMBER
-            //
-            // Batch existence, ownership and
-            // available quantity are checked.
-            //
-            // No quality-status check.
-            // ==================================
-
             if (batchNumber.isEmpty()) {
+
                 throw conflict(
                     "Production batch number is missing."
                 );
             }
 
-            // ==================================
+            // ==============================
             // CHECK AVAILABLE BATCH QUANTITY
-            // ==================================
+            // ==============================
 
             int batchQuantity =
                 ((Number) batchRow.get(
@@ -726,6 +918,7 @@ public class SalesBillingService {
                 batchQuantity - batchReserved;
 
             if (availableBatch < count) {
+
                 throw conflict(
                     "Insufficient available stock " +
                     "in batch " + batchNumber +
@@ -733,12 +926,9 @@ public class SalesBillingService {
                 );
             }
 
-            // ==================================
-            // CHECK AGGREGATE PRODUCT QUANTITY
-            //
-            // Different batches of the same
-            // product share this stock row.
-            // ==================================
+            // ==============================
+            // CHECK AGGREGATE STOCK QUANTITY
+            // ==============================
 
             int aggregateQuantity =
                 ((Number) batchRow.get(
@@ -750,8 +940,8 @@ public class SalesBillingService {
                     "aggregate_reserved"
                 )).intValue();
 
-            int requestedTotal =
-                requestedPerStock.getOrDefault(
+            long requestedTotal =
+                (long) requestedPerStock.getOrDefault(
                     vehicleStockId,
                     0
                 ) + count;
@@ -760,7 +950,11 @@ public class SalesBillingService {
                 aggregateQuantity -
                 aggregateReserved;
 
-            if (requestedTotal > availableAggregate) {
+            if (
+                requestedTotal > availableAggregate ||
+                requestedTotal > Integer.MAX_VALUE
+            ) {
+
                 throw conflict(
                     "Insufficient total lorry stock " +
                     "for " + productId +
@@ -770,14 +964,12 @@ public class SalesBillingService {
 
             requestedPerStock.put(
                 vehicleStockId,
-                requestedTotal
+                (int) requestedTotal
             );
 
-            // ==================================
-            // AUTHORITATIVE ADMIN PRICE
-            //
-            // Pricing remains unchanged.
-            // ==================================
+            // ==============================
+            // CURRENT ADMIN WHOLESALE PRICE
+            // ==============================
 
             List<Map<String, Object>> prices =
                 jdbc.queryForList(
@@ -793,6 +985,7 @@ public class SalesBillingService {
                       ON p.id = c.product_id
 
                     WHERE c.product_id = ?
+                      AND p.active = TRUE
                       AND LOWER(TRIM(c.flavour))
                           = LOWER(TRIM(?))
 
@@ -802,9 +995,20 @@ public class SalesBillingService {
                     flavour
                 );
 
-            if (prices.size() != 1) {
+            if (prices.isEmpty()) {
+
                 throw bad(
-                    "Wholesale price not configured for " +
+                    "Wholesale price not configured " +
+                    "for an active product: " +
+                    productId + " / " + flavour
+                );
+            }
+
+            if (prices.size() > 1) {
+
+                throw conflict(
+                    "Duplicate wholesale price records " +
+                    "found for " +
                     productId + " / " + flavour
                 );
             }
@@ -813,9 +1017,26 @@ public class SalesBillingService {
                 prices.get(0);
 
             BigDecimal unitPrice =
-                (BigDecimal) priceRow.get(
-                    "unit_price"
+                validateCataloguePrice(
+                    priceRow.get("unit_price"),
+                    productId,
+                    flavour
                 );
+
+            // ==============================
+            // VERIFY EXPECTED PRICE
+            // ==============================
+
+            verifyExpectedPrice(
+                unitPrice,
+                item.expectedPrice(),
+                productId,
+                flavour
+            );
+
+            // ==============================
+            // CALCULATE LINE TOTAL
+            // ==============================
 
             BigDecimal lineTotal =
                 unitPrice.multiply(
@@ -825,12 +1046,15 @@ public class SalesBillingService {
             lines.add(
                 new CalculatedLine(
                     productId,
+
                     String.valueOf(
                         priceRow.get("product_name")
                     ),
+
                     String.valueOf(
                         priceRow.get("size")
                     ),
+
                     flavour,
                     vehicleStockId,
                     batchStockId,
@@ -847,18 +1071,9 @@ public class SalesBillingService {
         }
 
         // ==================================
-        // DEDUCT AGGREGATE PRODUCT STOCK
+        // DEDUCT AGGREGATE VEHICLE STOCK
         //
-        // The quantities are summed across
-        // every batch selected for a product.
-        //
-        // Example:
-        //
-        // Chocolate 4L:
-        // Batch 055 = 4
-        // Batch 056 = 3
-        //
-        // Aggregate stock deduction = 7
+        // Reserved quantities unchanged.
         // ==================================
 
         for (
@@ -884,6 +1099,7 @@ public class SalesBillingService {
             );
 
             if (updated != 1) {
+
                 throw conflict(
                     "Insufficient aggregate vehicle stock. " +
                     "Refresh the available quantities."
@@ -892,13 +1108,7 @@ public class SalesBillingService {
         }
 
         // ==================================
-        // DEDUCT SELECTED BATCH STOCK
-        //
-        // The selected batch's quantity is
-        // deducted separately.
-        //
-        // Both updates occur in the same
-        // database transaction.
+        // DEDUCT SELECTED PRODUCTION BATCHES
         // ==================================
 
         for (CalculatedLine line : lines) {
@@ -920,6 +1130,7 @@ public class SalesBillingService {
             );
 
             if (updated != 1) {
+
                 throw conflict(
                     "Batch " + line.batchNumber() +
                     " has insufficient stock. " +
@@ -936,10 +1147,13 @@ public class SalesBillingService {
         // ==================================
         // SAVE MAIN INVOICE
         //
-        // Payment initially remains PENDING.
+        // Existing invoice storage preserved.
         //
-        // Saving a bill does not automatically
-        // confirm any payment.
+        // Invoice History will retrieve the
+        // records saved in this table.
+        //
+        // Creating an invoice does not
+        // automatically confirm payment.
         // ==================================
 
         Long billId = jdbc.queryForObject(
@@ -952,10 +1166,13 @@ public class SalesBillingService {
                 customer_phone,
                 payment_method,
                 payment_status,
-                total_amount
+                total_amount,
+                created_at
             )
             VALUES (
-                ?, ?, ?, ?, ?, ?, 'PENDING', ?
+                ?, ?, ?, ?, ?, ?,
+                'PENDING', ?,
+                clock_timestamp()
             )
             RETURNING id
             """,
@@ -964,58 +1181,60 @@ public class SalesBillingService {
             vehicleId,
             userId,
             request.customerName().trim(),
+
             request.customerPhone() == null
                 ? null
                 : request.customerPhone().trim(),
+
             method,
             total
         );
 
         if (billId == null) {
+
             throw conflict(
                 "Unable to create sales invoice"
             );
         }
 
         // ==================================
-        // SAVE BILL ITEMS + BATCH REFERENCES
+        // SAVE BILL ITEMS AND BATCH REFERENCES
         //
-        // Different batches are stored as
-        // separate invoice lines.
-        //
-        // The original batch number is saved
-        // for permanent invoice traceability.
+        // Historical invoice prices remain
+        // independent of later price changes.
         // ==================================
 
         for (CalculatedLine line : lines) {
 
-            Long saleItemId = jdbc.queryForObject(
-                """
-                INSERT INTO public.sales_bill_items (
-                    bill_id,
-                    product_id,
-                    product_name,
-                    size,
-                    flavour,
-                    quantity,
-                    unit_price,
-                    line_total
-                )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                RETURNING id
-                """,
-                Long.class,
-                billId,
-                line.productId(),
-                line.productName(),
-                line.size(),
-                line.flavour(),
-                line.quantity(),
-                line.unitPrice(),
-                line.lineTotal()
-            );
+            Long saleItemId =
+                jdbc.queryForObject(
+                    """
+                    INSERT INTO public.sales_bill_items (
+                        bill_id,
+                        product_id,
+                        product_name,
+                        size,
+                        flavour,
+                        quantity,
+                        unit_price,
+                        line_total
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    RETURNING id
+                    """,
+                    Long.class,
+                    billId,
+                    line.productId(),
+                    line.productName(),
+                    line.size(),
+                    line.flavour(),
+                    line.quantity(),
+                    line.unitPrice(),
+                    line.lineTotal()
+                );
 
             if (saleItemId == null) {
+
                 throw conflict(
                     "Unable to save invoice item"
                 );
@@ -1040,15 +1259,6 @@ public class SalesBillingService {
 
         // ==================================
         // RETURN SAVED INVOICE
-        //
-        // Includes:
-        //
-        // - Product details
-        // - Batch number
-        // - Batch stock ID
-        // - Quantity
-        // - Price
-        // - Payment information
         // ==================================
 
         return billById(
@@ -1060,48 +1270,73 @@ public class SalesBillingService {
     // ======================================
     // 4. CONFIRMED DIRECT-SALES PAYMENTS
     //
-    // EXISTING METHODS - UNCHANGED
-    //
-    // Only confirmed payments are counted.
+    // Only confirmed physical cash belongs
+    // to Admin cash collection totals.
     // ======================================
 
-    private BigDecimal confirmedCash(long billId) {
+    private BigDecimal confirmedCash(
+        long billId
+    ) {
 
-        BigDecimal result = jdbc.queryForObject(
-            """
-            SELECT COALESCE(SUM(amount), 0)
-            FROM public.sales_cash_collections
-            WHERE source_type = 'DIRECT_BILL'
-              AND source_id = ?
-              AND status = 'CONFIRMED'
-            """,
-            BigDecimal.class,
-            billId
-        );
+        BigDecimal result =
+            jdbc.queryForObject(
+                """
+                SELECT COALESCE(SUM(amount), 0)
+
+                FROM public.sales_cash_collections
+
+                WHERE source_type = 'DIRECT_BILL'
+                  AND source_id = ?
+                  AND status = 'CONFIRMED'
+                """,
+                BigDecimal.class,
+                billId
+            );
+
+        return result == null
+            ? BigDecimal.ZERO
+            : result;
+    }
+
+    // ======================================
+    // CONFIRMED NON-CASH PAYMENTS
+    //
+    // Confirmed bank transfers and cleared
+    // cheques reduce outstanding balances.
+    //
+    // They do not increase physical cash.
+    // ======================================
+
+    private BigDecimal confirmedNonCash(
+        long billId
+    ) {
+
+        BigDecimal result =
+            jdbc.queryForObject(
+                """
+                SELECT COALESCE(SUM(amount), 0)
+
+                FROM public.sales_bill_payment_proofs
+
+                WHERE bill_id = ?
+                  AND method IN (
+                      'BANK_TRANSFER',
+                      'CHEQUE'
+                  )
+                  AND status = 'CONFIRMED'
+                """,
+                BigDecimal.class,
+                billId
+            );
 
         return result == null
             ? BigDecimal.ZERO
             : result;
     }
 
-    private BigDecimal confirmedNonCash(long billId) {
-
-        BigDecimal result = jdbc.queryForObject(
-            """
-            SELECT COALESCE(SUM(amount), 0)
-            FROM public.sales_bill_payment_proofs
-            WHERE bill_id = ?
-              AND method IN ('BANK_TRANSFER', 'CHEQUE')
-              AND status = 'CONFIRMED'
-            """,
-            BigDecimal.class,
-            billId
-        );
-
-        return result == null
-            ? BigDecimal.ZERO
-            : result;
-    }
+    // ======================================
+    // CALCULATE INVOICE PAYMENT STATUS
+    // ======================================
 
     private String paymentStatusFor(
         BigDecimal total,
@@ -1120,9 +1355,10 @@ public class SalesBillingService {
     // ======================================
     // 5. REFRESH PAYMENT STATUS
     //
-    // EXISTING METHOD - UNCHANGED
+    // Existing Admin bank transfer and
+    // cheque approval integrations preserved.
     //
-    // Called after Admin payment verification.
+    // Only payment_status is changed.
     // ======================================
 
     @Transactional
@@ -1134,14 +1370,18 @@ public class SalesBillingService {
             jdbc.queryForList(
                 """
                 SELECT total_amount
+
                 FROM public.sales_bills
+
                 WHERE id = ?
+
                 FOR UPDATE
                 """,
                 billId
             );
 
         if (rows.isEmpty()) {
+
             throw new ResponseStatusException(
                 HttpStatus.NOT_FOUND,
                 "Bill not found"
@@ -1163,18 +1403,24 @@ public class SalesBillingService {
             cashPaid.add(nonCashPaid);
 
         if (paid.compareTo(total) > 0) {
+
             throw conflict(
                 "Confirmed payments exceed invoice total"
             );
         }
 
         String status =
-            paymentStatusFor(total, paid);
+            paymentStatusFor(
+                total,
+                paid
+            );
 
         jdbc.update(
             """
             UPDATE public.sales_bills
+
             SET payment_status = ?
+
             WHERE id = ?
             """,
             status,
@@ -1193,37 +1439,42 @@ public class SalesBillingService {
     }
 
     // ======================================
-    // 6. LOAD SAVED BILL
+    // LOAD OWNED INVOICE HEADER
     //
-    // EXISTING METHOD - UNCHANGED
+    // Shared by:
     //
-    // Returns the saved batch number for
-    // each invoice line.
+    // billById()
+    // billSummaryById()
     //
-    // Older invoices without batch records
-    // remain accessible.
+    // Historical invoices remain accessible
+    // without an active vehicle session.
     // ======================================
 
-    @Transactional(readOnly = true)
-    public Map<String, Object> billById(
-        String email,
+    private Map<String, Object> loadOwnedBillHeader(
+        long userId,
         long billId
     ) {
-
-        long userId = salesUserId(email);
 
         List<Map<String, Object>> bills =
             jdbc.queryForList(
                 """
                 SELECT
                     b.id AS "id",
+
                     b.vehicle_id AS "vehicleId",
+
                     v.vehicle_number AS "vehicleNumber",
+
                     b.customer_name AS "customerName",
+
                     b.customer_phone AS "customerPhone",
+
                     b.payment_method AS "paymentMethod",
+
                     b.payment_status AS "paymentStatus",
+
                     b.total_amount AS "totalAmount",
+
                     b.created_at AS "createdAt"
 
                 FROM public.sales_bills b
@@ -1239,19 +1490,141 @@ public class SalesBillingService {
             );
 
         if (bills.isEmpty()) {
+
             throw new ResponseStatusException(
                 HttpStatus.NOT_FOUND,
                 "Bill not found"
             );
         }
 
+        return new LinkedHashMap<>(
+            bills.get(0)
+        );
+    }
+
+    // ======================================
+    // ADD CONFIRMED PAYMENT SUMMARY
+    //
+    // Existing saved paymentStatus remains
+    // unchanged for existing invoice APIs.
+    // ======================================
+
+    private void addBillPaymentSummary(
+        Map<String, Object> result,
+        long billId
+    ) {
+
+        BigDecimal cashPaid =
+            confirmedCash(billId);
+
+        BigDecimal nonCashPaid =
+            confirmedNonCash(billId);
+
+        BigDecimal confirmedPaid =
+            cashPaid.add(nonCashPaid);
+
+        BigDecimal totalAmount =
+            (BigDecimal) result.get(
+                "totalAmount"
+            );
+
+        result.put(
+            "invoiceNumber",
+            "INV-" + billId
+        );
+
+        result.put(
+            "confirmedCash",
+            cashPaid
+        );
+
+        result.put(
+            "confirmedNonCash",
+            nonCashPaid
+        );
+
+        result.put(
+            "confirmedPaid",
+            confirmedPaid
+        );
+
+        result.put(
+            "remainingBalance",
+
+            totalAmount.subtract(
+                confirmedPaid
+            ).max(BigDecimal.ZERO)
+        );
+    }
+
+    // ======================================
+    // GET SALES INVOICE SUMMARY
+    //
+    // Existing automatic Direct Payments
+    // invoice listing support preserved.
+    //
+    // Called from SalesBillPaymentService.
+    // ======================================
+
+    @Transactional(readOnly = true)
+    public Map<String, Object> billSummaryById(
+        String email,
+        long billId
+    ) {
+
+        long userId =
+            salesUserId(email);
+
         Map<String, Object> result =
-            new LinkedHashMap<>(
-                bills.get(0)
+            loadOwnedBillHeader(
+                userId,
+                billId
+            );
+
+        addBillPaymentSummary(
+            result,
+            billId
+        );
+
+        return result;
+    }
+
+    // ======================================
+    // 6. LOAD SAVED BILL
+    //
+    // Used by:
+    //
+    // GET /api/sales/bills/{billId}
+    // createBill()
+    // receiveCash()
+    // Direct Payments
+    // Invoice History
+    //
+    // Original prices and production batch
+    // numbers remain unchanged.
+    // ======================================
+
+    @Transactional(readOnly = true)
+    public Map<String, Object> billById(
+        String email,
+        long billId
+    ) {
+
+        long userId =
+            salesUserId(email);
+
+        // ==================================
+        // LOAD OWNED INVOICE HEADER
+        // ==================================
+
+        Map<String, Object> result =
+            loadOwnedBillHeader(
+                userId,
+                billId
             );
 
         // ==================================
-        // LOAD SAVED ITEMS + BATCH NUMBERS
+        // LOAD ORIGINAL SAVED INVOICE ITEMS
         // ==================================
 
         List<Map<String, Object>> items =
@@ -1289,47 +1662,1095 @@ public class SalesBillingService {
                 billId
             );
 
-        BigDecimal cashPaid =
-            confirmedCash(billId);
+        result.put(
+            "items",
+            items
+        );
 
-        BigDecimal nonCashPaid =
-            confirmedNonCash(billId);
+        addBillPaymentSummary(
+            result,
+            billId
+        );
 
-        BigDecimal confirmedPaid =
-            cashPaid.add(nonCashPaid);
+        return result;
+    }
 
-        BigDecimal totalAmount =
-            (BigDecimal) result.get(
-                "totalAmount"
+    // ======================================
+    // NEW: NORMALIZE HISTORY PAYMENT METHOD
+    //
+    // Used exclusively by Invoice History.
+    // Existing payment validation unchanged.
+    // ======================================
+
+    private String normalizeHistoryPaymentMethod(
+        String value
+    ) {
+
+        if (
+            value == null ||
+            value.isBlank()
+        ) {
+            return null;
+        }
+
+        String normalized =
+            value.trim()
+                .toUpperCase(Locale.ROOT)
+                .replace('-', '_')
+                .replace(' ', '_');
+
+        if ("ALL".equals(normalized)) {
+            return null;
+        }
+
+        if (
+            !List.of(
+                "CASH",
+                "CREDIT",
+                "BANK_TRANSFER",
+                "CHEQUE"
+            ).contains(normalized)
+        ) {
+
+            throw bad(
+                "Invalid invoice history payment method"
+            );
+        }
+
+        return normalized;
+    }
+
+    // ======================================
+    // NEW: NORMALIZE HISTORY PAYMENT STATUS
+    //
+    // Database uses:
+    //
+    // PAID
+    // PARTIAL
+    // PENDING
+    //
+    // Accept PARTIALLY_PAID as an alias.
+    // ======================================
+
+    private String normalizeHistoryPaymentStatus(
+        String value
+    ) {
+
+        if (
+            value == null ||
+            value.isBlank()
+        ) {
+            return null;
+        }
+
+        String normalized =
+            value.trim()
+                .toUpperCase(Locale.ROOT)
+                .replace('-', '_')
+                .replace(' ', '_');
+
+        if ("ALL".equals(normalized)) {
+            return null;
+        }
+
+        if (
+            "PARTIALLY_PAID".equals(normalized)
+        ) {
+            normalized = "PARTIAL";
+        }
+
+        if (
+            !List.of(
+                "PAID",
+                "PARTIAL",
+                "PENDING"
+            ).contains(normalized)
+        ) {
+
+            throw bad(
+                "Invalid invoice history payment status"
+            );
+        }
+
+        return normalized;
+    }
+
+    // ======================================
+    // NEW: VALIDATE HISTORY SEARCH
+    // ======================================
+
+    private String normalizeHistorySearch(
+        String search
+    ) {
+
+        if (
+            search == null ||
+            search.isBlank()
+        ) {
+            return null;
+        }
+
+        String normalized =
+            search.trim();
+
+        if (
+            normalized.length() >
+                MAX_HISTORY_SEARCH_LENGTH
+        ) {
+
+            throw bad(
+                "Invoice search must not exceed " +
+                MAX_HISTORY_SEARCH_LENGTH +
+                " characters."
+            );
+        }
+
+        return normalized;
+    }
+
+    // ======================================
+    // NEW: ESCAPE SQL LIKE WILDCARDS
+    //
+    // User-entered %, _ and ! characters
+    // are treated as literal search text.
+    //
+    // SQL parameter binding is still used
+    // for every user-supplied value.
+    // ======================================
+
+    private String historySearchPattern(
+        String search
+    ) {
+
+        return "%" +
+
+            search
+                .replace("!", "!!")
+                .replace("%", "!%")
+                .replace("_", "!_")
+
+            + "%";
+    }
+
+    // ======================================
+    // NEW: VALIDATE INVOICE HISTORY FILTERS
+    //
+    // Revalidate in the service even though
+    // the controller validates requests.
+    //
+    // This protects other future callers
+    // of getInvoiceHistory().
+    // ======================================
+
+    private void validateHistoryFilters(
+        LocalDate fromDate,
+        LocalDate toDate,
+        Long vehicleId,
+        int page,
+        int size
+    ) {
+
+        LocalDate today =
+            LocalDate.now(BUSINESS_ZONE);
+
+        if (
+            fromDate != null &&
+            fromDate.isAfter(today)
+        ) {
+
+            throw bad(
+                "Invoice history start date " +
+                "cannot be in the future."
+            );
+        }
+
+        if (
+            toDate != null &&
+            toDate.isAfter(today)
+        ) {
+
+            throw bad(
+                "Invoice history end date " +
+                "cannot be in the future."
+            );
+        }
+
+        if (
+            fromDate != null &&
+            toDate != null &&
+            fromDate.isAfter(toDate)
+        ) {
+
+            throw bad(
+                "Start date cannot be after end date."
+            );
+        }
+
+        if (
+            vehicleId != null &&
+            vehicleId <= 0
+        ) {
+
+            throw bad(
+                "Invalid vehicle ID."
+            );
+        }
+
+        if (page < 0) {
+
+            throw bad(
+                "Page number must be zero or greater."
+            );
+        }
+
+        if (
+            size < 1 ||
+            size > MAX_HISTORY_PAGE_SIZE
+        ) {
+
+            throw bad(
+                "Page size must be between 1 and " +
+                MAX_HISTORY_PAGE_SIZE + "."
+            );
+        }
+    }
+
+    // ======================================
+    // NEW: CONVERT SRI LANKA BUSINESS DATE
+    // TO POSTGRESQL TIMESTAMP WITH TIME ZONE
+    //
+    // PostgreSQL created_at column uses
+    // TIMESTAMP WITH TIME ZONE.
+    //
+    // OffsetDateTime is supported by the
+    // PostgreSQL JDBC driver.
+    // ======================================
+
+    private OffsetDateTime historyStartOfDay(
+        LocalDate date
+    ) {
+
+        return date
+            .atStartOfDay(BUSINESS_ZONE)
+            .toOffsetDateTime();
+    }
+
+    // ======================================
+    // NEW: GET COMPLETE INVOICE HISTORY
+    //
+    // GET /api/sales/bills/history
+    //
+    // ======================================
+    // SUPPORTED PAYMENT METHODS
+    // ======================================
+    //
+    // CASH
+    // CREDIT
+    // BANK_TRANSFER
+    // CHEQUE
+    //
+    // ======================================
+    // AUTHORIZATION
+    // ======================================
+    //
+    // Retrieve invoices belonging ONLY to
+    // the authenticated Sales Manager.
+    //
+    // The manager ID is resolved from
+    // public.app_users using the JWT email.
+    //
+    // No frontend-provided manager ID
+    // is accepted.
+    //
+    // ======================================
+    // HISTORICAL VEHICLE ACCESS
+    // ======================================
+    //
+    // No activeVehicle() call is required.
+    //
+    // Historical invoices remain visible
+    // after changing or ending a vehicle
+    // sales session.
+    //
+    // Optional vehicleId limits the results
+    // but does not override invoice ownership.
+    //
+    // ======================================
+    // PAYMENT CALCULATIONS
+    // ======================================
+    //
+    // Confirmed cash:
+    //
+    // public.sales_cash_collections
+    //
+    // source_type = DIRECT_BILL
+    // status = CONFIRMED
+    //
+    // Confirmed non-cash:
+    //
+    // public.sales_bill_payment_proofs
+    //
+    // method = BANK_TRANSFER or CHEQUE
+    // status = CONFIRMED
+    //
+    // Pending proofs and approved but
+    // uncleared cheques are excluded.
+    //
+    // Invoice payment status is calculated
+    // from confirmed payment records.
+    //
+    // Existing stored payment_status is
+    // not updated by this read operation.
+    //
+    // ======================================
+    // DATE FILTERING
+    // ======================================
+    //
+    // fromDate is inclusive.
+    // toDate is inclusive.
+    //
+    // SQL upper timestamp bound is the
+    // beginning of the following day.
+    //
+    // All dates use Asia/Colombo.
+    //
+    // These dates filter invoice creation,
+    // not payment collection dates.
+    //
+    // Payment balances represent the
+    // current confirmed payment position.
+    //
+    // ======================================
+    // PAGINATION
+    // ======================================
+    //
+    // page: zero-based
+    // size: 1 to 100
+    //
+    // Return:
+    //
+    // content
+    // page
+    // size
+    // totalElements
+    // totalPages
+    // first
+    // last
+    //
+    // REPEATABLE_READ ensures the count,
+    // summary and page results are obtained
+    // from a consistent database snapshot.
+    //
+    // ======================================
+    // READ-ONLY OPERATION
+    // ======================================
+    //
+    // No invoice creation.
+    // No inventory deduction.
+    // No payment confirmation.
+    // No existing records modified.
+    // No duplicate invoice storage.
+    // ======================================
+
+    @Transactional(
+        readOnly = true,
+        isolation = Isolation.REPEATABLE_READ
+    )
+    public Map<String, Object> getInvoiceHistory(
+        String email,
+        LocalDate fromDate,
+        LocalDate toDate,
+        Long vehicleId,
+        String paymentMethod,
+        String paymentStatus,
+        String search,
+        int page,
+        int size
+    ) {
+
+        // ==================================
+        // 1. AUTHENTICATED SALES MANAGER
+        // ==================================
+
+        long userId =
+            salesUserId(email);
+
+        // ==================================
+        // 2. VALIDATE REQUEST FILTERS
+        // ==================================
+
+        validateHistoryFilters(
+            fromDate,
+            toDate,
+            vehicleId,
+            page,
+            size
+        );
+
+        String normalizedMethod =
+            normalizeHistoryPaymentMethod(
+                paymentMethod
             );
 
-        result.put("items", items);
+        String normalizedStatus =
+            normalizeHistoryPaymentStatus(
+                paymentStatus
+            );
+
+        String normalizedSearch =
+            normalizeHistorySearch(
+                search
+            );
+
+        // ==================================
+        // 3. BUILD PARAMETERIZED SQL
+        //
+        // Only fixed SQL fragments are
+        // appended to the statement.
+        //
+        // User values are passed separately
+        // through JDBC parameters.
+        // ==================================
+
+        List<Object> parameters =
+            new ArrayList<>();
+
+        StringBuilder sql =
+            new StringBuilder(
+                """
+                WITH owned_bills AS (
+
+                    SELECT
+
+                        b.id,
+
+                        b.vehicle_id,
+
+                        v.vehicle_number,
+
+                        b.customer_name,
+
+                        b.customer_phone,
+
+                        b.payment_method,
+
+                        b.total_amount,
+
+                        b.created_at
+
+                    FROM public.sales_bills b
+
+                    LEFT JOIN public.delivery_vehicles v
+                      ON v.id = b.vehicle_id
+
+                    WHERE b.sales_representative_id = ?
+                """
+            );
+
+        // Mandatory ownership filter.
+
+        parameters.add(userId);
+
+        // ==================================
+        // 4. OPTIONAL START DATE FILTER
+        // ==================================
+
+        if (fromDate != null) {
+
+            sql.append(
+                """
+                  AND b.created_at >= ?
+                """
+            );
+
+            parameters.add(
+                historyStartOfDay(
+                    fromDate
+                )
+            );
+        }
+
+        // ==================================
+        // 5. OPTIONAL END DATE FILTER
+        //
+        // Exclusive next-day timestamp.
+        // ==================================
+
+        if (toDate != null) {
+
+            sql.append(
+                """
+                  AND b.created_at < ?
+                """
+            );
+
+            parameters.add(
+                historyStartOfDay(
+                    toDate.plusDays(1)
+                )
+            );
+        }
+
+        // ==================================
+        // 6. OPTIONAL VEHICLE FILTER
+        // ==================================
+
+        if (vehicleId != null) {
+
+            sql.append(
+                """
+                  AND b.vehicle_id = ?
+                """
+            );
+
+            parameters.add(vehicleId);
+        }
+
+        // ==================================
+        // 7. OPTIONAL PAYMENT METHOD FILTER
+        // ==================================
+
+        if (normalizedMethod != null) {
+
+            sql.append(
+                """
+                  AND b.payment_method = ?
+                """
+            );
+
+            parameters.add(
+                normalizedMethod
+            );
+        }
+
+        // ==================================
+        // 8. OPTIONAL INVOICE SEARCH
+        //
+        // Search fields:
+        //
+        // Invoice number
+        // Numeric invoice ID
+        // Customer name
+        // Customer phone
+        // Vehicle number
+        //
+        // Case-insensitive text search.
+        // ==================================
+
+        if (normalizedSearch != null) {
+
+            String searchPattern =
+                historySearchPattern(
+                    normalizedSearch
+                );
+
+            sql.append(
+                """
+                  AND (
+
+                      ('INV-' || CAST(b.id AS TEXT))
+                          ILIKE ? ESCAPE '!'
+
+                      OR CAST(b.id AS TEXT)
+                          ILIKE ? ESCAPE '!'
+
+                      OR COALESCE(
+                          b.customer_name,
+                          ''
+                      ) ILIKE ? ESCAPE '!'
+
+                      OR COALESCE(
+                          b.customer_phone,
+                          ''
+                      ) ILIKE ? ESCAPE '!'
+
+                      OR COALESCE(
+                          v.vehicle_number,
+                          ''
+                      ) ILIKE ? ESCAPE '!'
+
+                  )
+                """
+            );
+
+            parameters.add(searchPattern);
+            parameters.add(searchPattern);
+            parameters.add(searchPattern);
+            parameters.add(searchPattern);
+            parameters.add(searchPattern);
+        }
+
+        // ==================================
+        // 9. CALCULATE CONFIRMED PAYMENTS
+        //
+        // Aggregate cash and non-cash records
+        // separately before joining invoices.
+        //
+        // This prevents duplicate totals when
+        // an invoice has multiple receipts or
+        // multiple payment proof records.
+        // ==================================
+
+        sql.append(
+            """
+                ),
+
+                cash_totals AS (
+
+                    SELECT
+
+                        c.source_id AS bill_id,
+
+                        COALESCE(
+                            SUM(c.amount),
+                            0
+                        ) AS confirmed_cash
+
+                    FROM public.sales_cash_collections c
+
+                    JOIN owned_bills b
+                      ON b.id = c.source_id
+
+                    WHERE c.source_type = 'DIRECT_BILL'
+                      AND c.status = 'CONFIRMED'
+
+                    GROUP BY c.source_id
+
+                ),
+
+                non_cash_totals AS (
+
+                    SELECT
+
+                        p.bill_id,
+
+                        COALESCE(
+                            SUM(p.amount),
+                            0
+                        ) AS confirmed_non_cash
+
+                    FROM public.sales_bill_payment_proofs p
+
+                    JOIN owned_bills b
+                      ON b.id = p.bill_id
+
+                    WHERE p.status = 'CONFIRMED'
+
+                      AND p.method IN (
+                          'BANK_TRANSFER',
+                          'CHEQUE'
+                      )
+
+                    GROUP BY p.bill_id
+
+                ),
+
+                invoice_payment_totals AS (
+
+                    SELECT
+
+                        b.id,
+
+                        b.vehicle_id,
+
+                        b.vehicle_number,
+
+                        b.customer_name,
+
+                        b.customer_phone,
+
+                        b.payment_method,
+
+                        b.total_amount,
+
+                        b.created_at,
+
+                        COALESCE(
+                            c.confirmed_cash,
+                            0
+                        ) AS confirmed_cash,
+
+                        COALESCE(
+                            p.confirmed_non_cash,
+                            0
+                        ) AS confirmed_non_cash,
+
+                        (
+
+                            COALESCE(
+                                c.confirmed_cash,
+                                0
+                            )
+
+                            +
+
+                            COALESCE(
+                                p.confirmed_non_cash,
+                                0
+                            )
+
+                        ) AS confirmed_paid
+
+                    FROM owned_bills b
+
+                    LEFT JOIN cash_totals c
+                      ON c.bill_id = b.id
+
+                    LEFT JOIN non_cash_totals p
+                      ON p.bill_id = b.id
+
+                ),
+
+                calculated_invoices AS (
+
+                    SELECT
+
+                        i.*,
+
+                        GREATEST(
+                            i.total_amount -
+                            i.confirmed_paid,
+                            0
+                        ) AS remaining_balance,
+
+                        CASE
+
+                            WHEN i.confirmed_paid
+                                >= i.total_amount
+
+                                THEN 'PAID'
+
+                            WHEN i.confirmed_paid > 0
+
+                                THEN 'PARTIAL'
+
+                            ELSE 'PENDING'
+
+                        END AS calculated_payment_status
+
+                    FROM invoice_payment_totals i
+
+                ),
+
+                filtered_invoices AS (
+
+                    SELECT *
+
+                    FROM calculated_invoices
+
+                    WHERE 1 = 1
+            """
+        );
+
+        // ==================================
+        // 10. OPTIONAL PAYMENT STATUS FILTER
+        //
+        // Use the calculated status based
+        // on actual confirmed payments.
+        //
+        // Do not rely on potentially stale
+        // saved payment_status values.
+        // ==================================
+
+        if (normalizedStatus != null) {
+
+            sql.append(
+                """
+                  AND calculated_payment_status = ?
+                """
+            );
+
+            parameters.add(
+                normalizedStatus
+            );
+        }
+
+        sql.append(
+            """
+                )
+            """
+        );
+
+        String baseSql =
+            sql.toString();
+
+        // ==================================
+        // 11. CALCULATE MATCHING SUMMARY
+        //
+        // Summary totals cover ALL matching
+        // invoices, not only the current page.
+        //
+        // All values remain restricted to the
+        // authenticated Sales Manager.
+        //
+        // Counts and amounts reflect the
+        // selected filters.
+        // ==================================
+
+        Map<String, Object> summary =
+            jdbc.queryForMap(
+                baseSql +
+                """
+                SELECT
+
+                    COUNT(*)
+                        AS "totalInvoices",
+
+                    COUNT(*) FILTER (
+                        WHERE calculated_payment_status
+                            = 'PAID'
+                    ) AS "paidInvoices",
+
+                    COUNT(*) FILTER (
+                        WHERE calculated_payment_status
+                            = 'PARTIAL'
+                    ) AS "partialInvoices",
+
+                    COUNT(*) FILTER (
+                        WHERE calculated_payment_status
+                            = 'PENDING'
+                    ) AS "pendingInvoices",
+
+                    COUNT(*) FILTER (
+                        WHERE remaining_balance > 0
+                    ) AS "outstandingInvoices",
+
+                    COALESCE(
+                        SUM(total_amount),
+                        0
+                    ) AS "totalInvoiceAmount",
+
+                    COALESCE(
+                        SUM(confirmed_cash),
+                        0
+                    ) AS "totalConfirmedCash",
+
+                    COALESCE(
+                        SUM(confirmed_non_cash),
+                        0
+                    ) AS "totalConfirmedNonCash",
+
+                    COALESCE(
+                        SUM(confirmed_paid),
+                        0
+                    ) AS "totalConfirmedPaid",
+
+                    COALESCE(
+                        SUM(remaining_balance),
+                        0
+                    ) AS "totalRemainingBalance"
+
+                FROM filtered_invoices
+                """,
+
+                parameters.toArray()
+            );
+
+        long totalElements =
+            ((Number) summary.get(
+                "totalInvoices"
+            )).longValue();
+
+        // ==================================
+        // 12. CALCULATE PAGINATION
+        //
+        // Long arithmetic prevents overflow
+        // when calculating a large offset.
+        // ==================================
+
+        long offset =
+            (long) page * size;
+
+        long totalPages =
+            totalElements / size;
+
+        if (totalElements % size != 0) {
+
+            totalPages += 1;
+        }
+
+        List<Map<String, Object>> content =
+            new ArrayList<>();
+
+        // ==================================
+        // 13. RETRIEVE CURRENT PAGE
+        //
+        // Skip the page query when there are
+        // no matching invoices or the page
+        // is outside the available range.
+        //
+        // Do not retrieve proof file bytes.
+        // Do not retrieve live product prices.
+        // ==================================
+
+        if (
+            totalElements > 0 &&
+            offset < totalElements
+        ) {
+
+            List<Object> pageParameters =
+                new ArrayList<>(
+                    parameters
+                );
+
+            pageParameters.add(size);
+
+            pageParameters.add(offset);
+
+            content =
+                jdbc.queryForList(
+                    baseSql +
+                    """
+                    SELECT
+
+                        id AS "id",
+
+                        id AS "billId",
+
+                        ('INV-' || CAST(id AS TEXT))
+                            AS "invoiceNumber",
+
+                        customer_name
+                            AS "customerName",
+
+                        customer_name
+                            AS "shopName",
+
+                        customer_phone
+                            AS "customerPhone",
+
+                        vehicle_id
+                            AS "vehicleId",
+
+                        vehicle_number
+                            AS "vehicleNumber",
+
+                        payment_method
+                            AS "paymentMethod",
+
+                        calculated_payment_status
+                            AS "paymentStatus",
+
+                        total_amount
+                            AS "totalAmount",
+
+                        total_amount
+                            AS "billTotal",
+
+                        confirmed_cash
+                            AS "confirmedCash",
+
+                        confirmed_non_cash
+                            AS "confirmedNonCash",
+
+                        confirmed_paid
+                            AS "confirmedPaid",
+
+                        remaining_balance
+                            AS "remainingBalance",
+
+                        created_at
+                            AS "createdAt"
+
+                    FROM filtered_invoices
+
+                    ORDER BY
+                        created_at DESC,
+                        id DESC
+
+                    LIMIT ?
+
+                    OFFSET ?
+                    """,
+
+                    pageParameters.toArray()
+                );
+        }
+
+        // ==================================
+        // 14. BUILD PAGINATED RESPONSE
+        //
+        // Compatible with the previously
+        // updated SalesBillingController.
+        //
+        // Additional summary and pagination
+        // information supports Invoice History
+        // cards and table navigation.
+        // ==================================
+
+        boolean first =
+            page == 0;
+
+        boolean last =
+            totalPages == 0 ||
+            (long) page + 1 >= totalPages;
+
+        Map<String, Object> result =
+            new LinkedHashMap<>();
 
         result.put(
-            "invoiceNumber",
-            "INV-" + billId
+            "content",
+            content
         );
 
         result.put(
-            "confirmedCash",
-            cashPaid
+            "page",
+            page
         );
 
         result.put(
-            "confirmedNonCash",
-            nonCashPaid
+            "size",
+            size
         );
 
         result.put(
-            "confirmedPaid",
-            confirmedPaid
+            "totalElements",
+            totalElements
         );
 
         result.put(
-            "remainingBalance",
-            totalAmount.subtract(
-                confirmedPaid
-            ).max(BigDecimal.ZERO)
+            "totalPages",
+            totalPages
+        );
+
+        result.put(
+            "numberOfElements",
+            content.size()
+        );
+
+        result.put(
+            "first",
+            first
+        );
+
+        result.put(
+            "last",
+            last
+        );
+
+        result.put(
+            "hasNext",
+            !last
+        );
+
+        result.put(
+            "hasPrevious",
+            page > 0
+        );
+
+        result.put(
+            "empty",
+            content.isEmpty()
+        );
+
+        result.put(
+            "summary",
+            summary
+        );
+
+        result.put(
+            "timeZone",
+            BUSINESS_ZONE.getId()
         );
 
         return result;
@@ -1338,11 +2759,13 @@ public class SalesBillingService {
     // ======================================
     // 7. OUTSTANDING CREDIT BALANCES
     //
-    // EXISTING METHOD - UNCHANGED
+    // Existing response fields preserved.
     //
-    // Only CREDIT invoices are listed.
+    // Includes outstanding CREDIT invoices
+    // from previous vehicle sessions.
     //
-    // Includes previous vehicle sessions.
+    // Existing PARTIALLY_PAID frontend
+    // response value is retained.
     // ======================================
 
     @Transactional(readOnly = true)
@@ -1350,21 +2773,32 @@ public class SalesBillingService {
         String email
     ) {
 
-        long userId = salesUserId(email);
+        long userId =
+            salesUserId(email);
 
         return jdbc.queryForList(
             """
             SELECT
                 b.id AS "billId",
+
                 b.id AS "id",
+
                 ('INV-' || b.id) AS "invoiceNumber",
+
                 b.customer_name AS "customerName",
+
                 b.customer_name AS "shopName",
+
                 b.customer_phone AS "customerPhone",
+
                 b.vehicle_id AS "vehicleId",
+
                 v.vehicle_number AS "vehicleNumber",
+
                 b.payment_method AS "paymentMethod",
+
                 b.total_amount AS "totalAmount",
+
                 b.total_amount AS "billTotal",
 
                 COALESCE(c.confirmed_cash, 0)
@@ -1408,6 +2842,7 @@ public class SalesBillingService {
               ON v.id = b.vehicle_id
 
             LEFT JOIN LATERAL (
+
                 SELECT
                     COALESCE(SUM(s.amount), 0)
                         AS confirmed_cash
@@ -1417,9 +2852,11 @@ public class SalesBillingService {
                 WHERE s.source_type = 'DIRECT_BILL'
                   AND s.source_id = b.id
                   AND s.status = 'CONFIRMED'
+
             ) c ON TRUE
 
             LEFT JOIN LATERAL (
+
                 SELECT
                     COALESCE(SUM(proof.amount), 0)
                         AS confirmed_non_cash
@@ -1432,6 +2869,7 @@ public class SalesBillingService {
                       'BANK_TRANSFER',
                       'CHEQUE'
                   )
+
             ) p ON TRUE
 
             WHERE b.sales_representative_id = ?
@@ -1449,14 +2887,150 @@ public class SalesBillingService {
     }
 
     // ======================================
+    // SAFE NUMERIC ID COMPARISON
+    // ======================================
+
+    private boolean matchesId(
+        Object value,
+        long expected
+    ) {
+
+        return value instanceof Number number
+            && number.longValue() == expected;
+    }
+
+    // ======================================
+    // LOAD EXISTING CASH RECEIPT
+    // ======================================
+
+    private List<Map<String, Object>> findCashReceipt(
+        UUID receiptKey
+    ) {
+
+        return jdbc.queryForList(
+            """
+            SELECT
+                source_type,
+                source_id,
+                vehicle_id,
+                collected_by,
+                amount,
+                status
+
+            FROM public.sales_cash_collections
+
+            WHERE receipt_key = ?
+            """,
+            receiptKey
+        );
+    }
+
+    // ======================================
+    // VALIDATE CASH RECEIPT RETRY
+    //
+    // Existing receipt ownership and
+    // duplicate prevention preserved.
+    // ======================================
+
+    private void verifyCashReceiptRetry(
+        Map<String, Object> existing,
+        long billId,
+        long vehicleId,
+        long userId,
+        BigDecimal amount
+    ) {
+
+        String sourceType =
+            String.valueOf(
+                existing.get("source_type")
+            );
+
+        if (!"DIRECT_BILL".equals(sourceType)) {
+
+            throw conflict(
+                "Receipt key already used for " +
+                "a different cash collection source"
+            );
+        }
+
+        if (
+            !matchesId(
+                existing.get("source_id"),
+                billId
+            ) ||
+
+            !matchesId(
+                existing.get("vehicle_id"),
+                vehicleId
+            ) ||
+
+            !matchesId(
+                existing.get("collected_by"),
+                userId
+            )
+        ) {
+
+            throw conflict(
+                "Receipt key already used for " +
+                "a different cash collection"
+            );
+        }
+
+        Object rawAmount =
+            existing.get("amount");
+
+        if (!(rawAmount instanceof BigDecimal)) {
+
+            throw conflict(
+                "Existing cash receipt contains " +
+                "an invalid amount"
+            );
+        }
+
+        BigDecimal previousAmount =
+            (BigDecimal) rawAmount;
+
+        if (
+            previousAmount.compareTo(amount) != 0
+        ) {
+
+            throw conflict(
+                "Receipt key already used for " +
+                "a different cash collection amount"
+            );
+        }
+
+        String status =
+            String.valueOf(
+                existing.get("status")
+            );
+
+        if (!"CONFIRMED".equals(status)) {
+
+            throw conflict(
+                "The original cash receipt is no longer " +
+                "confirmed. Use a new receipt key for " +
+                "a new authorized cash collection."
+            );
+        }
+    }
+
+    // ======================================
     // 8. CONFIRM PHYSICAL CASH RECEIVED
     //
-    // EXISTING METHOD - UNCHANGED
+    // Existing Admin Sales Monitoring
+    // integration preserved.
     //
-    // Supports CASH and CREDIT only.
+    // Cash is recorded in:
     //
-    // Bank transfers and cheques continue
-    // through Admin payment verification.
+    // public.sales_cash_collections
+    //
+    // source_type = DIRECT_BILL
+    // status = CONFIRMED
+    //
+    // No duplicate invoice is created.
+    // No additional stock deduction.
+    // Original invoice date unchanged.
     // ======================================
 
     @Transactional
@@ -1466,20 +3040,31 @@ public class SalesBillingService {
         CashReceiptRequest request
     ) {
 
+        // ==================================
+        // VALIDATE CASH COLLECTION REQUEST
+        // ==================================
+
         if (
             request == null ||
             request.receiptKey() == null
         ) {
+
             throw bad(
                 "Cash receipt key is required"
             );
         }
 
         BigDecimal amount =
-            validMoney(request.amount());
+            validMoney(
+                request.amount()
+            );
 
         long userId =
             salesUserId(email);
+
+        // ==================================
+        // LOCK ORIGINAL SALES INVOICE
+        // ==================================
 
         List<Map<String, Object>> bills =
             jdbc.queryForList(
@@ -1502,6 +3087,7 @@ public class SalesBillingService {
             );
 
         if (bills.isEmpty()) {
+
             throw new ResponseStatusException(
                 HttpStatus.NOT_FOUND,
                 "Bill not found"
@@ -1521,20 +3107,30 @@ public class SalesBillingService {
                 bill.get("payment_method")
             );
 
-        // Keep existing active-vehicle
-        // restriction for CASH invoices.
+        // ==================================
+        // EXISTING ACTIVE VEHICLE RESTRICTION
         //
-        // CREDIT may be collected later.
+        // CASH invoices require the original
+        // vehicle to remain selected.
+        //
+        // CREDIT invoices may be collected
+        // during subsequent vehicle sessions.
+        // ==================================
 
         if (
             "CASH".equals(paymentMethod) &&
             activeVehicle(userId) != vehicleId
         ) {
+
             throw new ResponseStatusException(
                 HttpStatus.FORBIDDEN,
                 "Bill does not belong to current vehicle"
             );
         }
+
+        // ==================================
+        // ONLY CASH AND CREDIT INVOICES
+        // ==================================
 
         if (
             !List.of(
@@ -1542,6 +3138,7 @@ public class SalesBillingService {
                 "CREDIT"
             ).contains(paymentMethod)
         ) {
+
             throw bad(
                 "Cash confirmation is available for " +
                 "Cash and Credit bills only"
@@ -1550,44 +3147,40 @@ public class SalesBillingService {
 
         // ==================================
         // CHECK EXISTING CASH RECEIPT
-        //
-        // Prevent duplicate cash collection.
         // ==================================
 
         List<Map<String, Object>> previous =
-            jdbc.queryForList(
-                """
-                SELECT source_id, amount
-                FROM public.sales_cash_collections
-                WHERE receipt_key = ?
-                """,
+            findCashReceipt(
                 request.receiptKey()
             );
 
+        if (previous.size() > 1) {
+
+            throw conflict(
+                "Duplicate cash receipt records exist. " +
+                "Contact the Administrator."
+            );
+        }
+
         if (!previous.isEmpty()) {
 
-            Map<String, Object> existing =
-                previous.get(0);
-
-            if (
-                ((Number) existing.get(
-                    "source_id"
-                )).longValue() != billId ||
-
-                ((BigDecimal) existing.get(
-                    "amount"
-                )).compareTo(amount) != 0
-            ) {
-                throw conflict(
-                    "Receipt key already used"
-                );
-            }
+            verifyCashReceiptRetry(
+                previous.get(0),
+                billId,
+                vehicleId,
+                userId,
+                amount
+            );
 
             return billById(
                 email,
                 billId
             );
         }
+
+        // ==================================
+        // CALCULATE CONFIRMED PAYMENTS
+        // ==================================
 
         BigDecimal cashPaid =
             confirmedCash(billId);
@@ -1603,9 +3196,14 @@ public class SalesBillingService {
                 "total_amount"
             );
 
+        // ==================================
+        // PREVENT OVERPAYMENT
+        // ==================================
+
         if (
             paid.add(amount).compareTo(total) > 0
         ) {
+
             throw conflict(
                 "Cash exceeds remaining bill balance"
             );
@@ -1613,10 +3211,26 @@ public class SalesBillingService {
 
         // ==================================
         // SAVE CONFIRMED CASH PAYMENT
+        //
+        // Use one database timestamp for
+        // collected_at and created_at.
+        //
+        // Cash collection date is independent
+        // of the original invoice date.
+        //
+        // Existing original invoice vehicle
+        // attribution is preserved.
         // ==================================
 
-        jdbc.update(
+        int inserted = jdbc.update(
             """
+            WITH payment_time AS (
+
+                SELECT clock_timestamp()
+                    AS recorded_at
+
+            )
+
             INSERT INTO public.sales_cash_collections (
                 receipt_key,
                 vehicle_id,
@@ -1628,10 +3242,22 @@ public class SalesBillingService {
                 collected_at,
                 created_at
             )
-            VALUES (
-                ?, ?, ?, 'DIRECT_BILL', ?,
-                ?, 'CONFIRMED', NOW(), NOW()
-            )
+
+            SELECT
+                ?,
+                ?,
+                ?,
+                'DIRECT_BILL',
+                ?,
+                ?,
+                'CONFIRMED',
+                payment_time.recorded_at,
+                payment_time.recorded_at
+
+            FROM payment_time
+
+            ON CONFLICT (receipt_key)
+            DO NOTHING
             """,
             request.receiptKey(),
             vehicleId,
@@ -1640,23 +3266,65 @@ public class SalesBillingService {
             amount
         );
 
-        BigDecimal newPaid =
-            paid.add(amount);
+        // ==================================
+        // CONCURRENT RECEIPT RETRY HANDLING
+        // ==================================
 
-        String paymentStatus =
-            newPaid.compareTo(total) == 0
-                ? "PAID"
-                : "PARTIAL";
+        if (inserted == 0) {
 
-        jdbc.update(
-            """
-            UPDATE public.sales_bills
-            SET payment_status = ?
-            WHERE id = ?
-            """,
-            paymentStatus,
-            billId
-        );
+            List<Map<String, Object>> concurrentReceipt =
+                findCashReceipt(
+                    request.receiptKey()
+                );
+
+            if (concurrentReceipt.size() != 1) {
+
+                throw conflict(
+                    "Unable to verify existing cash receipt"
+                );
+            }
+
+            verifyCashReceiptRetry(
+                concurrentReceipt.get(0),
+                billId,
+                vehicleId,
+                userId,
+                amount
+            );
+
+            return billById(
+                email,
+                billId
+            );
+        }
+
+        if (inserted != 1) {
+
+            throw conflict(
+                "Unable to record cash collection"
+            );
+        }
+
+        // ==================================
+        // UPDATE ORIGINAL INVOICE STATUS
+        //
+        // Existing statuses:
+        //
+        // PENDING
+        // PARTIAL
+        // PAID
+        // ==================================
+
+        refreshPaymentStatus(billId);
+
+        // ==================================
+        // RETURN UPDATED SAVED BILL
+        //
+        // Existing response fields preserved.
+        //
+        // Admin monitoring retrieves the
+        // confirmed payment after commit.
+        // ==================================
 
         return billById(
             email,

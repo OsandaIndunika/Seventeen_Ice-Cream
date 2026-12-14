@@ -16,6 +16,7 @@ import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 @Service
@@ -37,12 +38,15 @@ public class SalesVehicleService {
 
     // ============================================
     // VALIDATION
+    //
+    // Existing functionality preserved.
     // ============================================
 
     private ResponseStatusException fail(
             HttpStatus status,
             String message
     ) {
+
         return new ResponseStatusException(
                 status,
                 message
@@ -50,7 +54,9 @@ public class SalesVehicleService {
     }
 
     private void validateVehicleId(long vehicleId) {
+
         if (vehicleId <= 0) {
+
             throw fail(
                     HttpStatus.BAD_REQUEST,
                     "Invalid vehicle ID"
@@ -60,11 +66,15 @@ public class SalesVehicleService {
 
     // ============================================
     // AUTHENTICATED SALES REPRESENTATIVE
+    //
+    // Existing SALES_MANAGER authorization
+    // preserved.
     // ============================================
 
     private long salesUserId(String email) {
 
         if (email == null || email.isBlank()) {
+
             throw fail(
                     HttpStatus.UNAUTHORIZED,
                     "Sales Representative login required"
@@ -74,16 +84,23 @@ public class SalesVehicleService {
         List<Long> users = jdbc.query(
                 """
                 SELECT id
+
                 FROM public.app_users
+
                 WHERE LOWER(email) = LOWER(?)
+
                   AND role = 'SALES_MANAGER'
+
                   AND enabled = TRUE
                 """,
+
                 (rs, rowNum) -> rs.getLong("id"),
+
                 email.trim()
         );
 
         if (users.isEmpty()) {
+
             throw fail(
                     HttpStatus.FORBIDDEN,
                     "Active SALES_MANAGER account required"
@@ -95,6 +112,8 @@ public class SalesVehicleService {
 
     // ============================================
     // TRANSACTION SETTINGS
+    //
+    // Existing functionality preserved.
     // ============================================
 
     private void configureTimeouts() {
@@ -110,6 +129,14 @@ public class SalesVehicleService {
 
     // ============================================
     // ADVISORY LOCKING FOR SALES SESSIONS
+    //
+    // Existing session locking preserved.
+    //
+    // These locks are used for vehicle selection
+    // and sales session management.
+    //
+    // Actual stock-writing services must use
+    // their own compatible database row locks.
     // ============================================
 
     private void acquireLock(
@@ -121,8 +148,11 @@ public class SalesVehicleService {
         final int id;
 
         try {
+
             id = Math.toIntExact(resourceId);
+
         } catch (ArithmeticException ex) {
+
             throw fail(
                     HttpStatus.BAD_REQUEST,
                     "Invalid " + description + " ID"
@@ -133,21 +163,28 @@ public class SalesVehicleService {
                 """
                 SELECT pg_try_advisory_xact_lock(?, ?)
                 """,
+
                 Boolean.class,
+
                 namespace,
+
                 id
         );
 
         if (!Boolean.TRUE.equals(acquired)) {
+
             throw fail(
                     HttpStatus.CONFLICT,
+
                     description +
+
                     " is currently being updated. Retry."
             );
         }
     }
 
     private void lockSalesRepresentative(long userId) {
+
         acquireLock(
                 USER_LOCK_NAMESPACE,
                 userId,
@@ -156,6 +193,7 @@ public class SalesVehicleService {
     }
 
     private void lockVehicle(long vehicleId) {
+
         acquireLock(
                 VEHICLE_LOCK_NAMESPACE,
                 vehicleId,
@@ -165,6 +203,8 @@ public class SalesVehicleService {
 
     // ============================================
     // SQL ERROR HANDLING
+    //
+    // Existing functionality preserved.
     // ============================================
 
     private String findSqlState(Throwable throwable) {
@@ -174,7 +214,9 @@ public class SalesVehicleService {
         while (current != null) {
 
             if (current instanceof SQLException sql) {
+
                 if (sql.getSQLState() != null) {
+
                     return sql.getSQLState();
                 }
             }
@@ -192,34 +234,51 @@ public class SalesVehicleService {
         String state = findSqlState(exception);
 
         if ("55P03".equals(state)) {
+
             return new ResponseStatusException(
+
                     HttpStatus.CONFLICT,
+
                     "A database transaction is temporarily " +
+
                     "locking a required record.",
+
                     exception
             );
         }
 
         if ("40P01".equals(state)) {
+
             return new ResponseStatusException(
+
                     HttpStatus.CONFLICT,
+
                     "Database deadlock detected. Retry.",
+
                     exception
             );
         }
 
         if ("23505".equals(state)) {
+
             return new ResponseStatusException(
+
                     HttpStatus.CONFLICT,
+
                     "An active sales session already exists.",
+
                     exception
             );
         }
 
         if ("57014".equals(state)) {
+
             return new ResponseStatusException(
+
                     HttpStatus.SERVICE_UNAVAILABLE,
+
                     "Database request timed out.",
+
                     exception
             );
         }
@@ -230,7 +289,10 @@ public class SalesVehicleService {
     // ============================================
     // 1. GET DELIVERY VEHICLES
     //
-    // EXISTING METHOD - UNCHANGED
+    // EXISTING METHOD - PRESERVED
+    //
+    // Vehicle inventory remains independent
+    // of Sales Manager vehicle selection.
     // ============================================
 
     @Transactional(
@@ -246,6 +308,7 @@ public class SalesVehicleService {
         return jdbc.queryForList(
                 """
                 SELECT
+
                     v.id,
 
                     v.vehicle_number
@@ -254,24 +317,36 @@ public class SalesVehicleService {
                     v.status,
 
                     EXISTS (
+
                         SELECT 1
+
                         FROM public.vehicle_sales_sessions s
+
                         WHERE s.vehicle_id = v.id
+
                           AND s.ended_at IS NULL
+
                     ) AS "occupied",
 
                     EXISTS (
+
                         SELECT 1
+
                         FROM public.vehicle_sales_sessions s
+
                         WHERE s.vehicle_id = v.id
+
                           AND s.sales_representative_id = ?
+
                           AND s.ended_at IS NULL
+
                     ) AS "selectedByMe"
 
                 FROM public.delivery_vehicles v
 
                 ORDER BY v.id
                 """,
+
                 userId
         );
     }
@@ -279,7 +354,7 @@ public class SalesVehicleService {
     // ============================================
     // 2. CURRENT SALES SESSION
     //
-    // EXISTING METHOD - UNCHANGED
+    // EXISTING METHOD - PRESERVED
     // ============================================
 
     @Transactional(
@@ -303,6 +378,7 @@ public class SalesVehicleService {
                 jdbc.queryForList(
                         """
                         SELECT
+
                             s.id AS "sessionId",
 
                             s.vehicle_id AS "vehicleId",
@@ -315,15 +391,18 @@ public class SalesVehicleService {
                         FROM public.vehicle_sales_sessions s
 
                         JOIN public.delivery_vehicles v
+
                             ON v.id = s.vehicle_id
 
                         WHERE s.sales_representative_id = ?
+
                           AND s.ended_at IS NULL
 
                         ORDER BY s.id DESC
 
                         LIMIT 1
                         """,
+
                         userId
                 );
 
@@ -333,7 +412,9 @@ public class SalesVehicleService {
                     new LinkedHashMap<>();
 
             result.put("active", false);
+
             result.put("vehicleId", null);
+
             result.put("vehicleNumber", "");
 
             return result;
@@ -352,7 +433,14 @@ public class SalesVehicleService {
     // ============================================
     // 3. SELECT VEHICLE
     //
-    // EXISTING METHOD - UNCHANGED
+    // EXISTING METHOD - PRESERVED
+    //
+    // Selecting a vehicle does NOT:
+    //
+    // - Create initial stock.
+    // - Reset existing quantities.
+    // - Modify production batch allocations.
+    // - Reset reserved quantities.
     // ============================================
 
     @Transactional(
@@ -366,12 +454,14 @@ public class SalesVehicleService {
         validateVehicleId(vehicleId);
 
         try {
+
             configureTimeouts();
 
             long userId = salesUserId(email);
 
             // Prevent concurrent selections by
             // the same Sales Representative.
+
             lockSalesRepresentative(userId);
 
             Map<String, Object> existing =
@@ -387,33 +477,45 @@ public class SalesVehicleService {
                         )).longValue();
 
                 if (selectedId == vehicleId) {
+
                     return existing;
                 }
 
                 throw fail(
+
                         HttpStatus.CONFLICT,
+
                         "End your existing vehicle session " +
+
                         "before selecting another vehicle."
                 );
             }
 
             // Serialize vehicle selection attempts.
+
             lockVehicle(vehicleId);
 
             List<Map<String, Object>> vehicles =
                     jdbc.queryForList(
                             """
                             SELECT
+
                                 id,
+
                                 vehicle_number,
+
                                 status
+
                             FROM public.delivery_vehicles
+
                             WHERE id = ?
                             """,
+
                             vehicleId
                     );
 
             if (vehicles.isEmpty()) {
+
                 throw fail(
                         HttpStatus.NOT_FOUND,
                         "Vehicle not found"
@@ -422,14 +524,18 @@ public class SalesVehicleService {
 
             String status = String.valueOf(
                     vehicles.get(0).get("status")
-            ).trim().toUpperCase();
+            ).trim().toUpperCase(Locale.ROOT);
 
             if (
                     status.equals("INACTIVE") ||
+
                     status.equals("MAINTENANCE") ||
+
                     status.equals("OUT_OF_SERVICE") ||
+
                     status.equals("DISABLED")
             ) {
+
                 throw fail(
                         HttpStatus.CONFLICT,
                         "Vehicle is unavailable"
@@ -439,21 +545,31 @@ public class SalesVehicleService {
             Integer occupied = jdbc.queryForObject(
                     """
                     SELECT COUNT(*)
+
                     FROM public.vehicle_sales_sessions
+
                     WHERE vehicle_id = ?
+
                       AND ended_at IS NULL
                     """,
+
                     Integer.class,
+
                     vehicleId
             );
 
             if (
                     occupied != null &&
+
                     occupied > 0
             ) {
+
                 throw fail(
+
                         HttpStatus.CONFLICT,
+
                         "Vehicle already selected by " +
+
                         "another Sales Representative"
                 );
             }
@@ -462,25 +578,35 @@ public class SalesVehicleService {
                     """
                     INSERT INTO public.vehicle_sales_sessions
                     (
+
                         vehicle_id,
+
                         sales_representative_id,
+
                         started_at
                     )
+
                     VALUES (?, ?, NOW())
                     """,
+
                     vehicleId,
+
                     userId
             );
 
             log.info(
+
                     "Sales session created: userId={}, vehicleId={}",
+
                     userId,
+
                     vehicleId
             );
 
             return readCurrentSession(userId);
 
         } catch (DataAccessException exception) {
+
             throw translateError(exception);
         }
     }
@@ -488,7 +614,13 @@ public class SalesVehicleService {
     // ============================================
     // 4. END SALES SESSION
     //
-    // EXISTING METHOD - UNCHANGED
+    // EXISTING METHOD - PRESERVED
+    //
+    // Ending a sales session does not remove
+    // remaining vehicle stock.
+    //
+    // Remaining stock can be monitored by the
+    // Factory Manager the following morning.
     // ============================================
 
     @Transactional(
@@ -497,6 +629,7 @@ public class SalesVehicleService {
     public void endSession(String email) {
 
         try {
+
             configureTimeouts();
 
             long userId = salesUserId(email);
@@ -509,6 +642,7 @@ public class SalesVehicleService {
             if (!Boolean.TRUE.equals(
                     session.get("active")
             )) {
+
                 throw fail(
                         HttpStatus.CONFLICT,
                         "No active vehicle session found"
@@ -525,16 +659,23 @@ public class SalesVehicleService {
             int updated = jdbc.update(
                     """
                     UPDATE public.vehicle_sales_sessions
+
                     SET ended_at = NOW()
+
                     WHERE sales_representative_id = ?
+
                       AND vehicle_id = ?
+
                       AND ended_at IS NULL
                     """,
+
                     userId,
+
                     vehicleId
             );
 
             if (updated == 0) {
+
                 throw fail(
                         HttpStatus.CONFLICT,
                         "Unable to end the sales session"
@@ -542,12 +683,16 @@ public class SalesVehicleService {
             }
 
             log.info(
+
                     "Sales session ended: userId={}, vehicleId={}",
+
                     userId,
+
                     vehicleId
             );
 
         } catch (DataAccessException exception) {
+
             throw translateError(exception);
         }
     }
@@ -555,7 +700,13 @@ public class SalesVehicleService {
     // ============================================
     // VERIFY ACTIVE VEHICLE ACCESS
     //
-    // EXISTING METHOD - UNCHANGED
+    // EXISTING METHOD - PRESERVED
+    //
+    // Only the Sales Manager with an active
+    // session for the selected vehicle can
+    // access its sales inventory and orders.
+    //
+    // Factory Manager access remains separate.
     // ============================================
 
     private void checkVehicleAccess(
@@ -570,20 +721,31 @@ public class SalesVehicleService {
         Integer count = jdbc.queryForObject(
                 """
                 SELECT COUNT(*)
+
                 FROM public.vehicle_sales_sessions
+
                 WHERE sales_representative_id = ?
+
                   AND vehicle_id = ?
+
                   AND ended_at IS NULL
                 """,
+
                 Integer.class,
+
                 userId,
+
                 vehicleId
         );
 
         if (count == null || count == 0) {
+
             throw fail(
+
                     HttpStatus.FORBIDDEN,
+
                     "Select this vehicle before " +
+
                     "accessing its inventory or orders"
             );
         }
@@ -592,9 +754,12 @@ public class SalesVehicleService {
     // ============================================
     // DATABASE DIAGNOSTICS
     //
-    // EXISTING METHOD - UNCHANGED
+    // Existing database diagnostics preserved.
     //
-    // Logging only. No stock changes.
+    // Additional diagnostics compare original
+    // aggregate stock with original batch stock.
+    //
+    // Logging only. No stock quantities changed.
     // ============================================
 
     private void logInventoryDiagnostics(
@@ -605,6 +770,7 @@ public class SalesVehicleService {
                 jdbc.queryForMap(
                         """
                         SELECT
+
                             current_database()
                                 AS database_name,
 
@@ -623,6 +789,7 @@ public class SalesVehicleService {
                 jdbc.queryForMap(
                         """
                         SELECT
+
                             COUNT(*) AS product_variants,
 
                             COALESCE(
@@ -647,34 +814,110 @@ public class SalesVehicleService {
 
                         WHERE vehicle_id = ?
                         """,
+
+                        vehicleId
+                );
+
+        // ========================================
+        // NEW: ORIGINAL BATCH STOCK DIAGNOSTICS
+        //
+        // Uses public.vehicle_batch_stock.
+        //
+        // Does not use the empty
+        // delivery_vehicle_batch_stock table.
+        // ========================================
+
+        Map<String, Object> batchTotals =
+                jdbc.queryForMap(
+                        """
+                        SELECT
+
+                            COUNT(*) AS batch_records,
+
+                            COALESCE(
+                                SUM(vbs.quantity),
+                                0
+                            ) AS batch_physical_stock,
+
+                            COALESCE(
+                                SUM(vbs.reserved_quantity),
+                                0
+                            ) AS batch_reserved_stock,
+
+                            COALESCE(
+                                SUM(
+                                    vbs.quantity -
+                                    vbs.reserved_quantity
+                                ),
+                                0
+                            ) AS batch_available_stock
+
+                        FROM public.vehicle_batch_stock vbs
+
+                        JOIN public.vehicle_stock s
+
+                            ON s.id = vbs.vehicle_stock_id
+
+                        WHERE s.vehicle_id = ?
+                        """,
+
                         vehicleId
                 );
 
         log.info(
+
                 "SALES INVENTORY DATABASE: {}",
+
                 database
         );
 
         log.info(
+
                 "SALES INVENTORY vehicleId={} totals={}",
+
                 vehicleId,
+
                 totals
+        );
+
+        log.info(
+
+                "SALES BATCH INVENTORY vehicleId={} totals={}",
+
+                vehicleId,
+
+                batchTotals
         );
     }
 
     // ============================================
     // 5. GET ACTUAL VEHICLE INVENTORY
     //
-    // EXISTING METHOD - UNCHANGED
+    // Uses original aggregate inventory:
+    //
+    // public.vehicle_stock
+    //
+    // Morning replenishment performed by
+    // FactoryDeliveryStockService is reflected
+    // in this inventory.
+    //
+    // Wholesale delivery deductions performed by
+    // VehicleDeliveryStockService are also reflected.
+    //
+    // Existing response fields preserved.
     //
     // No hardcoded products.
     // No quantity modification.
     // No product-category filtering.
+    //
+    // REPEATABLE_READ keeps diagnostic queries
+    // and inventory retrieval on a consistent
+    // database snapshot.
     // ============================================
 
     @Transactional(
             readOnly = true,
-            isolation = Isolation.READ_COMMITTED
+            isolation = Isolation.REPEATABLE_READ
     )
     public List<Map<String, Object>> getInventory(
             String email,
@@ -689,6 +932,7 @@ public class SalesVehicleService {
                 jdbc.queryForList(
                         """
                         SELECT
+
                             s.id,
 
                             s.vehicle_id
@@ -725,24 +969,32 @@ public class SalesVehicleService {
                         FROM public.vehicle_stock s
 
                         LEFT JOIN public.wholesale_products p
+
                             ON p.id = s.product_id
 
                         WHERE s.vehicle_id = ?
 
                         ORDER BY
+
                             COALESCE(
                                 p.name,
                                 s.product_id
                             ),
+
                             COALESCE(p.size, ''),
+
                             s.flavour
                         """,
+
                         vehicleId
                 );
 
         log.info(
+
                 "SALES INVENTORY vehicleId={} returnedRecords={}",
+
                 vehicleId,
+
                 inventory.size()
         );
 
@@ -750,39 +1002,155 @@ public class SalesVehicleService {
     }
 
     // ============================================
+    // NEW: INVENTORY QUANTITY VALIDATION HELPER
+    //
+    // Used to validate the aggregate and batch
+    // quantities returned by PostgreSQL.
+    //
+    // Does not update database records.
+    // ============================================
+
+    private boolean validStockQuantities(
+            long quantity,
+            long reservedQuantity
+    ) {
+
+        return quantity >= 0
+
+                && reservedQuantity >= 0
+
+                && reservedQuantity <= quantity;
+    }
+
+    // ============================================
+    // NEW: PRODUCT AND FLAVOUR MATCHING HELPER
+    //
+    // Ensures that the production batch belongs
+    // to the same product and flavour as the
+    // original aggregate vehicle stock record.
+    //
+    // No hardcoded flavour values.
+    //
+    // Fruit & Nut, Chocolate, Vanilla and
+    // Yoghurt are handled dynamically.
+    // ============================================
+
+    private boolean matchingBatchProduct(
+
+            Map<String, Object> product,
+
+            Map<String, Object> batch
+
+    ) {
+
+        Object productId =
+                product.get("productId");
+
+        Object batchProductId =
+                batch.get("batchProductId");
+
+        Object productFlavour =
+                product.get("flavour");
+
+        Object batchFlavour =
+                batch.get("batchFlavour");
+
+        if (
+                productId == null ||
+
+                batchProductId == null ||
+
+                productFlavour == null ||
+
+                batchFlavour == null
+        ) {
+
+            return false;
+        }
+
+        return productId.toString().equals(
+                    batchProductId.toString()
+                )
+
+                && productFlavour.toString().trim()
+                    .equalsIgnoreCase(
+                        batchFlavour.toString().trim()
+                    );
+    }
+
+    // ============================================
     // 5A. GET GROUPED BATCH INVENTORY
     //
-    // UPDATED FOR DATABASE WITHOUT
-    // BATCH QUALITY STATUS
+    // CORRECT ORIGINAL DATABASE TABLES:
     //
-    // Returns:
+    // public.vehicle_stock
     //
-    // - Product total quantity
-    // - Product reserved quantity
-    // - Product available quantity
-    // - Individual batch numbers
-    // - Batch stock quantities
-    // - Batch reserved quantities
-    // - Batch available quantities
-    // - Allocated / unallocated quantities
+    // public.vehicle_batch_stock
     //
-    // Compatibility fields retained:
+    // public.product_batches
     //
-    // - saleable
-    // - saleableAvailableQuantity
+    // public.wholesale_products
     //
-    // These now depend ONLY on the available
-    // batch quantity.
+    // DATABASE RELATIONSHIP:
+    //
+    // vehicle_stock.id
+    //     =
+    // vehicle_batch_stock.vehicle_stock_id
+    //
+    // vehicle_batch_stock.batch_id
+    //     =
+    // product_batches.id
+    //
+    // IMPORTANT:
+    //
+    // The empty delivery_vehicle_batch_stock
+    // table is NOT used.
+    //
+    // Both aggregate and production batch stock
+    // represent the same physical products.
+    //
+    // Do not add these two quantities together.
+    //
+    // Existing JSON response fields preserved:
+    //
+    // vehicleStockId
+    // vehicleId
+    // productId
+    // productName
+    // size
+    // flavour
+    // totalQuantity
+    // reservedQuantity
+    // availableQuantity
+    // updatedAt
+    // batches
+    // allocatedQuantity
+    // unallocatedQuantity
+    // saleableAvailableQuantity
+    //
+    // Additional reconciliation information:
+    //
+    // allocatedReservedQuantity
+    // reservedQuantityDifference
+    // inventoryConsistent
+    // reconciliationStatus
     //
     // No batch approval status is required.
     //
-    // This method reads inventory only.
-    // It never changes stock quantities.
+    // REPEATABLE_READ ensures that aggregate
+    // stock and batch stock are read from the
+    // same database snapshot.
+    //
+    // This avoids temporary false mismatches
+    // when a factory stock transfer or wholesale
+    // delivery commits between the two queries.
+    //
+    // This method is READ ONLY.
     // ============================================
 
     @Transactional(
             readOnly = true,
-            isolation = Isolation.READ_COMMITTED
+            isolation = Isolation.REPEATABLE_READ
     )
     public List<Map<String, Object>> getGroupedBatchInventory(
             String email,
@@ -790,22 +1158,23 @@ public class SalesVehicleService {
     ) {
 
         // ========================================
-        // VERIFY THE SELECTED LORRY
+        // VERIFY ACTIVE SALES VEHICLE ACCESS
         // ========================================
 
         checkVehicleAccess(email, vehicleId);
 
         // ========================================
-        // LOAD AGGREGATE PRODUCT STOCK
+        // LOAD ORIGINAL AGGREGATE PRODUCT STOCK
         //
-        // One record for each product variant
-        // on the selected vehicle.
+        // One record per vehicle, product
+        // and flavour.
         // ========================================
 
         List<Map<String, Object>> products =
                 jdbc.queryForList(
                         """
                         SELECT
+
                             s.id AS "vehicleStockId",
 
                             s.vehicle_id AS "vehicleId",
@@ -839,21 +1208,29 @@ public class SalesVehicleService {
                         FROM public.vehicle_stock s
 
                         LEFT JOIN public.wholesale_products p
+
                             ON p.id = s.product_id
 
                         WHERE s.vehicle_id = ?
 
                         ORDER BY
+
                             COALESCE(p.name, s.product_id),
+
                             COALESCE(p.size, ''),
+
                             s.flavour,
+
                             s.id
                         """,
+
                         vehicleId
                 );
 
         // ========================================
         // INITIALIZE PRODUCT GROUPS
+        //
+        // Existing JSON fields preserved.
         // ========================================
 
         Map<Long, Map<String, Object>> productByStockId =
@@ -867,74 +1244,134 @@ public class SalesVehicleService {
                     )).longValue();
 
             product.put(
+
                     "batches",
+
                     new ArrayList<Map<String, Object>>()
             );
 
             product.put(
+
                     "allocatedQuantity",
+
                     0
             );
 
             product.put(
+
                     "unallocatedQuantity",
+
                     ((Number) product.get(
                             "totalQuantity"
                     )).intValue()
             );
 
-            // Retained for compatibility
-            // with previously developed
-            // Sales Manager components.
-            //
-            // Now means the number of units
-            // available across stock batches.
-
             product.put(
+
                     "saleableAvailableQuantity",
+
                     0
             );
 
+            // Additional reconciliation fields.
+
+            product.put(
+
+                    "allocatedReservedQuantity",
+
+                    0
+            );
+
+            product.put(
+
+                    "reservedQuantityDifference",
+
+                    ((Number) product.get(
+                            "reservedQuantity"
+                    )).intValue()
+            );
+
+            product.put(
+
+                    "inventoryConsistent",
+
+                    false
+            );
+
+            product.put(
+
+                    "reconciliationStatus",
+
+                    "PENDING"
+            );
+
             productByStockId.put(
+
                     stockId,
+
                     product
             );
         }
 
         if (products.isEmpty()) {
+
             return products;
         }
 
         // ========================================
-        // LOAD PRODUCTION BATCHES
+        // LOAD ORIGINAL PRODUCTION BATCH STOCK
         //
-        // FIX:
+        // CORRECT TABLE:
         //
-        // No batch approval column is queried.
+        // public.vehicle_batch_stock
         //
-        // A batch is selectable when its
-        // available quantity is greater than 0.
+        // This is the same table used by:
         //
-        // Existing frontend compatibility:
+        // FactoryDeliveryStockService.java
         //
-        // "saleable" is calculated using
-        // quantity and reserved_quantity.
+        // VehicleDeliveryStockService.java
+        //
+        // Existing batch IDs and batch stock IDs
+        // are preserved.
+        //
+        // Additional production batch metadata
+        // is retrieved for consistency validation.
+        //
+        // No batch approval status is queried.
+        //
+        // LEFT JOIN product_batches ensures that
+        // a missing production batch is detected
+        // rather than silently omitted.
         // ========================================
 
         List<Map<String, Object>> batchRows =
                 jdbc.queryForList(
                         """
                         SELECT
+
                             vbs.id
                                 AS "vehicleBatchStockId",
 
                             vbs.vehicle_stock_id
                                 AS "vehicleStockId",
 
-                            pb.id AS "batchId",
+                            vbs.batch_id
+                                AS "batchId",
 
                             pb.batch_number
                                 AS "batchNumber",
+
+                            pb.product_id
+                                AS "batchProductId",
+
+                            pb.flavour
+                                AS "batchFlavour",
+
+                            pb.manufactured_date
+                                AS "manufacturedDate",
+
+                            pb.expiry_date
+                                AS "expiryDate",
 
                             vbs.quantity
                                 AS "quantity",
@@ -948,36 +1385,67 @@ public class SalesVehicleService {
                             ) AS "availableQuantity",
 
                             (
-                                vbs.quantity -
-                                vbs.reserved_quantity
-                            ) > 0 AS "saleable"
+                                pb.id IS NOT NULL
+
+                                AND vbs.quantity >= 0
+
+                                AND vbs.reserved_quantity >= 0
+
+                                AND vbs.reserved_quantity
+                                    <= vbs.quantity
+
+                                AND (
+                                    vbs.quantity -
+                                    vbs.reserved_quantity
+                                ) > 0
+
+                            ) AS "saleable"
 
                         FROM public.vehicle_batch_stock vbs
 
                         JOIN public.vehicle_stock s
+
                             ON s.id = vbs.vehicle_stock_id
 
-                        JOIN public.product_batches pb
+                        LEFT JOIN public.product_batches pb
+
                             ON pb.id = vbs.batch_id
 
                         WHERE s.vehicle_id = ?
 
                         ORDER BY
+
                             s.id,
+
                             pb.batch_number,
+
                             vbs.id
                         """,
+
                         vehicleId
                 );
 
         // ========================================
-        // GROUP BATCHES UNDER PRODUCTS
+        // GROUP ORIGINAL BATCHES UNDER PRODUCTS
+        //
+        // Use vehicle_stock.id as the grouping key.
+        //
+        // Do not group using product name alone.
+        //
+        // The same product name may have different
+        // sizes and flavours.
         // ========================================
 
-        Map<Long, Integer> allocatedByStockId =
+        Map<Long, Long> allocatedByStockId =
                 new LinkedHashMap<>();
 
-        Map<Long, Integer> saleableByStockId =
+        Map<Long, Long> reservedByStockId =
+                new LinkedHashMap<>();
+
+        Map<Long, Long> saleableByStockId =
+                new LinkedHashMap<>();
+
+        Map<Long, Boolean> validBatchesByStockId =
                 new LinkedHashMap<>();
 
         for (Map<String, Object> batch : batchRows) {
@@ -991,6 +1459,7 @@ public class SalesVehicleService {
                     productByStockId.get(stockId);
 
             if (product == null) {
+
                 continue;
             }
 
@@ -1001,43 +1470,178 @@ public class SalesVehicleService {
 
             batches.add(batch);
 
-            int batchQuantity =
-                    ((Number) batch.get(
-                            "quantity"
-                    )).intValue();
+            // ====================================
+            // VALIDATE BATCH QUANTITIES
+            // ====================================
 
-            allocatedByStockId.merge(
+            Object quantityValue =
+                    batch.get("quantity");
+
+            Object reservedValue =
+                    batch.get("reservedQuantity");
+
+            boolean numericQuantities =
+
+                    quantityValue instanceof Number
+
+                    && reservedValue instanceof Number;
+
+            long batchQuantity =
+                    quantityValue instanceof Number
+
+                    ? ((Number) quantityValue)
+                        .longValue()
+
+                    : 0L;
+
+            long batchReservedQuantity =
+                    reservedValue instanceof Number
+
+                    ? ((Number) reservedValue)
+                        .longValue()
+
+                    : 0L;
+
+            // ====================================
+            // VERIFY PRODUCT AND FLAVOUR
+            //
+            // A batch belonging to another product
+            // or flavour must not be presented as
+            // available for sales.
+            // ====================================
+
+            boolean validProductAllocation =
+                    matchingBatchProduct(
+                            product,
+                            batch
+                    );
+
+            boolean validBatch =
+
+                    numericQuantities
+
+                    && validProductAllocation
+
+                    && batch.get("batchNumber") != null
+
+                    && !batch.get("batchNumber")
+                        .toString().isBlank()
+
+                    && validStockQuantities(
+
+                            batchQuantity,
+
+                            batchReservedQuantity
+                    );
+
+            batch.put(
+
+                    "batchValid",
+
+                    validBatch
+            );
+
+            validBatchesByStockId.merge(
+
                     stockId,
-                    batchQuantity,
-                    Integer::sum
+
+                    validBatch,
+
+                    (previous, current) ->
+                            previous && current
             );
 
             // ====================================
-            // CALCULATE AVAILABLE BATCH STOCK
+            // CALCULATE TOTAL ALLOCATED STOCK
             //
-            // No status-based filtering.
+            // All existing batch quantities are
+            // included in reconciliation.
+            //
+            // No stock quantities are modified.
             // ====================================
 
-            int availableBatch =
-                    ((Number) batch.get(
-                            "availableQuantity"
-                    )).intValue();
+            allocatedByStockId.merge(
 
-            if (availableBatch > 0) {
+                    stockId,
+
+                    batchQuantity,
+
+                    Long::sum
+            );
+
+            reservedByStockId.merge(
+
+                    stockId,
+
+                    batchReservedQuantity,
+
+                    Long::sum
+            );
+
+            // ====================================
+            // CALCULATE SALEABLE BATCH STOCK
+            //
+            // Reserved stock is excluded.
+            //
+            // Invalid production batch allocations
+            // are not presented as saleable.
+            //
+            // No batch approval or quality status
+            // column is required.
+            // ====================================
+
+            long availableBatch =
+
+                    batchQuantity -
+
+                    batchReservedQuantity;
+
+            boolean saleable =
+
+                    validBatch
+
+                    && availableBatch > 0;
+
+            batch.put(
+
+                    "saleable",
+
+                    saleable
+            );
+
+            if (saleable) {
 
                 saleableByStockId.merge(
+
                         stockId,
+
                         availableBatch,
-                        Integer::sum
+
+                        Long::sum
                 );
             }
         }
 
         // ========================================
         // CALCULATE PRODUCT TOTALS
+        //
+        // Verify:
+        //
+        // vehicle_stock.quantity
+        //     =
+        // SUM(vehicle_batch_stock.quantity)
+        //
+        // vehicle_stock.reserved_quantity
+        //     =
+        // SUM(vehicle_batch_stock.reserved_quantity)
+        //
+        // Aggregate stock and batch stock must
+        // remain synchronized after replenishment
+        // and delivery deductions.
         // ========================================
 
         int totalBatchRows = 0;
+
         int mismatchedProducts = 0;
 
         for (Map<String, Object> product : products) {
@@ -1047,40 +1651,57 @@ public class SalesVehicleService {
                             "vehicleStockId"
                     )).longValue();
 
-            int totalQuantity =
+            long totalQuantity =
                     ((Number) product.get(
                             "totalQuantity"
-                    )).intValue();
+                    )).longValue();
 
-            int allocated =
+            long reservedQuantity =
+                    ((Number) product.get(
+                            "reservedQuantity"
+                    )).longValue();
+
+            long aggregateAvailableQuantity =
+
+                    totalQuantity -
+
+                    reservedQuantity;
+
+            long allocated =
                     allocatedByStockId.getOrDefault(
+
                             stockId,
-                            0
+
+                            0L
                     );
 
-            int unallocated =
-                    totalQuantity - allocated;
+            long allocatedReserved =
+                    reservedByStockId.getOrDefault(
 
-            int saleableQuantity =
+                            stockId,
+
+                            0L
+                    );
+
+            long unallocated =
+
+                    totalQuantity -
+
+                    allocated;
+
+            long reservedDifference =
+
+                    reservedQuantity -
+
+                    allocatedReserved;
+
+            long saleableQuantity =
                     saleableByStockId.getOrDefault(
+
                             stockId,
-                            0
+
+                            0L
                     );
-
-            product.put(
-                    "allocatedQuantity",
-                    allocated
-            );
-
-            product.put(
-                    "unallocatedQuantity",
-                    unallocated
-            );
-
-            product.put(
-                    "saleableAvailableQuantity",
-                    saleableQuantity
-            );
 
             @SuppressWarnings("unchecked")
             List<Map<String, Object>> batches =
@@ -1089,30 +1710,199 @@ public class SalesVehicleService {
 
             totalBatchRows += batches.size();
 
-            if (unallocated != 0) {
+            // ====================================
+            // CHECK ALL BATCH ALLOCATIONS
+            // ====================================
+
+            boolean allBatchesValid =
+                    validBatchesByStockId.getOrDefault(
+
+                            stockId,
+
+                            true
+                    );
+
+            boolean aggregateValid =
+                    validStockQuantities(
+
+                            totalQuantity,
+
+                            reservedQuantity
+                    );
+
+            // ====================================
+            // CHECK COMPLETE STOCK RECONCILIATION
+            // ====================================
+
+            boolean inventoryConsistent =
+
+                    aggregateValid
+
+                    && allBatchesValid
+
+                    && unallocated == 0
+
+                    && reservedDifference == 0
+
+                    && saleableQuantity
+                        == aggregateAvailableQuantity;
+
+            // ====================================
+            // PRESERVE EXISTING RESPONSE FIELDS
+            // ====================================
+
+            product.put(
+
+                    "allocatedQuantity",
+
+                    allocated
+            );
+
+            product.put(
+
+                    "unallocatedQuantity",
+
+                    unallocated
+            );
+
+            product.put(
+
+                    "allocatedReservedQuantity",
+
+                    allocatedReserved
+            );
+
+            product.put(
+
+                    "reservedQuantityDifference",
+
+                    reservedDifference
+            );
+
+            product.put(
+
+                    "inventoryConsistent",
+
+                    inventoryConsistent
+            );
+
+            product.put(
+
+                    "reconciliationStatus",
+
+                    inventoryConsistent
+
+                            ? "MATCHED"
+
+                            : "MISMATCH"
+            );
+
+            // ====================================
+            // PREVENT INVALID SALEABLE QUANTITIES
+            //
+            // If aggregate stock and batch stock
+            // are inconsistent, the affected
+            // product is not presented as saleable
+            // in the grouped inventory response.
+            //
+            // Actual database quantities remain
+            // unchanged for investigation.
+            //
+            // Other correctly reconciled products
+            // remain available.
+            // ====================================
+
+            if (!inventoryConsistent) {
 
                 mismatchedProducts++;
 
+                product.put(
+
+                        "saleableAvailableQuantity",
+
+                        0
+                );
+
+                for (Map<String, Object> batch : batches) {
+
+                    batch.put(
+
+                            "saleable",
+
+                            false
+                    );
+                }
+
                 log.warn(
+
                         "BATCH INVENTORY MISMATCH: " +
+
                         "vehicleId={}, vehicleStockId={}, " +
-                        "total={}, allocated={}, difference={}",
+
+                        "productId={}, flavour={}, " +
+
+                        "aggregateQuantity={}, " +
+
+                        "batchQuantity={}, " +
+
+                        "quantityDifference={}, " +
+
+                        "aggregateReserved={}, " +
+
+                        "batchReserved={}, " +
+
+                        "reservedDifference={}, " +
+
+                        "allBatchesValid={}",
+
                         vehicleId,
+
                         stockId,
+
+                        product.get("productId"),
+
+                        product.get("flavour"),
+
                         totalQuantity,
+
                         allocated,
-                        unallocated
+
+                        unallocated,
+
+                        reservedQuantity,
+
+                        allocatedReserved,
+
+                        reservedDifference,
+
+                        allBatchesValid
+                );
+
+            } else {
+
+                product.put(
+
+                        "saleableAvailableQuantity",
+
+                        saleableQuantity
                 );
             }
         }
 
         log.info(
+
                 "GROUPED BATCH INVENTORY: " +
+
                 "vehicleId={}, products={}, " +
+
                 "batchRows={}, mismatches={}",
+
                 vehicleId,
+
                 products.size(),
+
                 totalBatchRows,
+
                 mismatchedProducts
         );
 
@@ -1122,17 +1912,27 @@ public class SalesVehicleService {
     // ============================================
     // 6. GET WHOLESALE ORDERS
     //
-    // EXISTING METHOD - UNCHANGED
+    // EXISTING METHOD - PRESERVED
     //
     // Preserves:
+    //
     // - Delivery assignment status
     // - Customer/shop details
     // - Checkout payment method
     // - Credit planned cash
     // - Order total
     // - Order items
+    // - Delivery address
+    // - Delivery instructions
     //
     // No Credit Approval field.
+    //
+    // No stock deduction is performed here.
+    //
+    // Physical wholesale delivery stock deduction
+    // remains the responsibility of:
+    //
+    // VehicleDeliveryStockService.java
     // ============================================
 
     @Transactional(
@@ -1152,21 +1952,33 @@ public class SalesVehicleService {
                         WITH latest_assignments AS (
 
                             SELECT DISTINCT ON (
+
                                 a.wholesale_order_id
+
                             )
+
                                 a.id,
+
                                 a.wholesale_order_id,
+
                                 a.vehicle_id,
+
                                 a.status,
+
                                 a.assigned_at,
+
                                 a.claimed_at,
+
                                 a.started_at,
+
                                 a.delivered_at
 
                             FROM public.vehicle_delivery_assignments a
 
                             ORDER BY
+
                                 a.wholesale_order_id,
+
                                 a.id DESC
                         )
 
@@ -1177,47 +1989,74 @@ public class SalesVehicleService {
                             o.shop_name AS "shopName",
 
                             COALESCE(
+
                                 to_jsonb(o)->>'payment_method',
+
                                 ''
+
                             ) AS "paymentMethod",
 
                             COALESCE(
+
                                 to_jsonb(o)->>'payment_status',
+
                                 'PENDING'
+
                             ) AS "paymentStatus",
 
                             NULLIF(
+
                                 to_jsonb(o)->>'credit_cash_amount',
+
                                 ''
+
                             )::numeric
                                 AS "creditCashAmount",
 
                             COALESCE(
+
                                 NULLIF(
+
                                     to_jsonb(o)->>'final_total',
+
                                     ''
+
                                 )::numeric,
 
                                 NULLIF(
+
                                     to_jsonb(o)->>'total_amount',
+
                                     ''
+
                                 )::numeric,
 
                                 NULLIF(
+
                                     to_jsonb(o)->>'order_total',
+
                                     ''
+
                                 )::numeric,
 
                                 NULLIF(
+
                                     to_jsonb(o)->>'total',
+
                                     ''
+
                                 )::numeric,
 
                                 (
+
                                     SELECT SUM(i.subtotal)
+
                                     FROM public.wholesale_order_items i
+
                                     WHERE i.order_id = o.id
+
                                 )
+
                             ) AS "orderTotal",
 
                             a.id AS "assignmentId",
@@ -1235,90 +2074,140 @@ public class SalesVehicleService {
                             a.delivered_at AS "deliveredAt",
 
                             COALESCE(
+
                                 to_jsonb(o)->>'phone',
+
                                 ''
+
                             ) AS "phone",
 
                             COALESCE(
+
                                 to_jsonb(o)->>'email',
+
                                 ''
+
                             ) AS "email",
 
                             COALESCE(
+
                                 to_jsonb(o)->>'delivery_street_address',
+
                                 to_jsonb(o)->>'street_address',
+
                                 ''
+
                             ) AS "streetAddress",
 
                             COALESCE(
+
                                 to_jsonb(o)->>'delivery_city',
+
                                 to_jsonb(o)->>'city',
+
                                 ''
+
                             ) AS "city",
 
                             COALESCE(
+
                                 to_jsonb(o)->>'delivery_province',
+
                                 to_jsonb(o)->>'province',
+
                                 ''
+
                             ) AS "province",
 
                             COALESCE(
+
                                 to_jsonb(o)->>'delivery_postal_code',
+
                                 to_jsonb(o)->>'postal_code',
+
                                 ''
+
                             ) AS "postalCode",
 
                             NULLIF(
+
                                 COALESCE(
+
                                     to_jsonb(o)->>'delivery_latitude',
+
                                     to_jsonb(o)->>'latitude',
+
                                     ''
+
                                 ),
+
                                 ''
+
                             ) AS "latitude",
 
                             NULLIF(
+
                                 COALESCE(
+
                                     to_jsonb(o)->>'delivery_longitude',
+
                                     to_jsonb(o)->>'longitude',
+
                                     ''
+
                                 ),
+
                                 ''
+
                             ) AS "longitude",
 
                             COALESCE(
+
                                 to_jsonb(o)->>'delivery_instructions',
+
                                 ''
+
                             ) AS "deliveryInstructions"
 
                         FROM public.wholesale_orders o
 
                         JOIN latest_assignments a
+
                             ON a.wholesale_order_id = o.id
 
                         WHERE a.vehicle_id = ?
 
                         ORDER BY
+
                             CASE
+
                                 WHEN UPPER(a.status) =
                                      'DELIVERED'
+
                                 THEN 1
+
                                 ELSE 0
+
                             END,
+
                             o.id DESC
                         """,
+
                         vehicleId
                 );
 
         // ========================================
         // LOAD ITEMS FOR EACH ORDER
+        //
+        // Existing functionality preserved.
         // ========================================
 
         for (Map<String, Object> order : orders) {
 
             long orderId =
-                    ((Number) order.get("orderId"))
-                            .longValue();
+                    ((Number) order.get(
+                            "orderId"
+                    )).longValue();
 
             List<Map<String, Object>> items =
                     jdbc.queryForList(
@@ -1331,8 +2220,11 @@ public class SalesVehicleService {
                                     AS "productId",
 
                                 COALESCE(
+
                                     p.name,
+
                                     i.product_id::text
+
                                 ) AS "productName",
 
                                 p.size,
@@ -1349,52 +2241,75 @@ public class SalesVehicleService {
                             FROM public.wholesale_order_items i
 
                             LEFT JOIN public.wholesale_products p
+
                                 ON p.id = i.product_id
 
                             WHERE i.order_id = ?
 
                             ORDER BY i.id
                             """,
+
                             orderId
                     );
 
-            order.put("items", items);
+            order.put(
+
+                    "items",
+
+                    items
+            );
 
             // ====================================
             // BUILD CUSTOMER DELIVERY ADDRESS
+            //
+            // Existing address functionality
+            // preserved.
             // ====================================
 
             List<String> addressParts =
                     new ArrayList<>();
 
             for (String key : List.of(
+
                     "streetAddress",
+
                     "city",
+
                     "province",
+
                     "postalCode"
             )) {
 
                 Object value = order.get(key);
 
                 if (
+
                         value != null &&
+
                         !value.toString().isBlank()
                 ) {
+
                     addressParts.add(
+
                             value.toString().trim()
                     );
                 }
             }
 
             order.put(
+
                     "address",
+
                     String.join(", ", addressParts)
             );
         }
 
         log.info(
+
                 "SALES ORDERS vehicleId={} returnedOrders={}",
+
                 vehicleId,
+
                 orders.size()
         );
 

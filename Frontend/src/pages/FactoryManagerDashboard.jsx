@@ -1,823 +1,1443 @@
+import { useState } from "react";
 
-import { useMemo, useState } from "react";
 import {
-  ClipboardList,
   LayoutDashboard,
-  Store,
+  Warehouse,
   Truck,
   LogOut,
-  Plus,
   X,
-  Search,
   ShieldCheck,
-  PackageCheck,
+  Fingerprint,
+  IceCreamCone,
+  CalendarCheck2,
+  ArrowRight,
+  Menu,
+  ChevronRight,
+  UtensilsCrossed,
+  Wallet,
+  Images,
 } from "lucide-react";
 
-const initialMaterials = [
-  { id: 1, name: "Fresh Milk", unit: "L", stock: 420 },
-  { id: 2, name: "Sugar", unit: "kg", stock: 85 },
-  { id: 3, name: "Cream", unit: "L", stock: 60 },
-  { id: 4, name: "Vanilla Extract", unit: "L", stock: 3 },
-  { id: 5, name: "Packaging Tubs", unit: "pcs", stock: 340 },
-  { id: 6, name: "Cocoa Powder", unit: "kg", stock: 24 },
-  { id: 7, name: "Strawberry Pulp", unit: "kg", stock: 48 },
-  { id: 8, name: "Cones", unit: "pcs", stock: 500 },
-];
+// =====================================================
+// EXISTING EMPLOYEE MANAGEMENT COMPONENTS
+//
+// All existing employee management functionality
+// remains unchanged.
+// =====================================================
 
-const initialHistory = [
-  {
-    id: 1,
-    date: "2026-10-20",
-    batch: "PRD-2026-1020-03",
-    product: "Line 02 · Chocolate",
-    manager: "Admin User",
-    items: [
-      { name: "Fresh Milk", quantity: 60, unit: "L" },
-      { name: "Sugar", quantity: 8, unit: "kg" },
-      { name: "Cream", quantity: 6, unit: "L" },
-      { name: "Cocoa Powder", quantity: 2, unit: "kg" },
-      { name: "Packaging Tubs", quantity: 60, unit: "pcs" },
-    ],
-  },
-  {
-    id: 2,
-    date: "2026-10-19",
-    batch: "PRD-2026-1019-02",
-    product: "Line 01 · Strawberry",
-    manager: "Nisha Perera",
-    items: [
-      { name: "Fresh Milk", quantity: 50, unit: "L" },
-      { name: "Sugar", quantity: 7, unit: "kg" },
-      { name: "Cream", quantity: 5, unit: "L" },
-      { name: "Strawberry Pulp", quantity: 15, unit: "kg" },
-      { name: "Packaging Tubs", quantity: 50, unit: "pcs" },
-    ],
-  },
-  {
-    id: 3,
-    date: "2026-10-19",
-    batch: "PRD-2026-1019-01",
-    product: "Line 01 · Classic Vanilla",
-    manager: "Admin User",
-    items: [
-      { name: "Fresh Milk", quantity: 40, unit: "L" },
-      { name: "Sugar", quantity: 4, unit: "kg" },
-      { name: "Cream", quantity: 4, unit: "L" },
-      { name: "Vanilla Extract", quantity: 0.3, unit: "L" },
-      { name: "Cones", quantity: 200, unit: "pcs" },
-    ],
-  },
-];
+import FingerprintManagement from
+  "../components/FingerprintManagement";
 
-const startingRows = [
-  { id: 1, materialId: 1, quantity: "80" },
-  { id: 2, materialId: 2, quantity: "12" },
-  { id: 3, materialId: 3, quantity: "10" },
-  { id: 4, materialId: 4, quantity: "0.5" },
-  { id: 5, materialId: 5, quantity: "80" },
-];
+import FactoryLunchManagement from
+  "../components/FactoryLunchManagement";
 
-const today = () => new Date().toLocaleDateString("en-CA");
+import PayrollManagement from
+  "../components/PayrollManagement";
 
-const formatQuantity = (value) =>
-  Number(Number(value).toFixed(3));
+import FactoryLeaveManagement from
+  "../components/FactoryLeaveManagement";
 
-const inputClass =
-  "w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-200";
+// =====================================================
+// UPDATED: FACTORY MANAGER COOLROOM MANAGEMENT
+//
+// Previously available inside:
+//
+// AdminDashboard.jsx
+//
+// Now available inside:
+//
+// FactoryManagerDashboard.jsx
+//
+// Existing component filename:
+//
+// AdminCoolroomManagement.jsx
+//
+// Existing component name is intentionally preserved
+// for compatibility with existing frontend imports.
+//
+// Factory Manager can:
+//
+// 1. View registered factory coolrooms.
+// 2. Create new empty coolrooms.
+// 3. View operational coolroom inventory.
+// 4. Retrieve coolroom removal previews.
+// 5. View existing production batch stock.
+// 6. Relocate products between active coolrooms.
+// 7. Confirm completed physical stock relocation.
+// 8. Safely remove existing coolrooms.
+// 9. View coolroom transfer history.
+// 10. View coolroom removal history.
+//
+// Existing backend:
+//
+// AdminCoolroomManagementController.java
+// AdminCoolroomManagementService.java
+//
+// Existing API service:
+//
+// adminCoolroomApi.js
+//
+// Existing API endpoints:
+//
+// /api/admin/coolrooms
+// /api/admin/coolrooms/**
+//
+// Updated authorized role:
+//
+// FACTORY_MANAGER
+//
+// IMPORTANT:
+//
+// Factory Manager does not register production
+// batches or allocate newly manufactured products.
+//
+// Production batch registration and manual product
+// allocation remain Administrator responsibilities.
+//
+// Existing stock quantities and production batch
+// identities are preserved during relocation.
+//
+// Coolroom removal uses soft deletion.
+//
+// The dedicated Coolroom Stock Overview is now
+// available in AdminDashboard.jsx.
+// =====================================================
 
-function StatCard({ label, value, description }) {
-  return (
-    <div className="rounded-2xl bg-[#4C51E5] px-5 py-4 text-white">
-      <p className="text-[10px] font-semibold uppercase tracking-widest text-indigo-100">
-        {label}
-      </p>
-      <p className="mt-1 text-3xl font-semibold">{value}</p>
-      <p className="mt-1 text-[11px] text-indigo-100">
-        {description}
-      </p>
-    </div>
-  );
-}
+import AdminCoolroomManagement from
+  "../components/AdminCoolroomManagement";
+
+// =====================================================
+// UPDATED: FACTORY MANAGER OFFER BANNER MANAGEMENT
+//
+// Previously available inside:
+//
+// AdminDashboard.jsx
+//
+// Now available inside:
+//
+// FactoryManagerDashboard.jsx
+//
+// Existing component filename:
+//
+// AdminBannerManagement.jsx
+//
+// Existing component name is intentionally preserved.
+//
+// Factory Manager can:
+//
+// 1. Upload new promotional banners.
+// 2. Enter banner titles and descriptions.
+// 3. Configure image alternative text.
+// 4. Configure promotional start and end dates.
+// 5. Configure promotional buttons.
+// 6. Configure homepage display order.
+// 7. Activate or deactivate promotional banners.
+// 8. Edit existing banner information.
+// 9. Replace existing promotional images.
+// 10. Remove offer banners.
+// 11. View banner summary statistics.
+// 12. Preview currently published homepage banners.
+//
+// Existing supporting components:
+//
+// BannerPreview.jsx
+// BannerUploadForm.jsx
+// BannerManagementTable.jsx
+//
+// Existing API service:
+//
+// adminBannerApi.js
+//
+// Existing backend:
+//
+// AdminOfferBannerController.java
+// OfferBannerService.java
+// OfferBannerRepository.java
+//
+// Existing management API:
+//
+// /api/admin/banners
+// /api/admin/banners/**
+//
+// Updated authorized role:
+//
+// FACTORY_MANAGER
+//
+// Public homepage API:
+//
+// /api/public/banners
+// /api/public/banners/{bannerId}/image
+//
+// Public banner viewing remains unchanged.
+//
+// Publishing an offer banner does not independently
+// modify wholesale prices, retail prices, production
+// quantities, stock or customer payment information.
+// =====================================================
+
+import AdminBannerManagement from
+  "../components/AdminBannerManagement";
+
+// =====================================================
+// REMOVED FROM FACTORY MANAGER DASHBOARD
+//
+// FactoryManagerCoolroomStock.jsx
+//
+// The dedicated read-only Coolroom Stock Overview
+// has been transferred into AdminDashboard.jsx.
+//
+// Do not delete the original component file.
+//
+// Factory Manager retains operational stock access
+// required for Coolroom Management and Delivery
+// Management through their authorized APIs.
+// =====================================================
+
+// =====================================================
+// EXISTING FACTORY DELIVERY VEHICLE STOCK MANAGEMENT
+//
+// Original inventory tables:
+//
+// public.delivery_vehicles
+// public.vehicle_stock
+// public.vehicle_batch_stock
+// public.product_batches
+// public.coolroom_batch_stock
+// public.factory_vehicle_stock_transfers
+//
+// Existing delivery vehicles:
+//
+// LA-2398
+// LA-2099
+//
+// Factory Manager can:
+//
+// - View original remaining vehicle inventory.
+// - View product names, sizes and flavours.
+// - View original production batch allocations.
+// - View physical, reserved and available quantities.
+// - Identify inventory reconciliation errors.
+// - View low-stock alerts below 15 units.
+// - View available coolroom stock.
+// - Replenish existing delivery vehicles.
+// - View transfer history.
+//
+// Supports existing registered coolrooms.
+//
+// Backend:
+//
+// /api/factory-manager/delivery/**
+//
+// Actual inventory operations are delegated to
+// FactoryDeliveryManagement and its API service.
+//
+// Production stock is allocated into coolrooms
+// by the Administrator.
+//
+// Existing Factory Manager delivery functionality
+// remains unchanged.
+// =====================================================
+
+import FactoryDeliveryManagement from
+  "../components/FactoryDeliveryManagement";
+
+// =====================================================
+// SEVENTEEN ICE CREAM THEME
+//
+// Existing theme preserved.
+// =====================================================
+
+const THEME = {
+  primary: "#3654FF",
+  navy: "#17265B",
+  cream: "#FFF9F3",
+  white: "#FFFFFF",
+  lightBlue: "#EDF1FF",
+  border: "#E5EAF5",
+  muted: "#71809C",
+  green: "#17A778",
+  red: "#E35D6A",
+};
+
+// =====================================================
+// EXISTING SHARED STYLES
+//
+// Retained for existing placeholder pages.
+// =====================================================
+
+const primaryButton =
+  "inline-flex items-center justify-center gap-2 " +
+  "rounded-xl bg-[#3654FF] px-5 py-3 text-xs " +
+  "font-bold text-white shadow-sm transition " +
+  "hover:bg-[#2845E5] disabled:cursor-not-allowed " +
+  "disabled:opacity-50";
+
+const cardClass =
+  "rounded-[22px] border border-[#E5EAF5] " +
+  "bg-white shadow-[0_8px_30px_rgba(23,38,91,0.035)]";
+
+// =====================================================
+// UPDATED FACTORY MANAGER DASHBOARD
+//
+// MANAGEMENT SECTIONS:
+//
+// 1. Coolroom Management.
+// 2. Offer Banner Management.
+// 3. Fingerprint Management.
+// 4. Lunch Management.
+// 5. Leave Management.
+// 6. Payroll Management.
+// 7. Delivery Management.
+//
+// EXISTING FUNCTIONALITY PRESERVED:
+//
+// - Dashboard navigation.
+// - Mobile sidebar.
+// - Authenticated manager information.
+// - Dynamic page descriptions.
+// - Dynamic page icons.
+// - Delivery component state preservation.
+// - Existing employee management.
+// - Existing logout functionality.
+//
+// RESPONSIBILITY DISTRIBUTION:
+//
+// ADMIN:
+//
+// - Production batch registration.
+// - Manual finished product allocation.
+// - Dedicated Coolroom Stock Overview.
+// - Price management.
+// - Sales monitoring.
+// - Payment verification.
+//
+// FACTORY_MANAGER:
+//
+// - Coolroom creation and removal.
+// - Coolroom stock relocation.
+// - Offer Banner Management.
+// - Employee attendance.
+// - Lunch Management.
+// - Leave Management.
+// - Payroll Management.
+// - Delivery vehicle replenishment.
+//
+// No database operations are performed directly
+// inside this dashboard.
+//
+// All actual database operations remain delegated
+// to the corresponding management components and
+// Spring Boot backend services.
+// =====================================================
 
 export default function FactoryManagerDashboard({
   user,
   onLogout,
 }) {
-  const [activeMenu, setActiveMenu] = useState("Production Usage");
 
-  const [materials, setMaterials] = useState(initialMaterials);
-  const [history, setHistory] = useState(initialHistory);
-  const [rows, setRows] = useState(startingRows);
+  // ===================================================
+  // ACTIVE MENU
+  //
+  // UPDATED:
+  //
+  // Coolroom Management replaces the previous
+  // dedicated Coolroom Stock page as the default
+  // Factory Manager dashboard section.
+  // ===================================================
 
-  const [productionDate, setProductionDate] = useState(today());
-  const [batch, setBatch] = useState("PRD-2026-1020-04");
-  const [product, setProduct] = useState("Line 01 · Vanilla");
+  const [activeMenu, setActiveMenu] =
+    useState("Coolroom Management");
 
-  const [search, setSearch] = useState("");
-  const [monthFilter, setMonthFilter] = useState("all");
-  const [managerFilter, setManagerFilter] = useState("all");
-  const [lineFilter, setLineFilter] = useState("all");
+  const [mobileMenuOpen, setMobileMenuOpen] =
+    useState(false);
 
-  const [message, setMessage] = useState("");
-  const [messageType, setMessageType] = useState("success");
+  // ===================================================
+  // PRESERVE DELIVERY COMPONENT STATE
+  //
+  // Mount FactoryDeliveryManagement when the
+  // manager first opens the Delivery section.
+  //
+  // Once mounted, keep the component mounted
+  // while switching dashboard sections.
+  //
+  // Preserves:
+  //
+  // - Selected delivery vehicle.
+  // - Selected source coolroom.
+  // - Selected product and flavour.
+  // - Selected production batch.
+  // - Transfer quantity.
+  // - Search filters.
+  // - Inventory reconciliation information.
+  // - Pending transfer UUID.
+  // - Transfer notifications.
+  //
+  // Existing functionality preserved.
+  // ===================================================
 
-  const managerName = user?.fullName || "Factory Manager";
+  const [deliveryMounted, setDeliveryMounted] =
+    useState(false);
+
+  // ===================================================
+  // ACTIVE MANAGEMENT SECTIONS
+  //
+  // Coolroom Management is mounted when its
+  // corresponding menu item is selected.
+  //
+  // Offer Banner Management is mounted when its
+  // corresponding menu item is selected.
+  //
+  // Delivery Management remains mounted after
+  // its first visit, preserving existing transfer
+  // operations and component state.
+  // ===================================================
+
+  const isCoolroomActive =
+    activeMenu === "Coolroom Management";
+
+  const isBannerActive =
+    activeMenu === "Offer Banner Management";
+
+  const isDeliveryActive =
+    activeMenu === "Delivery";
+
+  // ===================================================
+  // EXISTING AUTHENTICATED MANAGER INFORMATION
+  // ===================================================
+
+  const managerName =
+    user?.fullName || "Factory Manager";
+
+  // ===================================================
+  // UPDATED SIDEBAR MENU
+  //
+  // REMOVED:
+  //
+  // Coolroom Stock.
+  //
+  // ADDED:
+  //
+  // Coolroom Management.
+  // Offer Banner Management.
+  //
+  // All other existing menu items and their
+  // relative ordering remain unchanged.
+  // ===================================================
 
   const menuItems = [
-    { name: "Dashboard", icon: LayoutDashboard },
-    { name: "Production Usage", icon: ClipboardList },
-    { name: "Outlets", icon: Store },
-    { name: "Delivery", icon: Truck },
+
+    // ===============================================
+    // NEW: FACTORY MANAGER COOLROOM MANAGEMENT
+    // ===============================================
+
+    {
+      name: "Coolroom Management",
+      icon: Warehouse,
+    },
+
+    // ===============================================
+    // NEW: FACTORY MANAGER OFFER BANNER MANAGEMENT
+    // ===============================================
+
+    {
+      name: "Offer Banner Management",
+      icon: Images,
+    },
+
+    // ===============================================
+    // EXISTING FINGERPRINT MANAGEMENT
+    // ===============================================
+
+    {
+      name: "Fingerprint Management",
+      icon: Fingerprint,
+    },
+
+    // ===============================================
+    // EXISTING LUNCH MANAGEMENT
+    // ===============================================
+
+    {
+      name: "Lunch Management",
+      icon: UtensilsCrossed,
+    },
+
+    // ===============================================
+    // EXISTING LEAVE MANAGEMENT
+    // ===============================================
+
+    {
+      name: "Leave Management",
+      icon: CalendarCheck2,
+    },
+
+    // ===============================================
+    // EXISTING PAYROLL MANAGEMENT
+    // ===============================================
+
+    {
+      name: "Payroll Management",
+      icon: Wallet,
+    },
+
+    // ===============================================
+    // EXISTING DELIVERY MANAGEMENT
+    // ===============================================
+
+    {
+      name: "Delivery",
+      icon: Truck,
+    },
   ];
 
-  const materialById = useMemo(
-    () => new Map(materials.map((item) => [item.id, item])),
-    [materials]
-  );
+  // ===================================================
+  // NAVIGATION HANDLER
+  //
+  // Delivery Management mounts only once
+  // when first opened.
+  //
+  // Switching dashboard sections does not
+  // destroy pending delivery inventory operations.
+  //
+  // Existing mobile navigation preserved.
+  // ===================================================
 
-  const preview = useMemo(
-    () =>
-      rows.map((row) => {
-        const material = materialById.get(Number(row.materialId));
-        const quantity = Number(row.quantity) || 0;
+  function navigateTo(menuName) {
 
-        return {
-          ...row,
-          material,
-          quantity,
-          remaining: material
-            ? formatQuantity(material.stock - quantity)
-            : 0,
-        };
-      }),
-    [rows, materialById]
-  );
+    if (menuName === "Delivery") {
 
-  const hasDuplicateMaterials =
-    new Set(rows.map((row) => Number(row.materialId))).size !==
-    rows.length;
-
-  const valid =
-    rows.length > 0 &&
-    batch.trim().length > 0 &&
-    productionDate.length > 0 &&
-    product.trim().length > 0 &&
-    !hasDuplicateMaterials &&
-    preview.every(
-      (row) =>
-        row.material &&
-        Number.isFinite(row.quantity) &&
-        row.quantity > 0 &&
-        row.remaining >= -0.000001
-    );
-
-  const managers = [...new Set(history.map((item) => item.manager))];
-
-  const filteredHistory = history.filter((record) => {
-    const searchable = [
-      record.batch,
-      record.product,
-      record.manager,
-      ...record.items.map((item) => item.name),
-    ]
-      .join(" ")
-      .toLowerCase();
-
-    return (
-      searchable.includes(search.toLowerCase()) &&
-      (monthFilter === "all" ||
-        record.date.startsWith(monthFilter)) &&
-      (managerFilter === "all" ||
-        record.manager === managerFilter) &&
-      (lineFilter === "all" ||
-        record.product.includes(lineFilter))
-    );
-  });
-
-  function updateRow(id, field, value) {
-    setRows((current) =>
-      current.map((row) =>
-        row.id === id ? { ...row, [field]: value } : row
-      )
-    );
-    setMessage("");
-  }
-
-  function addRow() {
-    const usedIds = new Set(rows.map((row) => Number(row.materialId)));
-    const available = materials.find(
-      (material) => !usedIds.has(material.id)
-    );
-
-    if (!available) {
-      setMessageType("error");
-      setMessage("All available materials are already selected.");
-      return;
+      setDeliveryMounted(true);
     }
 
-    setRows((current) => [
-      ...current,
-      {
-        id: crypto.randomUUID(),
-        materialId: available.id,
-        quantity: "",
-      },
-    ]);
+    setActiveMenu(menuName);
+
+    setMobileMenuOpen(false);
   }
 
-  function removeRow(id) {
-    setRows((current) => current.filter((row) => row.id !== id));
-    setMessage("");
-  }
+  // ===================================================
+  // CURRENT PAGE DESCRIPTION
+  //
+  // Updated descriptions:
+  //
+  // Coolroom Management.
+  // Offer Banner Management.
+  //
+  // All other existing descriptions preserved.
+  // ===================================================
 
-  function saveUsage() {
-    if (!valid) {
-      setMessageType("error");
-      setMessage(
-        "Check the batch, material selection, quantities and available stock."
-      );
-      return;
-    }
+  const pageDescription =
+    activeMenu === "Fingerprint Management"
 
-    if (history.some((record) => record.batch === batch.trim())) {
-      setMessageType("error");
-      setMessage("This batch reference already has a usage record.");
-      return;
-    }
+      ? "Employee attendance, fingerprint registration and sensor management"
 
-    // Demo only: update local inventory.
-    // Replace with a Spring Boot transaction in production.
-    const consumed = new Map(
-      preview.map((row) => [Number(row.materialId), row.quantity])
-    );
+      : activeMenu === "Lunch Management"
 
-    setMaterials((current) =>
-      current.map((material) => ({
-        ...material,
-        stock: formatQuantity(
-          material.stock - (consumed.get(material.id) || 0)
-        ),
-      }))
-    );
+      ? "Daily employee lunch choices and factory meal preparation"
 
-    const newRecord = {
-      id: crypto.randomUUID(),
-      date: productionDate,
-      batch: batch.trim(),
-      product: product.trim(),
-      manager: managerName,
-      items: preview.map((row) => ({
-        name: row.material.name,
-        quantity: row.quantity,
-        unit: row.material.unit,
-      })),
-    };
+      : activeMenu === "Leave Management"
 
-    setHistory((current) => [newRecord, ...current]);
-    setRows([]);
-    setBatch("");
-    setMessageType("success");
-    setMessage("Usage recorded and demo stock updated successfully.");
-  }
+      ? "Employee leave requests, Factory Manager approval and upcoming absences"
+
+      : activeMenu === "Payroll Management"
+
+      ? "Monthly salary calculation, verification and Factory Manager approval"
+
+      : activeMenu === "Delivery"
+
+      ? "Monitor original vehicle stock, product sizes, production batches, reserved and available quantities, low-stock alerts, inventory reconciliation and coolroom replenishment"
+
+      : activeMenu === "Coolroom Management"
+
+      ? "Register factory coolrooms, monitor operational inventory, relocate existing stock between active coolrooms and safely remove coolrooms"
+
+      : activeMenu === "Offer Banner Management"
+
+      ? "Upload promotional banners, schedule offers, edit images, manage publication and display order, and preview public homepage promotions"
+
+      : "Factory operations and management";
+
+  // ===================================================
+  // ACTIVE PAGE ICON
+  //
+  // Existing dynamic icon functionality preserved.
+  //
+  // Warehouse:
+  // Coolroom Management.
+  //
+  // Images:
+  // Offer Banner Management.
+  // ===================================================
+
+  const ActivePageIcon =
+    menuItems.find(
+      (item) => item.name === activeMenu
+    )?.icon || LayoutDashboard;
+
+  // ===================================================
+  // RENDER DASHBOARD
+  // ===================================================
 
   return (
-    <div className="min-h-screen bg-[#F7F8FC] text-[#1D2840] md:flex">
-      {/* Sidebar */}
-      <aside className="flex w-full shrink-0 flex-col bg-[#5EDADD] md:min-h-screen md:w-52">
-        <div className="px-5 pb-7 pt-7">
-          <h1 className="font-serif text-xl font-bold">
-            Frosty<span className="text-pink-500">Delights</span>
-          </h1>
+    <div
+      className="min-h-screen text-[#17265B] md:flex"
+      style={{
+        backgroundColor: THEME.cream,
+      }}
+    >
+
+      {/* =================================================
+          EXISTING MOBILE SIDEBAR OVERLAY
+          ================================================= */}
+
+      {mobileMenuOpen && (
+
+        <div
+          className="fixed inset-0 z-40 bg-[#17265B]/50 md:hidden"
+          onClick={() =>
+            setMobileMenuOpen(false)
+          }
+        />
+
+      )}
+
+      {/* =================================================
+          EXISTING SEVENTEEN SIDEBAR
+          ================================================= */}
+
+      <aside
+        className={`fixed inset-y-0 left-0 z-50 flex w-64 shrink-0 transform flex-col bg-[#17265B] text-white shadow-xl transition-transform duration-300 md:sticky md:top-0 md:h-screen md:translate-x-0 md:shadow-none ${
+          mobileMenuOpen
+            ? "translate-x-0"
+            : "-translate-x-full"
+        }`}
+      >
+
+        {/* =================================================
+            EXISTING BRAND
+            ================================================= */}
+
+        <div className="border-b border-white/10 px-5 pb-6 pt-7">
+
+          <div className="flex items-center justify-between gap-2">
+
+            <div className="flex items-center gap-3">
+
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#3654FF] shadow-lg shadow-blue-950/20">
+
+                <IceCreamCone
+                  size={24}
+                  className="text-white"
+                />
+
+              </div>
+
+              <div>
+
+                <h1 className="text-lg font-extrabold leading-tight tracking-tight">
+
+                  SEVENTEEN
+
+                </h1>
+
+                <p className="mt-1 text-[10px] font-semibold uppercase tracking-[0.18em] text-blue-200">
+
+                  Ice Cream
+
+                </p>
+
+              </div>
+
+            </div>
+
+            <button
+              type="button"
+              onClick={() =>
+                setMobileMenuOpen(false)
+              }
+              className="rounded-lg p-2 text-white/80 hover:bg-white/10 md:hidden"
+              aria-label="Close menu"
+            >
+
+              <X size={19} />
+
+            </button>
+
+          </div>
+
+          <div className="mt-6 rounded-xl border border-white/10 bg-white/10 px-4 py-3">
+
+            <p className="text-[10px] font-semibold uppercase tracking-widest text-blue-200">
+
+              Management Portal
+
+            </p>
+
+            <p className="mt-1 text-sm font-bold">
+
+              Factory Operations
+
+            </p>
+
+          </div>
+
         </div>
 
-        <nav className="flex gap-2 overflow-x-auto px-3 pb-4 md:flex-col">
-          {menuItems.map(({ name, icon: Icon }) => (
-            <button
-              key={name}
-              type="button"
-              onClick={() => setActiveMenu(name)}
-              className={`flex shrink-0 items-center gap-3 rounded-xl px-3 py-3 text-left text-xs transition md:w-full ${
-                activeMenu === name
-                  ? "bg-white font-bold text-pink-500 shadow-sm"
-                  : "text-[#4D6980] hover:bg-white/40"
-              }`}
-            >
-              <Icon size={16} />
-              <span className="flex-1">{name}</span>
-              {activeMenu === name && (
-                <span className="h-2 w-2 rounded-full bg-pink-400" />
-              )}
-            </button>
-          ))}
-        </nav>
+        {/* =================================================
+            UPDATED SIDEBAR NAVIGATION
 
-        <button
-          type="button"
-          onClick={onLogout}
-          className="mt-auto flex items-center gap-3 border-t border-white/40 px-6 py-5 text-xs font-semibold text-pink-500 hover:bg-white/20"
-        >
-          <LogOut size={16} />
-          Logout
-        </button>
-      </aside>
+            Coolroom Management and Offer Banner
+            Management are now available.
 
-      {/* Main */}
-      <main className="min-w-0 flex-1">
-        <header className="flex flex-wrap items-center justify-between gap-3 bg-[#5EDADD] px-5 py-4 lg:px-7">
-          <div className="flex items-center gap-3">
-            <div className="rounded-lg bg-pink-300 p-2 text-pink-700">
-              <ClipboardList size={20} />
-            </div>
-            <div>
-              <p className="text-xs font-bold">Production Usage</p>
-              <p className="text-[9px] uppercase tracking-wider text-[#557A86]">
-                Head Office · Inventory
-              </p>
-            </div>
-          </div>
+            The dedicated Coolroom Stock menu has
+            been removed.
 
-          <div className="flex items-center gap-3">
-            <div className="text-right">
-              <p className="text-xs font-semibold">{managerName}</p>
-              <p className="text-[9px] uppercase text-slate-600">
-                Manager
-              </p>
-            </div>
-            <div className="grid h-9 w-9 place-items-center rounded-full bg-pink-300 text-xs font-bold text-pink-700">
-              {managerName.charAt(0).toUpperCase()}
-            </div>
-          </div>
-        </header>
+            Existing navigation styling preserved.
+            ================================================= */}
 
-        {activeMenu !== "Production Usage" ? (
-          <section className="p-6">
-            <div className="rounded-2xl bg-white p-8 shadow-sm">
-              <h2 className="text-2xl font-bold">{activeMenu}</h2>
-              <p className="mt-3 text-sm text-slate-500">
-                This section is not implemented yet.
-              </p>
-              <button
-                type="button"
-                onClick={() => setActiveMenu("Production Usage")}
-                className="mt-5 rounded-lg bg-indigo-600 px-4 py-2 text-sm text-white"
-              >
-                Back to Production Usage
-              </button>
-            </div>
-          </section>
-        ) : (
-          <div className="p-4 sm:p-6 lg:p-7">
-            <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
-              <div>
-                <h2 className="font-serif text-3xl font-bold">
-                  Production Usage
-                </h2>
-                <p className="mt-1 text-xs text-slate-500">
-                  Record materials consumed on the production line
-                  and keep stock up to date.
-                </p>
-              </div>
-              <span className="text-xs text-slate-500">
-                {new Date().toLocaleDateString("en-GB", {
-                  weekday: "long",
-                  day: "numeric",
-                  month: "long",
-                  year: "numeric",
-                })}
-              </span>
-            </div>
+        <div className="flex-1 overflow-y-auto px-3 py-6">
 
-            {/* Summary */}
-            <div className="mb-5 grid gap-3 sm:grid-cols-3">
-              <StatCard
-                label="Materials Available"
-                value={String(materials.length).padStart(2, "0")}
-                description="Current stock across ingredients & packaging"
-              />
-              <StatCard
-                label="Saved Usage Records"
-                value={String(history.length).padStart(2, "0")}
-                description="Demo usage records already reflected in stock"
-              />
-              <StatCard
-                label="Current Draft"
-                value={`${String(rows.length).padStart(2, "0")} materials`}
-                description="Pending deduction · no stock changed yet"
-              />
-            </div>
+          <p className="mb-4 px-3 text-[10px] font-bold uppercase tracking-[0.2em] text-blue-200/70">
 
-            {/* Main form and preview */}
-            <div className="grid items-stretch gap-4 xl:grid-cols-[minmax(0,2.15fr)_minmax(270px,0.95fr)]">
-              <section className="rounded-[22px] bg-[#1919DB] p-5 text-white shadow-sm">
-                <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="font-serif text-xl font-bold">
-                    Record Production Consumption
-                  </h3>
-                  <span className="rounded-full bg-pink-200 px-3 py-1 text-[10px] font-bold text-pink-600">
-                    Unsaved draft
-                  </span>
-                </div>
+            Main Navigation
 
-                <div className="mb-5 grid gap-3 sm:grid-cols-3">
-                  <div>
-                    <label className="mb-2 block text-[10px] uppercase tracking-wider text-indigo-200">
-                      Production Date
-                    </label>
-                    <input
-                      type="date"
-                      value={productionDate}
-                      onChange={(e) =>
-                        setProductionDate(e.target.value)
-                      }
-                      className={inputClass}
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-2 block text-[10px] uppercase tracking-wider text-indigo-200">
-                      Batch / Reference
-                    </label>
-                    <input
-                      value={batch}
-                      onChange={(e) => setBatch(e.target.value)}
-                      placeholder="Batch reference"
-                      className={inputClass}
-                    />
-                  </div>
-                  <div>
-                    <label className="mb-2 block text-[10px] uppercase tracking-wider text-indigo-200">
-                      Recorded By · Manager
-                    </label>
-                    <input
-                      value={managerName}
-                      readOnly
-                      className={`${inputClass} bg-slate-100`}
-                    />
-                  </div>
-                </div>
+          </p>
 
-                <div className="mb-5">
-                  <label className="mb-2 block text-[10px] uppercase tracking-wider text-indigo-200">
-                    Production Line / Product
-                  </label>
-                  <input
-                    value={product}
-                    onChange={(e) => setProduct(e.target.value)}
-                    placeholder="e.g. Line 01 · Vanilla"
-                    className={inputClass}
-                  />
-                </div>
+          <nav className="space-y-1.5">
 
-                <div className="mb-3 flex items-center justify-between">
-                  <h4 className="text-sm font-semibold">
-                    Materials used
-                  </h4>
-                  <span className="text-[10px] text-indigo-200">
-                    Enter quantities in the stock unit
-                  </span>
-                </div>
+            {menuItems.map(
+              ({ name, icon: Icon }) => {
 
-                <div className="overflow-x-auto">
-                  <table className="w-full min-w-[540px] text-left text-xs">
-                    <thead>
-                      <tr className="border-b border-white/20 text-[10px] uppercase tracking-wider text-indigo-200">
-                        <th className="pb-3">Raw Material</th>
-                        <th className="pb-3">Available</th>
-                        <th className="pb-3">Quantity Used</th>
-                        <th className="pb-3">After Use</th>
-                        <th className="pb-3"></th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {preview.map((row) => (
-                        <tr
-                          key={row.id}
-                          className="border-b border-white/15"
-                        >
-                          <td className="w-[45%] py-3 pr-3">
-                            <select
-                              value={row.materialId}
-                              onChange={(e) =>
-                                updateRow(
-                                  row.id,
-                                  "materialId",
-                                  Number(e.target.value)
-                                )
-                              }
-                              className={inputClass}
-                            >
-                              {materials.map((material) => (
-                                <option
-                                  key={material.id}
-                                  value={material.id}
-                                  disabled={rows.some(
-                                    (other) =>
-                                      other.id !== row.id &&
-                                      Number(other.materialId) ===
-                                        material.id
-                                  )}
-                                >
-                                  {material.name}
-                                </option>
-                              ))}
-                            </select>
-                          </td>
-                          <td className="whitespace-nowrap py-3 pr-3">
-                            {row.material?.stock ?? 0}{" "}
-                            {row.material?.unit}
-                          </td>
-                          <td className="py-3 pr-3">
-                            <div className="flex items-center rounded-lg bg-white pr-2 text-slate-500">
-                              <input
-                                type="number"
-                                min="0.001"
-                                step="any"
-                                value={row.quantity}
-                                onChange={(e) =>
-                                  updateRow(
-                                    row.id,
-                                    "quantity",
-                                    e.target.value
-                                  )
-                                }
-                                className="w-16 min-w-0 flex-1 rounded-lg bg-white px-2 py-2 text-slate-800 outline-none"
-                              />
-                              <span className="text-[10px]">
-                                {row.material?.unit}
-                              </span>
-                            </div>
-                          </td>
-                          <td
-                            className={`whitespace-nowrap py-3 pr-3 font-semibold ${
-                              row.remaining < 0
-                                ? "text-pink-300"
-                                : "text-emerald-200"
-                            }`}
-                          >
-                            {row.remaining} {row.material?.unit}
-                          </td>
-                          <td className="py-3">
-                            <button
-                              type="button"
-                              onClick={() => removeRow(row.id)}
-                              aria-label="Remove material"
-                              className="rounded-lg bg-indigo-600 p-2 hover:bg-indigo-500"
-                            >
-                              <X size={14} />
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                const isActive =
+                  activeMenu === name;
 
-                <button
-                  type="button"
-                  onClick={addRow}
-                  className="mt-4 flex items-center gap-2 rounded-lg bg-[#88DBB4] px-4 py-3 text-xs font-semibold text-slate-900 hover:bg-[#A4E7C9]"
-                >
-                  <Plus size={15} />
-                  Add material row
-                </button>
-
-                <div className="mt-4 flex items-center gap-2 text-xs text-indigo-100">
-                  <ShieldCheck size={15} />
-                  {valid
-                    ? "All quantities are within available stock."
-                    : "Complete the draft and check stock quantities."}
-                </div>
-              </section>
-
-              {/* Stock Preview */}
-              <aside className="flex flex-col rounded-[22px] bg-[#1919DB] p-5 text-white shadow-sm">
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className="font-serif text-xl font-bold">
-                    Stock Preview
-                  </h3>
-                  <span className="rounded-full bg-pink-200 px-3 py-1 text-[10px] font-bold text-pink-600">
-                    Pending
-                  </span>
-                </div>
-
-                <p className="mt-3 text-xs text-indigo-100">
-                  Review remaining balances before recording this batch.
-                </p>
-
-                <div className="my-4 rounded-xl bg-[#4B50E1] p-4">
-                  <p className="text-xs font-bold">
-                    {batch || "No batch selected"}
-                  </p>
-                  <p className="mt-1 text-[11px] text-indigo-100">
-                    {product}
-                  </p>
-                  <p className="mt-1 text-[10px] text-indigo-100">
-                    {productionDate} · {managerName}
-                  </p>
-                </div>
-
-                <div className="flex justify-between border-b border-white/20 pb-3 text-[10px] uppercase tracking-wider text-indigo-200">
-                  <span>Available → Used</span>
-                  <span>After Use</span>
-                </div>
-
-                <div className="divide-y divide-white/15">
-                  {preview.map((row) => (
-                    <div
-                      key={row.id}
-                      className="flex items-center justify-between gap-3 py-3"
-                    >
-                      <div>
-                        <p className="text-xs font-semibold">
-                          {row.material?.name}
-                        </p>
-                        <p className="mt-1 text-[10px] text-indigo-200">
-                          {row.material?.stock} → {row.quantity}{" "}
-                          {row.material?.unit}
-                        </p>
-                      </div>
-                      <strong
-                        className={`whitespace-nowrap text-sm ${
-                          row.remaining < 0
-                            ? "text-pink-300"
-                            : "text-emerald-200"
-                        }`}
-                      >
-                        {row.remaining} {row.material?.unit}
-                      </strong>
-                    </div>
-                  ))}
-                </div>
-
-                <div className="mt-auto pt-5">
-                  <div className="flex gap-2 rounded-lg bg-[#4B50E1] p-3 text-[11px] text-indigo-100">
-                    <PackageCheck size={18} className="shrink-0" />
-                    <p>
-                      Recording deducts these quantities and saves a
-                      usage record. Quantities above available stock
-                      cannot be recorded.
-                    </p>
-                  </div>
+                return (
 
                   <button
+                    key={name}
                     type="button"
-                    onClick={saveUsage}
-                    disabled={!valid}
-                    className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-[#88DBB4] px-3 py-4 text-xs font-bold text-indigo-950 hover:bg-[#A4E7C9] disabled:cursor-not-allowed disabled:opacity-50"
+                    onClick={() =>
+                      navigateTo(name)
+                    }
+                    className={`group flex w-full items-center gap-3 rounded-xl px-3.5 py-3.5 text-left text-xs font-semibold transition-all ${
+                      isActive
+                        ? "bg-[#3654FF] text-white shadow-lg shadow-blue-950/20"
+                        : "text-blue-100/80 hover:bg-white/10 hover:text-white"
+                    }`}
                   >
-                    <PackageCheck size={17} />
-                    Record Usage & Reduce Stock
+
+                    <Icon
+                      size={18}
+                      className="shrink-0"
+                    />
+
+                    <span className="flex-1">
+
+                      {name}
+
+                    </span>
+
+                    {isActive && (
+
+                      <ChevronRight
+                        size={15}
+                        className="text-white/80"
+                      />
+
+                    )}
+
                   </button>
 
-                  <p className="mt-3 text-center text-[10px] text-indigo-200">
-                    Preview only. Current stock is unchanged until
-                    recorded.
-                  </p>
-                </div>
-              </aside>
-            </div>
-
-            {message && (
-              <div
-                role="status"
-                className={`mt-4 rounded-xl px-4 py-3 text-sm ${
-                  messageType === "error"
-                    ? "bg-red-100 text-red-800"
-                    : "bg-emerald-100 text-emerald-800"
-                }`}
-              >
-                {message}
-              </div>
+                );
+              }
             )}
 
-            {/* History */}
-            <section className="mt-5 rounded-[22px] bg-[#1919DB] p-5 text-white">
-              <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-                <h3 className="font-serif text-xl font-bold">
-                  Recent Usage History
-                </h3>
-                <span className="text-[11px] text-indigo-200">
-                  Saved records · deductions already reflected in demo stock
-                </span>
+          </nav>
+
+          {/* =================================================
+              EXISTING SIDEBAR FOOTER
+              ================================================= */}
+
+          <div className="mt-8 rounded-2xl border border-white/10 bg-white/5 p-4">
+
+            <div className="flex items-center gap-2 text-xs font-semibold">
+
+              <ShieldCheck
+                size={16}
+                className="text-[#90A5FF]"
+              />
+
+              Authorized Access
+
+            </div>
+
+            <p className="mt-2 text-[11px] leading-5 text-blue-100/70">
+
+              Seventeen Ice Cream Factory
+              management workspace.
+
+            </p>
+
+          </div>
+
+        </div>
+
+        {/* =================================================
+            EXISTING USER ACCOUNT AND LOGOUT
+
+            Authentication and logout functionality
+            remain unchanged.
+            ================================================= */}
+
+        <div className="border-t border-white/10 p-4">
+
+          <div className="mb-4 flex items-center gap-3 rounded-xl bg-white/5 p-3">
+
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#3654FF] font-bold text-white">
+
+              {managerName.charAt(0).toUpperCase()}
+
+            </div>
+
+            <div className="min-w-0">
+
+              <p className="truncate text-xs font-bold">
+
+                {managerName}
+
+              </p>
+
+              <p className="mt-1 text-[10px] text-blue-200">
+
+                Factory Manager
+
+              </p>
+
+            </div>
+
+          </div>
+
+          <button
+            type="button"
+            onClick={onLogout}
+            className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/20 px-4 py-3 text-xs font-bold text-white transition hover:border-red-300/40 hover:bg-red-500/20"
+          >
+
+            <LogOut size={16} />
+
+            Logout
+
+          </button>
+
+        </div>
+
+      </aside>
+
+      {/* =================================================
+          MAIN WORKSPACE
+          ================================================= */}
+
+      <main className="min-w-0 flex-1">
+
+        {/* =================================================
+            EXISTING TOP NAVIGATION
+            ================================================= */}
+
+        <header className="sticky top-0 z-30 border-b border-[#E5EAF5] bg-white/95 px-4 py-4 shadow-sm backdrop-blur-md sm:px-6 lg:px-8">
+
+          <div className="flex flex-wrap items-center justify-between gap-4">
+
+            <div className="flex min-w-0 items-center gap-3">
+
+              <button
+                type="button"
+                onClick={() =>
+                  setMobileMenuOpen(true)
+                }
+                className="rounded-xl border border-[#E5EAF5] p-2.5 text-[#17265B] hover:bg-[#EDF1FF] md:hidden"
+                aria-label="Open navigation"
+              >
+
+                <Menu size={20} />
+
+              </button>
+
+              <div className="hidden h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#EDF1FF] text-[#3654FF] sm:flex">
+
+                <ActivePageIcon size={22} />
+
               </div>
 
-              <div className="mb-5 grid gap-2 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_140px_160px_140px]">
-                <div className="flex items-center gap-2 rounded-lg bg-white px-3 text-slate-500">
-                  <Search size={16} />
-                  <input
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Search batch, material or manager"
-                    className="w-full py-3 text-xs text-slate-800 outline-none"
-                  />
+              <div className="min-w-0">
+
+                <p className="truncate text-sm font-extrabold text-[#17265B] sm:text-base">
+
+                  {activeMenu}
+
+                </p>
+
+                <p className="mt-1 text-[11px] text-[#71809C]">
+
+                  {pageDescription}
+
+                </p>
+
+              </div>
+
+            </div>
+
+            <div className="flex items-center gap-3">
+
+              <div className="hidden text-right sm:block">
+
+                <p className="text-xs font-bold text-[#17265B]">
+
+                  {managerName}
+
+                </p>
+
+                <p className="mt-1 text-[10px] uppercase tracking-wide text-[#71809C]">
+
+                  Factory Manager
+
+                </p>
+
+              </div>
+
+              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#3654FF] text-sm font-bold text-white">
+
+                {managerName.charAt(0).toUpperCase()}
+
+              </div>
+
+            </div>
+
+          </div>
+
+        </header>
+
+        {/* =================================================
+            NEW: FACTORY MANAGER COOLROOM MANAGEMENT
+
+            Transferred from AdminDashboard.jsx.
+
+            Existing management component:
+
+            AdminCoolroomManagement.jsx
+
+            Existing backend:
+
+            AdminCoolroomManagementController.java
+            AdminCoolroomManagementService.java
+
+            Existing API service:
+
+            adminCoolroomApi.js
+
+            Authorized role:
+
+            FACTORY_MANAGER
+
+            SUPPORTED OPERATIONS:
+
+            - View registered factory coolrooms.
+            - Register new empty coolrooms.
+            - View operational inventory summaries.
+            - View current batch-based inventory.
+            - View coolroom removal previews.
+            - Select active destination coolrooms.
+            - Relocate complete source stock.
+            - Confirm physical stock relocation.
+            - Safely remove existing coolrooms.
+            - View relocation history.
+            - View removal history.
+
+            INVENTORY PRESERVATION:
+
+            Existing production batch identities,
+            manufactured quantities, manufacturing
+            dates and expiry dates remain unchanged.
+
+            Existing allocation history is preserved.
+
+            Coolroom removal uses the existing
+            transactional stock relocation and soft
+            deletion functionality.
+
+            ADMIN RESPONSIBILITIES:
+
+            Production batch registration and manual
+            finished product allocation remain under
+            the Administrator.
+
+            The dedicated Coolroom Stock Overview
+            remains available in AdminDashboard.jsx.
+
+            Factory Manager retains operational
+            stock information necessary for safely
+            managing and removing coolrooms.
+
+            COMPONENT LIFECYCLE:
+
+            This component is mounted only when the
+            Coolroom Management section is selected.
+
+            Returning to this section loads current
+            management information from the backend.
+
+            ================================================= */}
+
+        {isCoolroomActive && (
+
+          <div
+            key="factory-manager-coolroom-management"
+            className="mx-auto max-w-[1600px] p-4 sm:p-6 lg:p-8"
+          >
+
+            <AdminCoolroomManagement />
+
+          </div>
+
+        )}
+
+        {/* =================================================
+            NEW: FACTORY MANAGER OFFER BANNER MANAGEMENT
+
+            Transferred from AdminDashboard.jsx.
+
+            Existing management component:
+
+            AdminBannerManagement.jsx
+
+            Supporting components:
+
+            BannerPreview.jsx
+            BannerUploadForm.jsx
+            BannerManagementTable.jsx
+
+            Existing API service:
+
+            adminBannerApi.js
+
+            Existing backend:
+
+            AdminOfferBannerController.java
+            OfferBannerService.java
+            OfferBannerRepository.java
+
+            Authorized role:
+
+            FACTORY_MANAGER
+
+            MANAGEMENT TABS:
+
+            1. Add Banner.
+
+            2. Manage Banners.
+
+            3. Homepage Preview.
+
+            SUPPORTED OPERATIONS:
+
+            - Upload new promotional images.
+            - Create seasonal promotional banners.
+            - Enter promotional titles and descriptions.
+            - Configure alternative image text.
+            - Configure promotional buttons.
+            - Set promotional start and end dates.
+            - Update homepage display order.
+            - Edit existing banners.
+            - Replace existing images.
+            - Activate and deactivate banners.
+            - Soft remove promotional banners.
+            - View currently published homepage banners.
+            - View banner summary statistics.
+
+            EXISTING IMAGE VALIDATION:
+
+            JPEG, PNG and supported WebP images.
+
+            Maximum upload size:
+
+            5 MB.
+
+            Maximum image dimensions:
+
+            4096 x 4096 pixels.
+
+            Existing image format and decoded image
+            validation remain inside the relevant
+            frontend and backend components.
+
+            PUBLIC HOMEPAGE:
+
+            Existing public homepage API remains
+            unchanged.
+
+            Only enabled banners within their
+            promotional date ranges are published.
+
+            Promotional dates follow:
+
+            Asia/Colombo.
+
+            No prices, product quantities, production
+            batches or payment records are modified
+            by banner publication.
+
+            COMPONENT LIFECYCLE:
+
+            This component is mounted only when
+            Offer Banner Management is selected.
+
+            Existing public preview refresh behavior
+            is handled inside the banner component.
+
+            No duplicate polling timer is introduced
+            inside FactoryManagerDashboard.jsx.
+
+            ================================================= */}
+
+        {isBannerActive && (
+
+          <div
+            key="factory-manager-offer-banner-management"
+            className="mx-auto max-w-[1600px] p-4 sm:p-6 lg:p-8"
+          >
+
+            <AdminBannerManagement />
+
+          </div>
+
+        )}
+
+        {/* =================================================
+            EXISTING FACTORY DELIVERY STOCK MANAGEMENT
+
+            A single FactoryDeliveryManagement component
+            is mounted on the first Delivery visit.
+
+            It remains mounted when switching between:
+
+            - Coolroom Management.
+            - Offer Banner Management.
+            - Fingerprint Management.
+            - Lunch Management.
+            - Leave Management.
+            - Payroll Management.
+
+            Existing delivery state is preserved.
+
+            ORIGINAL INVENTORY TABLES:
+
+            public.delivery_vehicles
+
+            public.vehicle_stock
+
+            public.vehicle_batch_stock
+
+            public.product_batches
+
+            public.coolroom_batch_stock
+
+            public.factory_vehicle_stock_transfers
+
+            ORIGINAL DATABASE RELATIONSHIPS:
+
+            delivery_vehicles.id
+                =
+            vehicle_stock.vehicle_id
+
+            vehicle_stock.id
+                =
+            vehicle_batch_stock.vehicle_stock_id
+
+            vehicle_batch_stock.batch_id
+                =
+            product_batches.id
+
+            COOLROOM INTEGRATION:
+
+            Stock allocated by the Administrator
+            through Product Allocation becomes
+            available to Delivery Management because
+            both modules use the shared factory
+            inventory database.
+
+            Coolrooms created by the Factory Manager
+            remain available through the existing
+            delivery stock service when active.
+
+            Removed coolrooms remain excluded from
+            available stock transfer destinations
+            according to backend validation.
+
+            Delivery Management handles:
+
+            - Original vehicle inventory.
+            - Physical stock quantities.
+            - Production batch quantities.
+            - Reserved and available quantities.
+            - Low-stock alerts.
+            - Inventory reconciliation warnings.
+            - Coolroom-to-vehicle transfers.
+            - Pending transfer UUIDs.
+            - Automatic stock refresh.
+            - Transfer history.
+
+            No independent inventory calculations
+            are performed inside this dashboard.
+
+            No daily stock reset.
+
+            No duplicate Delivery component.
+
+            No delivery shift token required.
+
+            No Sales Manager vehicle session required.
+
+            Existing delivery functionality preserved.
+
+            ================================================= */}
+
+        {deliveryMounted && (
+
+          <div
+            key="factory-delivery-management"
+            hidden={!isDeliveryActive}
+            className={`mx-auto max-w-[1600px] p-4 sm:p-6 lg:p-8 ${
+              isDeliveryActive ? "" : "hidden"
+            }`}
+          >
+
+            <FactoryDeliveryManagement />
+
+          </div>
+
+        )}
+
+        {/* =================================================
+            EXISTING EMPLOYEE MANAGEMENT SECTIONS
+
+            Coolroom Management, Offer Banner Management
+            and Delivery components are rendered
+            separately above.
+
+            All employee management components retain
+            their original rendering behavior.
+            ================================================= */}
+
+        {activeMenu === "Fingerprint Management" ? (
+
+          /* =============================================
+             EXISTING FINGERPRINT MANAGEMENT
+
+             Existing employee registration,
+             fingerprint enrollment, attendance
+             reporting and outlet shift reporting
+             functionality remains unchanged.
+             ============================================= */
+
+          <div className="mx-auto max-w-[1600px] p-4 sm:p-6 lg:p-8">
+
+            <div className="mb-6 overflow-hidden rounded-[24px] bg-[#17265B] px-6 py-7 text-white sm:px-8">
+
+              <div className="flex flex-wrap items-center justify-between gap-5">
+
+                <div>
+
+                  <div className="mb-3 inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1.5 text-[11px] font-semibold text-blue-100">
+
+                    <Fingerprint size={14} />
+
+                    Employee Attendance System
+
+                  </div>
+
+                  <h2 className="text-2xl font-extrabold sm:text-3xl">
+
+                    Fingerprint & Attendance
+
+                  </h2>
+
+                  <p className="mt-3 max-w-xl text-xs leading-6 text-blue-100/80 sm:text-sm">
+
+                    Register employees, manage sensor
+                    fingerprints, and monitor employee
+                    check-in, checkout and working hours.
+
+                  </p>
+
                 </div>
 
-                <select
-                  value={monthFilter}
-                  onChange={(e) => setMonthFilter(e.target.value)}
-                  className={inputClass}
-                >
-                  <option value="all">All months</option>
-                  {[...new Set(history.map((r) => r.date.slice(0, 7)))].map(
-                    (month) => (
-                      <option key={month} value={month}>
-                        {month}
-                      </option>
-                    )
-                  )}
-                </select>
+                <div className="hidden h-20 w-20 items-center justify-center rounded-[24px] bg-white/10 lg:flex">
 
-                <select
-                  value={lineFilter}
-                  onChange={(e) => setLineFilter(e.target.value)}
-                  className={inputClass}
-                >
-                  <option value="all">All production lines</option>
-                  <option value="Line 01">Line 01</option>
-                  <option value="Line 02">Line 02</option>
-                </select>
+                  <Fingerprint
+                    size={42}
+                    className="text-blue-200"
+                  />
 
-                <select
-                  value={managerFilter}
-                  onChange={(e) => setManagerFilter(e.target.value)}
-                  className={inputClass}
-                >
-                  <option value="all">All managers</option>
-                  {managers.map((manager) => (
-                    <option key={manager} value={manager}>
-                      {manager}
-                    </option>
-                  ))}
-                </select>
+                </div>
+
               </div>
 
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[720px] text-left text-xs">
-                  <thead>
-                    <tr className="border-b border-white/20 text-[10px] uppercase tracking-wider text-indigo-200">
-                      <th className="pb-3">Date</th>
-                      <th className="pb-3">Batch / Product</th>
-                      <th className="pb-3">Materials Consumed & Quantities</th>
-                      <th className="pb-3">Recorded By</th>
-                      <th className="pb-3">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredHistory.map((record) => (
-                      <tr
-                        key={record.id}
-                        className="border-b border-white/15 align-top"
-                      >
-                        <td className="py-4 pr-3">
-                          {record.date}
-                        </td>
-                        <td className="py-4 pr-3">
-                          <p className="font-semibold">
-                            {record.batch}
-                          </p>
-                          <p className="mt-1 text-indigo-200">
-                            {record.product}
-                          </p>
-                        </td>
-                        <td className="max-w-sm py-4 pr-3 leading-5">
-                          {record.items
-                            .map(
-                              (item) =>
-                                `${item.name} ${item.quantity} ${item.unit}`
-                            )
-                            .join(" · ")}
-                        </td>
-                        <td className="py-4 pr-3">
-                          {record.manager}
-                        </td>
-                        <td className="py-4">
-                          <span className="rounded-full bg-[#88DBB4] px-3 py-1 text-[10px] font-bold text-green-900">
-                            Deducted
-                          </span>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+            </div>
 
-                {filteredHistory.length === 0 && (
-                  <p className="py-8 text-center text-xs text-indigo-200">
-                    No usage records match your filters.
-                  </p>
-                )}
-              </div>
+            <FingerprintManagement />
 
-              <p className="mt-4 text-[11px] text-indigo-200">
-                Showing {filteredHistory.length} of {history.length} usage records
-              </p>
-            </section>
-
-            <p className="mt-4 text-[11px] text-slate-500">
-              All production deductions should be recorded against a
-              batch and authenticated manager for inventory traceability.
-            </p>
           </div>
+
+        ) : activeMenu === "Lunch Management" ? (
+
+          /* =============================================
+             EXISTING DAILY LUNCH MANAGEMENT
+
+             Existing employee lunch selection,
+             daily meal preparation and lunch
+             reporting functionality preserved.
+             ============================================= */
+
+          <div className="mx-auto max-w-[1600px] p-4 sm:p-6 lg:p-8">
+
+            <FactoryLunchManagement />
+
+          </div>
+
+        ) : activeMenu === "Leave Management" ? (
+
+          /* =============================================
+             EXISTING FACTORY MANAGER LEAVE MANAGEMENT
+
+             Existing functionality:
+
+             - View employee leave requests.
+             - Approve pending leave requests.
+             - Reject pending leave requests.
+             - View upcoming approved leaves.
+
+             No changes to leave authorization.
+             ============================================= */
+
+          <div className="mx-auto max-w-[1600px] p-4 sm:p-6 lg:p-8">
+
+            <FactoryLeaveManagement />
+
+          </div>
+
+        ) : activeMenu === "Payroll Management" ? (
+
+          /* =============================================
+             EXISTING FACTORY MANAGER PAYROLL
+
+             Calculate -> Generate -> Verify -> Approve.
+
+             Existing salary calculation, attendance,
+             overtime, lunch allowance, EPF, ETF
+             and payroll approval remain unchanged.
+             ============================================= */
+
+          <div className="mx-auto max-w-[1600px] p-4 sm:p-6 lg:p-8">
+
+            <PayrollManagement />
+
+          </div>
+
+        ) : (
+          isCoolroomActive ||
+          isBannerActive ||
+          isDeliveryActive
+        ) ? (
+
+          /* =============================================
+             COOLROOM MANAGEMENT, OFFER BANNER
+             MANAGEMENT AND DELIVERY MANAGEMENT
+
+             These three management components are
+             already rendered separately above.
+
+             Return null here to prevent mounting
+             duplicate copies of these components.
+
+             Coolroom Management:
+
+             Mounted only when its menu is active.
+
+             Offer Banner Management:
+
+             Mounted only when its menu is active.
+
+             Delivery Management:
+
+             Remains mounted after the first visit
+             to preserve existing delivery state,
+             pending transfers and operation UUIDs.
+
+             No duplicate inventory components.
+
+             No duplicate banner components.
+
+             No additional polling instances for
+             the same component.
+             ============================================= */
+
+          null
+
+        ) : (
+
+          /* =============================================
+             EXISTING PLACEHOLDER PAGES
+
+             Fallback functionality retained.
+
+             UPDATED:
+
+             Back button returns to the new
+             Coolroom Management default page.
+             ============================================= */
+
+          <section className="mx-auto max-w-[1500px] p-4 sm:p-6 lg:p-8">
+
+            <div className={`${cardClass} p-8 sm:p-10`}>
+
+              <div className="mb-5 flex h-14 w-14 items-center justify-center rounded-2xl bg-[#EDF1FF] text-[#3654FF]">
+
+                <LayoutDashboard size={26} />
+
+              </div>
+
+              <h2 className="text-2xl font-extrabold text-[#17265B]">
+
+                {activeMenu}
+
+              </h2>
+
+              <p className="mt-3 text-sm text-[#71809C]">
+
+                This section is not implemented yet.
+
+              </p>
+
+              <button
+                type="button"
+                onClick={() =>
+                  navigateTo("Coolroom Management")
+                }
+                className={`${primaryButton} mt-6`}
+              >
+
+                Back to Coolroom Management
+
+                <ArrowRight size={16} />
+
+              </button>
+
+            </div>
+
+          </section>
+
         )}
+
       </main>
+
     </div>
   );
 }

@@ -1,10 +1,10 @@
-
 package com.seventeen.project.service;
 
 import com.seventeen.project.dto.OutletSaleRequest;
 import com.seventeen.project.dto.OutletStockTransferRequest;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.ZoneId;
 
@@ -14,32 +14,26 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Locale;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.web.server.ResponseStatusException;
 
 @Service
 public class OutletPosService {
 
-    // ==========================================
-    // DATABASE
-    // ==========================================
+    // =====================================================
+    // DATABASE AND CONFIGURATION
+    // =====================================================
 
     private final JdbcTemplate jdbc;
 
     private static final ZoneId COLOMBO =
             ZoneId.of("Asia/Colombo");
-
-    // ==========================================
-    // CONE AND WAFFLE CUP FLAVOURS
-    //
-    // These are the only allowed flavours.
-    //
-    // No Jackson ObjectMapper is required.
-    // ==========================================
 
     private static final List<String> SERVING_FLAVOURS =
             List.of(
@@ -48,43 +42,171 @@ public class OutletPosService {
                     "Strawberry"
             );
 
-    // ==========================================
-    // CONSTRUCTOR
-    // ==========================================
+    private static final String CASH_PAYMENT_METHOD = "CASH";
+
+    private static final String PAID_PAYMENT_STATUS = "PAID";
 
     public OutletPosService(JdbcTemplate jdbc) {
         this.jdbc = jdbc;
     }
 
-    // ==========================================
+    // =====================================================
     // ERROR HELPERS
-    // ==========================================
+    // =====================================================
 
-    private ResponseStatusException bad(
-            String message
-    ) {
+    private ResponseStatusException bad(String message) {
         return new ResponseStatusException(
                 HttpStatus.BAD_REQUEST,
                 message
         );
     }
 
-    private ResponseStatusException conflict(
-            String message
-    ) {
+    private ResponseStatusException conflict(String message) {
         return new ResponseStatusException(
                 HttpStatus.CONFLICT,
                 message
         );
     }
 
-    // ==========================================
+    // =====================================================
+    // VALIDATE CURRENT RETAIL PRICE
+    // =====================================================
+
+    private BigDecimal validateRetailPrice(
+            Object value,
+            String description
+    ) {
+
+        if (value == null) {
+            throw conflict(
+                    "Retail price is not configured for " +
+                    description
+            );
+        }
+
+        BigDecimal price;
+
+        try {
+
+            price = value instanceof BigDecimal decimal
+                    ? decimal
+                    : new BigDecimal(String.valueOf(value));
+
+        } catch (NumberFormatException ex) {
+
+            throw conflict(
+                    "Invalid retail price for " +
+                    description
+            );
+        }
+
+        if (price.compareTo(BigDecimal.ZERO) <= 0) {
+
+            throw conflict(
+                    "Retail price must be greater than zero for " +
+                    description
+            );
+        }
+
+        try {
+
+            return price.setScale(
+                    2,
+                    RoundingMode.UNNECESSARY
+            );
+
+        } catch (ArithmeticException ex) {
+
+            throw conflict(
+                    "Retail price must contain no more " +
+                    "than two decimal places for " +
+                    description
+            );
+        }
+    }
+
+    // =====================================================
+    // VALIDATE FINAL RETAIL SALE TOTAL
+    // =====================================================
+
+    private BigDecimal validateSaleTotal(BigDecimal total) {
+
+        if (
+                total == null ||
+                total.compareTo(BigDecimal.ZERO) <= 0
+        ) {
+
+            throw bad(
+                    "Retail sale total must be greater than zero"
+            );
+        }
+
+        try {
+
+            return total.setScale(
+                    2,
+                    RoundingMode.UNNECESSARY
+            );
+
+        } catch (ArithmeticException ex) {
+
+            throw conflict(
+                    "Retail sale total must contain no more " +
+                    "than two decimal places"
+            );
+        }
+    }
+
+    // =====================================================
+    // VALIDATE PACKAGED RETAIL PRICE LIST
+    // =====================================================
+
+    private List<Map<String, Object>> validatePackagedPriceRows(
+            List<Map<String, Object>> rows
+    ) {
+
+        Map<String, Boolean> seenStocks = new HashMap<>();
+
+        for (Map<String, Object> row : rows) {
+
+            String stockId =
+                    String.valueOf(row.get("stockId"));
+
+            String description =
+                    String.valueOf(row.get("productName")) +
+                    " / " +
+                    String.valueOf(row.get("flavour"));
+
+            if (
+                    seenStocks.putIfAbsent(
+                            stockId,
+                            Boolean.TRUE
+                    ) != null
+            ) {
+
+                throw conflict(
+                        "Duplicate retail price records for " +
+                        description
+                );
+            }
+
+            validateRetailPrice(
+                    row.get("unitPrice"),
+                    description
+            );
+        }
+
+        return rows;
+    }
+
+    // =====================================================
     // AUTHENTICATED OUTLET MANAGER
-    // ==========================================
+    // =====================================================
 
     private long managerId(String email) {
 
         if (email == null || email.isBlank()) {
+
             throw new ResponseStatusException(
                     HttpStatus.UNAUTHORIZED,
                     "Please sign in again"
@@ -104,6 +226,7 @@ public class OutletPosService {
         );
 
         if (ids.isEmpty()) {
+
             throw new ResponseStatusException(
                     HttpStatus.FORBIDDEN,
                     "Outlet Manager account required"
@@ -112,6 +235,10 @@ public class OutletPosService {
 
         return ids.get(0);
     }
+
+    // =====================================================
+    // FIND ASSIGNED OUTLET
+    // =====================================================
 
     private long outletId(long managerId) {
 
@@ -127,6 +254,7 @@ public class OutletPosService {
         );
 
         if (ids.size() != 1) {
+
             throw conflict(
                     "Exactly one active retail outlet " +
                     "must be assigned to this manager"
@@ -136,10 +264,11 @@ public class OutletPosService {
         return ids.get(0);
     }
 
-    private long freezerId(
-            long outletId,
-            String code
-    ) {
+    // =====================================================
+    // FIND OUTLET FREEZER
+    // =====================================================
+
+    private long freezerId(long outletId, String code) {
 
         List<Long> ids = jdbc.queryForList(
                 """
@@ -154,6 +283,7 @@ public class OutletPosService {
         );
 
         if (ids.size() != 1) {
+
             throw conflict(
                     code + " is not configured uniquely " +
                     "for this outlet"
@@ -163,11 +293,9 @@ public class OutletPosService {
         return ids.get(0);
     }
 
-    // ==========================================
+    // =====================================================
     // COMMON OUTLET TRANSACTION LOCK
-    //
-    // Serializes billing and freezer transfers.
-    // ==========================================
+    // =====================================================
 
     private void lockOutlet(long outletId) {
 
@@ -184,15 +312,16 @@ public class OutletPosService {
         );
 
         if (ids.isEmpty()) {
+
             throw conflict(
                     "Outlet is no longer active"
             );
         }
     }
 
-    // ==========================================
+    // =====================================================
     // BATCH STOCK HELPERS
-    // ==========================================
+    // =====================================================
 
     private long trackedQuantity(long stockId) {
 
@@ -219,6 +348,7 @@ public class OutletPosService {
                 trackedQuantity != 0 &&
                 trackedQuantity != aggregateQuantity
         ) {
+
             throw conflict(
                     "Batch quantities do not match freezer " +
                     "inventory for stock " + stockId +
@@ -227,15 +357,9 @@ public class OutletPosService {
         }
     }
 
-    // ==========================================
+    // =====================================================
     // SELECTED PRODUCTION BATCH
-    //
-    // freezerBatchStockId:
-    // outlet_freezer_batch_stock.id
-    //
-    // batchId:
-    // product_batches.id
-    // ==========================================
+    // =====================================================
 
     private record SelectedBatch(
             long freezerBatchStockId,
@@ -279,6 +403,7 @@ public class OutletPosService {
                 );
 
         if (rows.size() != 1) {
+
             throw conflict(
                     "Selected batch does not belong to " +
                     "the selected freezer product"
@@ -290,21 +415,20 @@ public class OutletPosService {
         return new SelectedBatch(
                 ((Number) row.get("freezerBatchStockId"))
                         .longValue(),
+
                 ((Number) row.get("batchId"))
                         .longValue(),
-                String.valueOf(
-                        row.get("batchNumber")
-                ),
+
+                String.valueOf(row.get("batchNumber")),
+
                 ((Number) row.get("quantity"))
                         .intValue()
         );
     }
 
-    // ==========================================
+    // =====================================================
     // DEDUCT SELECTED PRODUCTION BATCH
-    //
-    // Used for packaged ice cream only.
-    // ==========================================
+    // =====================================================
 
     private void deductSelectedBatch(
             long stockId,
@@ -332,6 +456,7 @@ public class OutletPosService {
         );
 
         if (changed != 1) {
+
             throw conflict(
                     "Insufficient available stock in batch " +
                     batch.batchNumber()
@@ -339,11 +464,9 @@ public class OutletPosService {
         }
     }
 
-    // ==========================================
+    // =====================================================
     // DEDUCT AGGREGATE FREEZER STOCK
-    //
-    // Used for packaged products only.
-    // ==========================================
+    // =====================================================
 
     private void deductAggregateStock(
             long stockId,
@@ -369,6 +492,7 @@ public class OutletPosService {
         );
 
         if (changed != 1) {
+
             throw conflict(
                     "Aggregate freezer stock changed " +
                     "during the transaction"
@@ -376,9 +500,9 @@ public class OutletPosService {
         }
     }
 
-    // ==========================================
+    // =====================================================
     // EXISTING BATCH MOVEMENT HISTORY
-    // ==========================================
+    // =====================================================
 
     private void recordBatchMovement(
             long batchId,
@@ -413,16 +537,12 @@ public class OutletPosService {
         );
     }
 
-    // ==========================================
+    // =====================================================
     // 1. LOAD BOTH FREEZER INVENTORIES
-    //
-    // EXISTING FUNCTIONALITY PRESERVED
-    // ==========================================
+    // =====================================================
 
     @Transactional(readOnly = true)
-    public List<Map<String, Object>> inventory(
-            String email
-    ) {
+    public List<Map<String, Object>> inventory(String email) {
 
         long outlet = outletId(managerId(email));
 
@@ -463,14 +583,9 @@ public class OutletPosService {
         );
     }
 
-    // ==========================================
+    // =====================================================
     // 1A. BATCH-WISE FREEZER INVENTORY
-    //
-    // EXISTING FUNCTIONALITY PRESERVED
-    //
-    // OutletBatchInventoryController handles
-    // GET /api/outlet/pos/batch-inventory.
-    // ==========================================
+    // =====================================================
 
     @Transactional(readOnly = true)
     public List<Map<String, Object>> getBatchInventory(
@@ -484,16 +599,12 @@ public class OutletPosService {
                 SELECT
                     f.freezer_code AS "freezerCode",
                     f.freezer_name AS "freezerName",
-
                     s.id AS "stockId",
                     s.product_id AS "productId",
-
                     p.name AS "productName",
                     p.size AS "size",
                     s.flavour AS "flavour",
-
                     s.quantity AS "totalQuantity",
-
                     bs.id AS "freezerBatchStockId",
                     bs.batch_id AS "batchId",
                     b.batch_number AS "batchNumber",
@@ -532,13 +643,10 @@ public class OutletPosService {
         );
     }
 
-    // ==========================================
+    // =====================================================
     // 2. PACKAGED RETAIL POS PRODUCTS
-    //
-    // DEFREEZER 1 ONLY
-    //
-    // EXISTING FUNCTIONALITY PRESERVED
-    // ==========================================
+    // FREEZER_1 ONLY
+    // =====================================================
 
     @Transactional(readOnly = true)
     public List<Map<String, Object>> retailProducts(
@@ -547,48 +655,46 @@ public class OutletPosService {
 
         long outlet = outletId(managerId(email));
 
-        return jdbc.queryForList(
-                """
-                SELECT
-                    s.id AS "stockId",
-                    s.product_id AS "productId",
-                    p.name AS "productName",
-                    p.size AS "size",
-                    s.flavour AS "flavour",
-                    s.quantity AS "availableQuantity",
-                    rp.unit_price AS "unitPrice"
+        List<Map<String, Object>> rows =
+                jdbc.queryForList(
+                        """
+                        SELECT
+                            s.id AS "stockId",
+                            s.product_id AS "productId",
+                            p.name AS "productName",
+                            p.size AS "size",
+                            s.flavour AS "flavour",
+                            s.quantity AS "availableQuantity",
+                            rp.unit_price AS "unitPrice"
 
-                FROM public.outlet_pos_stock s
+                        FROM public.outlet_pos_stock s
 
-                JOIN public.outlet_pos_freezers f
-                  ON f.id = s.freezer_id
+                        JOIN public.outlet_pos_freezers f
+                          ON f.id = s.freezer_id
 
-                JOIN public.wholesale_products p
-                  ON p.id = s.product_id
+                        JOIN public.wholesale_products p
+                          ON p.id = s.product_id
 
-                JOIN public.outlet_pos_retail_prices rp
-                  ON rp.outlet_id = f.outlet_id
-                 AND rp.product_id = s.product_id
-                 AND rp.flavour = s.flavour
+                        JOIN public.outlet_pos_retail_prices rp
+                          ON rp.outlet_id = f.outlet_id
+                         AND rp.product_id = s.product_id
+                         AND rp.flavour = s.flavour
 
-                WHERE f.outlet_id = ?
-                  AND f.freezer_code = 'FREEZER_1'
-                  AND s.quantity > 0
+                        WHERE f.outlet_id = ?
+                          AND f.freezer_code = 'FREEZER_1'
+                          AND s.quantity > 0
 
-                ORDER BY p.name, s.flavour
-                """,
-                outlet
-        );
+                        ORDER BY p.name, s.flavour
+                        """,
+                        outlet
+                );
+
+        return validatePackagedPriceRows(rows);
     }
 
-    // ==========================================
+    // =====================================================
     // 2A. CONE AND WAFFLE CUP MENU
-    //
-    // GET /api/outlet/pos/serving-options
-    //
-    // READ ONLY.
-    // NO FREEZER STOCK DEDUCTION.
-    // ==========================================
+    // =====================================================
 
     @Transactional(readOnly = true)
     public List<Map<String, Object>> servingOptions(
@@ -597,131 +703,374 @@ public class OutletPosService {
 
         outletId(managerId(email));
 
-        return jdbc.queryForList(
-                """
-                SELECT
-                    id AS "id",
-                    code AS "code",
-                    name AS "name",
-                    corn_type AS "cornType",
-                    flavour_mode AS "flavourMode",
-                    scoop_count AS "scoopCount",
-                    unit_price AS "unitPrice"
+        List<Map<String, Object>> rows =
+                jdbc.queryForList(
+                        """
+                        SELECT
+                            id AS "id",
+                            code AS "code",
+                            name AS "name",
+                            corn_type AS "cornType",
+                            flavour_mode AS "flavourMode",
+                            scoop_count AS "scoopCount",
+                            unit_price AS "unitPrice"
 
-                FROM public.outlet_pos_serving_options
+                        FROM public.outlet_pos_serving_options
 
-                WHERE active = TRUE
+                        WHERE active = TRUE
 
-                ORDER BY
-                    unit_price ASC,
-                    id ASC
-                """
-        );
+                        ORDER BY
+                            unit_price ASC,
+                            id ASC
+                        """
+                );
+
+        for (Map<String, Object> row : rows) {
+
+            validateRetailPrice(
+                    row.get("unitPrice"),
+                    String.valueOf(row.get("name"))
+            );
+        }
+
+        return rows;
     }
 
-    // ==========================================
-    // 3. DAILY RETAIL SALES REPORT
+    // =====================================================
+    // 3. UPDATED: DAILY RETAIL SALES REPORT
     //
-    // EXISTING FUNCTIONALITY PRESERVED
+    // CASH-only and PAID transactions.
     //
-    // Includes combined bills because all
-    // sales use outlet_pos_sales.
-    // ==========================================
+    // Removed:
+    // - cardSales
+    // - chequeSales
+    //
+    // Added:
+    // - packagedQuantity
+    // - servingQuantity
+    // - totalItemsSold
+    // - packagedRevenue
+    // - servingRevenue
+    // - totalItemRevenue
+    // - reconciliationDifference
+    // - reconciliationRequired
+    // - Recent invoice numbers and quantities.
+    //
+    // Historical reporting and product rankings
+    // remain in OutletSalesReportService.
+    // =====================================================
 
-    @Transactional(readOnly = true)
-    public Map<String, Object> dailyReport(
-            String email
-    ) {
+    @Transactional(
+            readOnly = true,
+            isolation = Isolation.REPEATABLE_READ
+    )
+    public Map<String, Object> dailyReport(String email) {
 
         long outlet = outletId(managerId(email));
 
-        LocalDate today = LocalDate.now(COLOMBO);
+        // Use the same database business date as
+        // the independent Outlet Sales Report module.
+
+        LocalDate today = jdbc.queryForObject(
+                """
+                SELECT (
+                    CURRENT_TIMESTAMP
+                    AT TIME ZONE 'Asia/Colombo'
+                )::date AS business_date
+                """,
+                (rs, rowNum) ->
+                        rs.getObject(
+                                "business_date",
+                                LocalDate.class
+                        )
+        );
+
+        if (today == null) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.INTERNAL_SERVER_ERROR,
+                    "Unable to determine the current business date"
+            );
+        }
 
         String start = today.toString();
+
         String end = today.plusDays(1).toString();
+
+        // Aggregate invoice headers and both item
+        // tables separately to prevent double counting.
 
         Map<String, Object> totals =
                 jdbc.queryForMap(
                         """
+                        WITH eligible_sales AS (
+
+                            SELECT
+                                s.id,
+                                s.total_amount
+
+                            FROM public.outlet_pos_sales s
+
+                            WHERE s.outlet_id = ?
+                              AND s.payment_method = 'CASH'
+                              AND s.payment_status = 'PAID'
+
+                              AND s.created_at >= (
+                                  CAST(? AS date)::timestamp
+                                  AT TIME ZONE 'Asia/Colombo'
+                              )
+
+                              AND s.created_at < (
+                                  CAST(? AS date)::timestamp
+                                  AT TIME ZONE 'Asia/Colombo'
+                              )
+                        ),
+
+                        sales_totals AS (
+
+                            SELECT
+                                COUNT(*) AS total_bills,
+
+                                COALESCE(
+                                    SUM(total_amount),
+                                    0
+                                ) AS total_sales
+
+                            FROM eligible_sales
+                        ),
+
+                        packaged_totals AS (
+
+                            SELECT
+                                COALESCE(
+                                    SUM(i.quantity),
+                                    0
+                                ) AS packaged_quantity,
+
+                                COALESCE(
+                                    SUM(i.line_total),
+                                    0
+                                ) AS packaged_revenue
+
+                            FROM public.outlet_pos_sale_items i
+
+                            JOIN eligible_sales s
+                              ON s.id = i.sale_id
+                        ),
+
+                        serving_totals AS (
+
+                            SELECT
+                                COALESCE(
+                                    SUM(i.quantity),
+                                    0
+                                ) AS serving_quantity,
+
+                                COALESCE(
+                                    SUM(i.line_total),
+                                    0
+                                ) AS serving_revenue
+
+                            FROM public.outlet_pos_serving_sale_items i
+
+                            JOIN eligible_sales s
+                              ON s.id = i.sale_id
+                        )
+
                         SELECT
-                            COUNT(*) AS "totalBills",
+                            s.total_bills AS "totalBills",
 
-                            COALESCE(SUM(total_amount), 0)
-                                AS "todaySales",
+                            s.total_sales AS "todaySales",
 
-                            COALESCE(SUM(total_amount) FILTER (
-                                WHERE payment_method = 'CASH'
-                                  AND payment_status = 'PAID'
-                            ), 0) AS "todayCash",
+                            s.total_sales AS "todayCash",
 
-                            COALESCE(SUM(total_amount) FILTER (
-                                WHERE payment_method = 'CARD'
-                            ), 0) AS "cardSales",
+                            s.total_sales AS "totalRetailSales",
 
-                            COALESCE(SUM(total_amount) FILTER (
-                                WHERE payment_method = 'CHEQUE'
-                            ), 0) AS "chequeSales"
+                            s.total_sales AS "totalCashCollected",
 
-                        FROM public.outlet_pos_sales
+                            p.packaged_quantity
+                                AS "packagedQuantity",
 
-                        WHERE outlet_id = ?
+                            v.serving_quantity
+                                AS "servingQuantity",
 
-                          AND created_at >=
-                              (?::date::timestamp
-                                AT TIME ZONE 'Asia/Colombo')
+                            (
+                                p.packaged_quantity +
+                                v.serving_quantity
+                            ) AS "totalItemsSold",
 
-                          AND created_at <
-                              (?::date::timestamp
-                                AT TIME ZONE 'Asia/Colombo')
+                            p.packaged_revenue
+                                AS "packagedRevenue",
+
+                            v.serving_revenue
+                                AS "servingRevenue",
+
+                            (
+                                p.packaged_revenue +
+                                v.serving_revenue
+                            ) AS "totalItemRevenue",
+
+                            (
+                                s.total_sales -
+                                p.packaged_revenue -
+                                v.serving_revenue
+                            ) AS "reconciliationDifference",
+
+                            (
+                                s.total_sales <>
+                                (
+                                    p.packaged_revenue +
+                                    v.serving_revenue
+                                )
+                            ) AS "reconciliationRequired"
+
+                        FROM sales_totals s
+
+                        CROSS JOIN packaged_totals p
+
+                        CROSS JOIN serving_totals v
                         """,
                         outlet,
                         start,
                         end
                 );
 
+        // =================================================
+        // UPDATED: RECENT CASH INVOICES
+        //
+        // Preserve the latest 10 eligible invoices,
+        // including previous business dates.
+        //
+        // Individual invoice details continue to use
+        // the independent invoice history endpoints.
+        // =================================================
+
         List<Map<String, Object>> recent =
                 jdbc.queryForList(
                         """
                         SELECT
-                            id AS "saleId",
-                            total_amount AS "totalAmount",
-                            payment_method AS "paymentMethod",
-                            payment_status AS "paymentStatus",
-                            created_at AS "createdAt"
+                            s.id AS "saleId",
 
-                        FROM public.outlet_pos_sales
+                            s.receipt_key AS "receiptKey",
 
-                        WHERE outlet_id = ?
+                            s.outlet_id AS "outletId",
+
+                            s.manager_user_id AS "managerUserId",
+
+                            u.full_name AS "managerName",
+
+                            s.total_amount AS "totalAmount",
+
+                            s.payment_method AS "paymentMethod",
+
+                            s.payment_status AS "paymentStatus",
+
+                            s.created_at AS "createdAt",
+
+                            (
+                                s.created_at
+                                AT TIME ZONE 'Asia/Colombo'
+                            )::date AS "businessDate",
+
+                            COALESCE(
+                                (
+                                    SELECT SUM(i.quantity)
+                                    FROM public.outlet_pos_sale_items i
+                                    WHERE i.sale_id = s.id
+                                ),
+                                0
+                            ) AS "packagedQuantity",
+
+                            COALESCE(
+                                (
+                                    SELECT SUM(i.quantity)
+                                    FROM public.outlet_pos_serving_sale_items i
+                                    WHERE i.sale_id = s.id
+                                ),
+                                0
+                            ) AS "servingQuantity"
+
+                        FROM public.outlet_pos_sales s
+
+                        LEFT JOIN public.app_users u
+                          ON u.id = s.manager_user_id
+
+                        WHERE s.outlet_id = ?
+                          AND s.payment_method = 'CASH'
+                          AND s.payment_status = 'PAID'
 
                         ORDER BY
-                            created_at DESC,
-                            id DESC
+                            s.created_at DESC,
+                            s.id DESC
 
                         LIMIT 10
                         """,
                         outlet
                 );
 
+        // Add display invoice numbers without
+        // modifying any saved database record.
+
+        List<Map<String, Object>> recentInvoices =
+                new ArrayList<>();
+
+        for (Map<String, Object> row : recent) {
+
+            Map<String, Object> invoice =
+                    new LinkedHashMap<>(row);
+
+            long saleId =
+                    ((Number) row.get("saleId")).longValue();
+
+            long packagedQuantity =
+                    ((Number) row.get("packagedQuantity"))
+                            .longValue();
+
+            long servingQuantity =
+                    ((Number) row.get("servingQuantity"))
+                            .longValue();
+
+            invoice.put(
+                    "invoiceNumber",
+                    String.format(
+                            Locale.ROOT,
+                            "OUT-%06d",
+                            saleId
+                    )
+            );
+
+            invoice.put(
+                    "totalQuantity",
+                    Math.addExact(
+                            packagedQuantity,
+                            servingQuantity
+                    )
+            );
+
+            recentInvoices.add(invoice);
+        }
+
+        // Preserve the original daily report fields.
+
         Map<String, Object> result =
                 new LinkedHashMap<>(totals);
 
         result.put("date", start);
-        result.put("recentSales", recent);
+
+        result.put("businessDate", start);
+
+        result.put("outletId", outlet);
+
+        result.put("timeZone", COLOMBO.getId());
+
+        result.put("recentSales", recentInvoices);
 
         return result;
     }
 
-    // ==========================================
-    // 4. COMBINED RETAIL BILLING
-    //
-    // PACKAGED PRODUCTS:
-    // Deduct aggregate and batch stock.
-    //
-    // CONES / WAFFLE CUPS:
-    // Record sale only.
-    //
-    // CASH ONLY.
-    // ==========================================
+    // =====================================================
+    // 4. EXISTING COMBINED RETAIL BILLING RECORDS
+    // =====================================================
 
     private record SaleKey(
             long stockId,
@@ -757,11 +1106,9 @@ public class OutletPosService {
             BigDecimal lineTotal
     ) {}
 
-    // ==========================================
+    // =====================================================
     // NORMALIZE PACKAGED SALE ITEMS
-    //
-    // Empty is allowed for serving-only bills.
-    // ==========================================
+    // =====================================================
 
     private Map<SaleKey, Integer> normalizeSaleItems(
             List<OutletSaleRequest.SaleItem> items
@@ -783,6 +1130,7 @@ public class OutletPosService {
                     item.quantity() == null ||
                     item.quantity() <= 0
             ) {
+
                 throw bad(
                         "Invalid packaged product or quantity"
                 );
@@ -795,6 +1143,7 @@ public class OutletPosService {
                     batchStockId != null &&
                     batchStockId <= 0
             ) {
+
                 throw bad(
                         "Invalid production batch selection"
                 );
@@ -811,6 +1160,7 @@ public class OutletPosService {
                             item.quantity()
                     ) != null
             ) {
+
                 throw bad(
                         "The same product and batch appear " +
                         "more than once in the bill"
@@ -821,12 +1171,9 @@ public class OutletPosService {
         return result;
     }
 
-    // ==========================================
+    // =====================================================
     // NORMALIZE CONE AND WAFFLE CUP ITEMS
-    //
-    // No freezer stock ID is required.
-    // No production batch ID is required.
-    // ==========================================
+    // =====================================================
 
     private Map<ServingKey, Integer> normalizeServingItems(
             List<OutletSaleRequest.ServingItem> items
@@ -849,26 +1196,27 @@ public class OutletPosService {
                     item.quantity() <= 0 ||
                     item.flavours() == null
             ) {
+
                 throw bad(
                         "Invalid cone or waffle cup item"
                 );
             }
 
-            List<String> flavours =
-                    new ArrayList<>();
+            List<String> flavours = new ArrayList<>();
 
             for (String rawFlavour : item.flavours()) {
 
                 if (rawFlavour == null) {
+
                     throw bad(
                             "Select all serving flavours"
                     );
                 }
 
-                String flavour =
-                        rawFlavour.trim();
+                String flavour = rawFlavour.trim();
 
                 if (!SERVING_FLAVOURS.contains(flavour)) {
+
                     throw bad(
                             "Invalid serving flavour: " +
                             flavour
@@ -879,24 +1227,27 @@ public class OutletPosService {
             }
 
             if (flavours.isEmpty()) {
+
                 throw bad(
                         "Select at least one serving flavour"
                 );
             }
 
-            ServingKey key =
-                    new ServingKey(
-                            item.servingOptionId(),
-                            List.copyOf(flavours)
-                    );
+            ServingKey key = new ServingKey(
+                    item.servingOptionId(),
+                    List.copyOf(flavours)
+            );
 
             try {
+
                 result.merge(
                         key,
                         item.quantity(),
                         Math::addExact
                 );
+
             } catch (ArithmeticException ex) {
+
                 throw bad(
                         "Serving quantity is too large"
                 );
@@ -906,19 +1257,9 @@ public class OutletPosService {
         return result;
     }
 
-    // ==========================================
+    // =====================================================
     // VALIDATE SERVING FLAVOURS
-    //
-    // SINGLE:
-    // Vanilla / Chocolate / Strawberry
-    //
-    // MIXED:
-    // Vanilla + Chocolate
-    // Vanilla + Strawberry
-    //
-    // ANY:
-    // Any allowed flavour for each scoop.
-    // ==========================================
+    // =====================================================
 
     private void validateServingFlavours(
             String flavourMode,
@@ -927,12 +1268,14 @@ public class OutletPosService {
     ) {
 
         if (scoopCount <= 0) {
+
             throw conflict(
                     "Invalid configured scoop count"
             );
         }
 
         if (flavours.size() != scoopCount) {
+
             throw bad(
                     "Select exactly " +
                     scoopCount +
@@ -943,6 +1286,7 @@ public class OutletPosService {
         for (String flavour : flavours) {
 
             if (!SERVING_FLAVOURS.contains(flavour)) {
+
                 throw bad(
                         "Invalid ice cream flavour"
                 );
@@ -954,6 +1298,7 @@ public class OutletPosService {
             case "SINGLE" -> {
 
                 if (scoopCount != 1) {
+
                     throw conflict(
                             "Single flavour menu configuration " +
                             "must have one scoop"
@@ -964,6 +1309,7 @@ public class OutletPosService {
             case "MIXED" -> {
 
                 if (scoopCount != 2) {
+
                     throw conflict(
                             "Mixed flavour menu configuration " +
                             "must have two flavour portions"
@@ -986,6 +1332,7 @@ public class OutletPosService {
                         );
 
                 if (!validCombination) {
+
                     throw bad(
                             "Mixed cones allow only " +
                             "Vanilla & Chocolate or " +
@@ -995,12 +1342,8 @@ public class OutletPosService {
             }
 
             case "ANY" -> {
-                // Repeated flavours are allowed.
-                //
-                // Example:
-                // Vanilla, Vanilla, Chocolate.
-                //
-                // No freezer stock deduction.
+
+                // Existing repeated-flavour support.
             }
 
             default -> throw conflict(
@@ -1009,22 +1352,15 @@ public class OutletPosService {
         }
     }
 
-    // ==========================================
+    // =====================================================
     // PRICE CONES AND WAFFLE CUPS
-    //
-    // Prices always come from PostgreSQL.
-    //
-    // React cannot control the unit price.
-    //
-    // NO FREEZER STOCK ACCESS.
-    // ==========================================
+    // =====================================================
 
     private List<PricedServing> priceServingItems(
             Map<ServingKey, Integer> requested
     ) {
 
-        List<PricedServing> lines =
-                new ArrayList<>();
+        List<PricedServing> lines = new ArrayList<>();
 
         for (
                 Map.Entry<ServingKey, Integer> entry :
@@ -1032,6 +1368,7 @@ public class OutletPosService {
         ) {
 
             ServingKey key = entry.getKey();
+
             int quantity = entry.getValue();
 
             List<Map<String, Object>> options =
@@ -1049,24 +1386,24 @@ public class OutletPosService {
 
                             WHERE id = ?
                               AND active = TRUE
+
+                            FOR SHARE
                             """,
                             key.servingOptionId()
                     );
 
             if (options.size() != 1) {
+
                 throw bad(
                         "Selected cone or waffle cup " +
                         "option is not available"
                 );
             }
 
-            Map<String, Object> option =
-                    options.get(0);
+            Map<String, Object> option = options.get(0);
 
             String flavourMode =
-                    String.valueOf(
-                            option.get("flavourMode")
-                    );
+                    String.valueOf(option.get("flavourMode"));
 
             int scoopCount =
                     ((Number) option.get("scoopCount"))
@@ -1079,18 +1416,10 @@ public class OutletPosService {
             );
 
             BigDecimal unitPrice =
-                    (BigDecimal) option.get(
-                            "unitPrice"
+                    validateRetailPrice(
+                            option.get("unitPrice"),
+                            String.valueOf(option.get("name"))
                     );
-
-            if (
-                    unitPrice == null ||
-                    unitPrice.signum() < 0
-            ) {
-                throw conflict(
-                        "Invalid cone or waffle cup price"
-                );
-            }
 
             BigDecimal lineTotal =
                     unitPrice.multiply(
@@ -1100,12 +1429,11 @@ public class OutletPosService {
             lines.add(
                     new PricedServing(
                             key.servingOptionId(),
-                            String.valueOf(
-                                    option.get("name")
-                            ),
-                            String.valueOf(
-                                    option.get("cornType")
-                            ),
+
+                            String.valueOf(option.get("name")),
+
+                            String.valueOf(option.get("cornType")),
+
                             scoopCount,
                             key.flavours(),
                             quantity,
@@ -1118,38 +1446,23 @@ public class OutletPosService {
         return lines;
     }
 
-    // ==========================================
-    // FIXED: SERIALIZE SERVING FLAVOURS TO JSON
+    // =====================================================
+    // SERIALIZE SERVING FLAVOURS TO JSON
     //
-    // No ObjectMapper required.
-    //
-    // Safe because every input flavour is
-    // validated against SERVING_FLAVOURS.
-    //
-    // Examples:
-    //
-    // ["Vanilla"]
-    //
-    // ["Vanilla","Chocolate"]
-    //
-    // ["Vanilla","Chocolate","Strawberry"]
-    // ==========================================
+    // Existing implementation preserved.
+    // No Jackson dependency required.
+    // =====================================================
 
-    private String flavoursToJson(
-            List<String> flavours
-    ) {
+    private String flavoursToJson(List<String> flavours) {
 
-        if (
-                flavours == null ||
-                flavours.isEmpty()
-        ) {
+        if (flavours == null || flavours.isEmpty()) {
+
             throw bad(
                     "Serving flavours are required"
             );
         }
 
-        StringBuilder json =
-                new StringBuilder("[");
+        StringBuilder json = new StringBuilder("[");
 
         for (int i = 0; i < flavours.size(); i++) {
 
@@ -1159,6 +1472,7 @@ public class OutletPosService {
                     flavour == null ||
                     !SERVING_FLAVOURS.contains(flavour)
             ) {
+
                 throw bad(
                         "Invalid serving flavour"
                 );
@@ -1178,25 +1492,14 @@ public class OutletPosService {
         return json.toString();
     }
 
-    // ==========================================
-    // FIXED: READ SAVED JSON FLAVOURS
-    //
-    // No TypeReference required.
-    //
-    // PostgreSQL stores this as JSONB.
-    //
-    // Only the three configured flavours
-    // are accepted.
-    //
-    // This method is used to verify retries
-    // of previously saved retail bills.
-    // ==========================================
+    // =====================================================
+    // READ SAVED JSON FLAVOURS
+    // =====================================================
 
-    private List<String> flavoursFromJson(
-            String json
-    ) {
+    private List<String> flavoursFromJson(String json) {
 
         if (json == null) {
+
             throw conflict(
                     "Saved serving flavour data is missing"
             );
@@ -1208,55 +1511,47 @@ public class OutletPosService {
                 !value.startsWith("[") ||
                 !value.endsWith("]")
         ) {
+
             throw conflict(
                     "Saved serving flavour data is invalid"
             );
         }
 
-        String content =
-                value.substring(
-                        1,
-                        value.length() - 1
-                ).trim();
+        String content = value.substring(
+                1,
+                value.length() - 1
+        ).trim();
 
         if (content.isEmpty()) {
             return List.of();
         }
 
-        String[] parts =
-                content.split(",", -1);
+        String[] parts = content.split(",", -1);
 
-        List<String> flavours =
-                new ArrayList<>();
+        List<String> flavours = new ArrayList<>();
 
         for (String part : parts) {
 
             String token = part.trim();
-
-            // JSONB returns string elements
-            // surrounded by double quotes.
-            //
-            // The fixed flavour whitelist
-            // excludes commas, backslashes,
-            // quotes, and other special values.
 
             if (
                     token.length() < 2 ||
                     !token.startsWith("\"") ||
                     !token.endsWith("\"")
             ) {
+
                 throw conflict(
                         "Saved serving flavour data is invalid"
                 );
             }
 
-            String flavour =
-                    token.substring(
-                            1,
-                            token.length() - 1
-                    );
+            String flavour = token.substring(
+                    1,
+                    token.length() - 1
+            );
 
             if (!SERVING_FLAVOURS.contains(flavour)) {
+
                 throw conflict(
                         "Saved serving flavour is invalid"
                 );
@@ -1268,18 +1563,12 @@ public class OutletPosService {
         return List.copyOf(flavours);
     }
 
-    // ==========================================
+    // =====================================================
     // IDEMPOTENT RETRY VALIDATION
     //
-    // PACKAGED:
-    // stockId + batch stock ID + quantity
-    //
-    // SERVING:
-    // serving option + flavours + quantity
-    //
-    // Prevents duplicate bills and
-    // repeated freezer stock deduction.
-    // ==========================================
+    // Prevent duplicate sales.
+    // Preserve original invoice prices.
+    // =====================================================
 
     private void verifySaleRetry(
             Map<String, Object> saved,
@@ -1293,9 +1582,11 @@ public class OutletPosService {
         if (
                 ((Number) saved.get("outletId"))
                         .longValue() != outlet ||
+
                 ((Number) saved.get("managerUserId"))
                         .longValue() != manager
         ) {
+
             throw conflict(
                     "Receipt key belongs to another sale"
             );
@@ -1306,6 +1597,7 @@ public class OutletPosService {
                         saved.get("paymentMethod")
                 )
         ) {
+
             throw conflict(
                     "Receipt key was used for a " +
                     "different payment method"
@@ -1313,12 +1605,9 @@ public class OutletPosService {
         }
 
         long saleId =
-                ((Number) saved.get("saleId"))
-                        .longValue();
+                ((Number) saved.get("saleId")).longValue();
 
-        // ======================================
-        // VERIFY PACKAGED ITEMS
-        // ======================================
+        // Verify saved packaged items.
 
         List<Map<String, Object>> savedItems =
                 jdbc.queryForList(
@@ -1344,10 +1633,8 @@ public class OutletPosService {
                         saleId
                 );
 
-        if (
-                savedItems.size() !=
-                requestedPackaged.size()
-        ) {
+        if (savedItems.size() != requestedPackaged.size()) {
+
             throw conflict(
                     "Receipt key was used for " +
                     "different packaged sale items"
@@ -1357,14 +1644,10 @@ public class OutletPosService {
         Map<SaleKey, Integer> originalPackaged =
                 new LinkedHashMap<>();
 
-        for (
-                Map<String, Object> row :
-                savedItems
-        ) {
+        for (Map<String, Object> row : savedItems) {
 
             long stockId =
-                    ((Number) row.get("stockId"))
-                            .longValue();
+                    ((Number) row.get("stockId")).longValue();
 
             Object rawBatchStockId =
                     row.get("freezerBatchStockId");
@@ -1375,15 +1658,13 @@ public class OutletPosService {
                                     .longValue()
                             : null;
 
-            SaleKey key =
-                    new SaleKey(
-                            stockId,
-                            batchStockId
-                    );
+            SaleKey key = new SaleKey(
+                    stockId,
+                    batchStockId
+            );
 
             int quantity =
-                    ((Number) row.get("quantity"))
-                            .intValue();
+                    ((Number) row.get("quantity")).intValue();
 
             if (
                     originalPackaged.putIfAbsent(
@@ -1391,6 +1672,7 @@ public class OutletPosService {
                             quantity
                     ) != null
             ) {
+
                 throw conflict(
                         "Saved invoice has ambiguous " +
                         "packaged batch items"
@@ -1398,20 +1680,15 @@ public class OutletPosService {
             }
         }
 
-        if (
-                !originalPackaged.equals(
-                        requestedPackaged
-                )
-        ) {
+        if (!originalPackaged.equals(requestedPackaged)) {
+
             throw conflict(
                     "Receipt key was used for " +
                     "different packaged sale items"
             );
         }
 
-        // ======================================
-        // VERIFY CONE AND WAFFLE CUP ITEMS
-        // ======================================
+        // Verify saved cones and waffle cups.
 
         List<Map<String, Object>> savedServings =
                 jdbc.queryForList(
@@ -1437,54 +1714,44 @@ public class OutletPosService {
         Map<ServingKey, Integer> originalServing =
                 new LinkedHashMap<>();
 
-        for (
-                Map<String, Object> row :
-                savedServings
-        ) {
+        for (Map<String, Object> row : savedServings) {
 
             long servingOptionId =
-                    ((Number) row.get(
-                            "servingOptionId"
-                    )).longValue();
+                    ((Number) row.get("servingOptionId"))
+                            .longValue();
 
             String flavoursJson =
-                    String.valueOf(
-                            row.get("flavoursJson")
-                    );
+                    String.valueOf(row.get("flavoursJson"));
 
             List<String> flavours =
-                    flavoursFromJson(
-                            flavoursJson
-                    );
+                    flavoursFromJson(flavoursJson);
 
-            ServingKey key =
-                    new ServingKey(
-                            servingOptionId,
-                            flavours
-                    );
+            ServingKey key = new ServingKey(
+                    servingOptionId,
+                    flavours
+            );
 
             int quantity =
-                    ((Number) row.get("quantity"))
-                            .intValue();
+                    ((Number) row.get("quantity")).intValue();
 
             try {
+
                 originalServing.merge(
                         key,
                         quantity,
                         Math::addExact
                 );
+
             } catch (ArithmeticException ex) {
+
                 throw conflict(
                         "Saved serving quantity is invalid"
                 );
             }
         }
 
-        if (
-                !originalServing.equals(
-                        requestedServing
-                )
-        ) {
+        if (!originalServing.equals(requestedServing)) {
+
             throw conflict(
                     "Receipt key was used for " +
                     "different cone or waffle cup items"
@@ -1492,19 +1759,21 @@ public class OutletPosService {
         }
     }
 
-    // ==========================================
+    // =====================================================
     // CREATE COMBINED RETAIL SALE
     //
-    // Supports:
+    // Existing billing preserved:
+    // - Packaged products.
+    // - Cones and waffle cups.
+    // - Combined retail invoices.
+    // - CASH-only payments.
+    // - Original saved prices.
+    // - Production batch deductions.
+    // - Idempotent receipt keys.
     //
-    // 1. Packaged ice cream only
-    // 2. Cones and waffle cups only
-    // 3. Both types in one bill
-    //
-    // CASH ONLY.
-    //
-    // Everything is saved transactionally.
-    // ==========================================
+    // Invoice and sales reports automatically read
+    // the successfully committed original records.
+    // =====================================================
 
     @Transactional
     public Map<String, Object> createSale(
@@ -1512,55 +1781,44 @@ public class OutletPosService {
             OutletSaleRequest request
     ) {
 
-        // ======================================
-        // VALIDATE RECEIPT KEY
-        // ======================================
-
         if (
                 request == null ||
                 request.receiptKey() == null
         ) {
+
             throw bad(
                     "Receipt key is required"
             );
         }
 
-        // ======================================
-        // NORMALIZE BOTH BILL ITEM TYPES
-        // ======================================
-
         Map<SaleKey, Integer> requestedPackaged =
-                normalizeSaleItems(
-                        request.items()
-                );
+                normalizeSaleItems(request.items());
 
         Map<ServingKey, Integer> requestedServing =
-                normalizeServingItems(
-                        request.servingItems()
-                );
+                normalizeServingItems(request.servingItems());
 
         if (
                 requestedPackaged.isEmpty() &&
                 requestedServing.isEmpty()
         ) {
+
             throw bad(
                     "At least one packaged product, " +
                     "cone or waffle cup is required"
             );
         }
 
-        // ======================================
-        // CASH PAYMENT ONLY
-        // ======================================
+        // CASH-only payment restriction.
 
         String method =
                 request.paymentMethod() == null
                         ? ""
                         : request.paymentMethod()
                                 .trim()
-                                .toUpperCase();
+                                .toUpperCase(Locale.ROOT);
 
-        if (!"CASH".equals(method)) {
+        if (!CASH_PAYMENT_METHOD.equals(method)) {
+
             throw bad(
                     "Only CASH payments are accepted " +
                     "for outlet retail sales"
@@ -1568,17 +1826,12 @@ public class OutletPosService {
         }
 
         long manager = managerId(email);
-        long outlet = outletId(manager);
 
-        // ======================================
-        // SERIALIZE OUTLET BILLING TRANSACTIONS
-        // ======================================
+        long outlet = outletId(manager);
 
         lockOutlet(outlet);
 
-        // ======================================
-        // CHECK PREVIOUS RECEIPT KEY
-        // ======================================
+        // Check previous receipt key.
 
         List<Map<String, Object>> previous =
                 jdbc.queryForList(
@@ -1601,8 +1854,7 @@ public class OutletPosService {
 
         if (!previous.isEmpty()) {
 
-            Map<String, Object> saved =
-                    previous.get(0);
+            Map<String, Object> saved = previous.get(0);
 
             verifySaleRetry(
                     saved,
@@ -1613,57 +1865,33 @@ public class OutletPosService {
                     requestedServing
             );
 
-            // Return previous bill.
-            // Do not deduct stock again.
-            // Do not insert duplicate serving items.
-
             return saved;
         }
 
-        // ======================================
-        // PRICE CONES AND WAFFLE CUPS
-        //
-        // NO FREEZER STOCK DEDUCTION.
-        // ======================================
+        // Price cones and waffle cups.
 
         List<PricedServing> pricedServings =
-                priceServingItems(
-                        requestedServing
-                );
+                priceServingItems(requestedServing);
 
-        BigDecimal total =
-                BigDecimal.ZERO;
+        BigDecimal total = BigDecimal.ZERO;
 
-        for (PricedServing serving :
-                pricedServings) {
+        for (PricedServing serving : pricedServings) {
 
-            total = total.add(
-                    serving.lineTotal()
-            );
+            total = total.add(serving.lineTotal());
         }
 
-        // ======================================
-        // PRICE PACKAGED PRODUCTS
-        //
-        // Existing batch-aware logic preserved.
-        // ======================================
+        // Price packaged products.
 
-        List<PricedLine> lines =
-                new ArrayList<>();
+        List<PricedLine> lines = new ArrayList<>();
 
         long sellingFreezer = 0L;
 
         if (!requestedPackaged.isEmpty()) {
 
-            sellingFreezer =
-                    freezerId(
-                            outlet,
-                            "FREEZER_1"
-                    );
-
-            // ==================================
-            // GROUP AGGREGATE STOCK DEMAND
-            // ==================================
+            sellingFreezer = freezerId(
+                    outlet,
+                    "FREEZER_1"
+            );
 
             Map<Long, Integer> aggregateDemand =
                     new HashMap<>();
@@ -1672,22 +1900,24 @@ public class OutletPosService {
                     Map.Entry<SaleKey, Integer> entry :
                     requestedPackaged.entrySet()
             ) {
+
                 try {
+
                     aggregateDemand.merge(
                             entry.getKey().stockId(),
                             entry.getValue(),
                             Math::addExact
                     );
+
                 } catch (ArithmeticException ex) {
+
                     throw bad(
                             "Total requested quantity is too large"
                     );
                 }
             }
 
-            // ==================================
-            // LOCK STOCK ROWS IN STABLE ORDER
-            // ==================================
+            // Lock stock rows in stable order.
 
             List<Long> sortedStockIds =
                     new ArrayList<>(
@@ -1729,38 +1959,55 @@ public class OutletPosService {
                                   AND s.freezer_id = ?
 
                                 FOR UPDATE OF s
+
+                                FOR SHARE OF rp
                                 """,
                                 outlet,
                                 stockId,
                                 sellingFreezer
                         );
 
-                if (rows.size() != 1) {
+                if (rows.isEmpty()) {
+
                     throw conflict(
                             "Selected product is unavailable " +
-                            "in Defreezer 1"
+                            "in Defreezer 1 or its retail " +
+                            "price is not configured"
                     );
                 }
 
-                Map<String, Object> stock =
-                        rows.get(0);
+                if (rows.size() != 1) {
+
+                    throw conflict(
+                            "Duplicate retail price records " +
+                            "exist for freezer stock ID " +
+                            stockId
+                    );
+                }
+
+                Map<String, Object> stock = rows.get(0);
+
+                validateRetailPrice(
+                        stock.get("unitPrice"),
+
+                        stock.get("productName") +
+                        " / " +
+                        stock.get("flavour")
+                );
 
                 int available =
                         ((Number) stock.get("quantity"))
                                 .intValue();
 
-                if (
-                        aggregateDemand.get(stockId) >
-                        available
-                ) {
+                if (aggregateDemand.get(stockId) > available) {
+
                     throw conflict(
                             "Insufficient Defreezer 1 stock for " +
                             stock.get("productName")
                     );
                 }
 
-                long tracked =
-                        trackedQuantity(stockId);
+                long tracked = trackedQuantity(stockId);
 
                 verifyBatchCoverage(
                         stockId,
@@ -1768,15 +2015,10 @@ public class OutletPosService {
                         tracked
                 );
 
-                stockRows.put(
-                        stockId,
-                        stock
-                );
+                stockRows.put(stockId, stock);
             }
 
-            // ==================================
-            // SORT PACKAGED BILL LINES
-            // ==================================
+            // Sort packaged bill lines.
 
             List<Map.Entry<SaleKey, Integer>> entries =
                     new ArrayList<>(
@@ -1793,60 +2035,45 @@ public class OutletPosService {
                             entry ->
                                     entry.getKey()
                                             .freezerBatchStockId(),
+
                             Comparator.nullsFirst(
                                     Comparator.naturalOrder()
                             )
                         )
             );
 
-            // ==================================
-            // VALIDATE AND PRICE EACH BATCH
-            // ==================================
+            // Validate and price each production batch.
 
             for (
                     Map.Entry<SaleKey, Integer> entry :
                     entries
             ) {
 
-                SaleKey key =
-                        entry.getKey();
+                SaleKey key = entry.getKey();
 
-                int quantity =
-                        entry.getValue();
+                int quantity = entry.getValue();
 
                 Map<String, Object> stock =
-                        stockRows.get(
-                                key.stockId()
-                        );
+                        stockRows.get(key.stockId());
 
                 int aggregateAvailable =
                         ((Number) stock.get("quantity"))
                                 .intValue();
 
                 long tracked =
-                        trackedQuantity(
-                                key.stockId()
-                        );
+                        trackedQuantity(key.stockId());
 
                 SelectedBatch batch = null;
 
-                // ==============================
-                // EXACT PRODUCTION BATCH
-                // ==============================
-
-                if (
-                        key.freezerBatchStockId() != null
-                ) {
+                if (key.freezerBatchStockId() != null) {
 
                     batch = selectedBatch(
                             key.stockId(),
                             key.freezerBatchStockId()
                     );
 
-                    if (
-                            quantity >
-                            batch.availableQuantity()
-                    ) {
+                    if (quantity > batch.availableQuantity()) {
+
                         throw conflict(
                                 "Insufficient stock in batch " +
                                 batch.batchNumber() +
@@ -1867,19 +2094,14 @@ public class OutletPosService {
                     );
                 }
 
-                // Existing legacy untracked-stock
-                // support is preserved.
-
                 BigDecimal price =
-                        (BigDecimal) stock.get(
-                                "unitPrice"
-                        );
+                        validateRetailPrice(
+                                stock.get("unitPrice"),
 
-                if (price == null) {
-                    throw conflict(
-                            "Retail unit price is not configured"
-                    );
-                }
+                                stock.get("productName") +
+                                " / " +
+                                stock.get("flavour")
+                        );
 
                 BigDecimal lineTotal =
                         price.multiply(
@@ -1891,72 +2113,77 @@ public class OutletPosService {
                                 key.stockId(),
                                 key.freezerBatchStockId(),
                                 batch,
+
                                 String.valueOf(
                                         stock.get("productId")
                                 ),
+
                                 String.valueOf(
                                         stock.get("productName")
                                 ),
+
                                 stock.get("productSize") == null
                                         ? ""
                                         : String.valueOf(
                                                 stock.get("productSize")
                                         ),
+
                                 String.valueOf(
                                         stock.get("flavour")
                                 ),
+
                                 quantity,
                                 price,
                                 lineTotal
                         )
                 );
 
-                total = total.add(
-                        lineTotal
-                );
+                total = total.add(lineTotal);
             }
         }
 
-        // ======================================
-        // SAVE ONE COMBINED RETAIL BILL
-        // ======================================
+        // Validate final combined invoice total.
 
-        String paymentStatus = "PAID";
+        total = validateSaleTotal(total);
 
-        Long saleId =
-                jdbc.queryForObject(
-                        """
-                        INSERT INTO public.outlet_pos_sales (
-                            receipt_key,
-                            outlet_id,
-                            manager_user_id,
-                            total_amount,
-                            payment_method,
-                            payment_status
-                        )
-                        VALUES (?, ?, ?, ?, ?, ?)
-                        RETURNING id
-                        """,
-                        Long.class,
-                        request.receiptKey(),
-                        outlet,
-                        manager,
-                        total,
-                        method,
-                        paymentStatus
-                );
+        // Save one original retail invoice.
+
+        String paymentStatus = PAID_PAYMENT_STATUS;
+
+        Long saleId = jdbc.queryForObject(
+                """
+                INSERT INTO public.outlet_pos_sales (
+                    receipt_key,
+                    outlet_id,
+                    manager_user_id,
+                    total_amount,
+                    payment_method,
+                    payment_status,
+                    created_at
+                )
+                VALUES (
+                    ?, ?, ?, ?, ?, ?,
+                    clock_timestamp()
+                )
+                RETURNING id
+                """,
+                Long.class,
+                request.receiptKey(),
+                outlet,
+                manager,
+                total,
+                method,
+                paymentStatus
+        );
 
         if (saleId == null) {
+
             throw conflict(
                     "Unable to create retail invoice"
             );
         }
 
-        // ======================================
-        // SAVE PACKAGED PRODUCTS
-        //
-        // DEDUCT FREEZER AND BATCH STOCK.
-        // ======================================
+        // Save packaged products and deduct stock.
 
         for (PricedLine line : lines) {
 
@@ -1975,44 +2202,46 @@ public class OutletPosService {
                 );
             }
 
-            Long saleItemId =
-                    jdbc.queryForObject(
-                            """
-                            INSERT INTO public.outlet_pos_sale_items (
-                                sale_id,
-                                stock_id,
-                                product_id,
-                                product_name,
-                                product_size,
-                                flavour,
-                                quantity,
-                                unit_price,
-                                line_total
-                            )
-                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                            RETURNING id
-                            """,
-                            Long.class,
-                            saleId,
-                            line.stockId(),
-                            line.productId(),
-                            line.productName(),
-                            line.productSize(),
-                            line.flavour(),
-                            line.quantity(),
-                            line.unitPrice(),
-                            line.lineTotal()
-                    );
+            // Save original invoice item details.
+            // These details are used by Invoice History
+            // and Most Selling Products reporting.
+
+            Long saleItemId = jdbc.queryForObject(
+                    """
+                    INSERT INTO public.outlet_pos_sale_items (
+                        sale_id,
+                        stock_id,
+                        product_id,
+                        product_name,
+                        product_size,
+                        flavour,
+                        quantity,
+                        unit_price,
+                        line_total
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    RETURNING id
+                    """,
+                    Long.class,
+                    saleId,
+                    line.stockId(),
+                    line.productId(),
+                    line.productName(),
+                    line.productSize(),
+                    line.flavour(),
+                    line.quantity(),
+                    line.unitPrice(),
+                    line.lineTotal()
+            );
 
             if (saleItemId == null) {
+
                 throw conflict(
                         "Unable to save retail invoice item"
                 );
             }
 
-            // ==================================
-            // SAVE PACKAGED BATCH TRACEABILITY
-            // ==================================
+            // Save production batch traceability.
 
             if (line.batch() != null) {
 
@@ -2042,23 +2271,13 @@ public class OutletPosService {
             }
         }
 
-        // ======================================
-        // SAVE CONES AND WAFFLE CUPS
-        //
-        // NO FREEZER STOCK DEDUCTION.
-        //
-        // NO PRODUCTION BATCH DEDUCTION.
-        //
-        // Only bill details are saved.
-        // ======================================
+        // Save cones and waffle cups.
+        // Existing no-freezer-deduction policy preserved.
 
-        for (PricedServing serving :
-                pricedServings) {
+        for (PricedServing serving : pricedServings) {
 
             String flavoursJson =
-                    flavoursToJson(
-                            serving.flavours()
-                    );
+                    flavoursToJson(serving.flavours());
 
             jdbc.update(
                     """
@@ -2090,58 +2309,42 @@ public class OutletPosService {
             );
         }
 
-        // ======================================
-        // RETURN SALE RESPONSE
-        // ======================================
+        // Admin Sales Monitoring and Outlet Sales
+        // Reports retrieve these committed records.
+        //
+        // Do not insert duplicate cash collections
+        // into public.sales_cash_collections.
+        //
+        // Admin Cash Settlement remains independent.
 
         Map<String, Object> result =
                 new LinkedHashMap<>();
 
-        result.put(
-                "saleId",
-                saleId
-        );
+        result.put("saleId", saleId);
 
-        result.put(
-                "totalAmount",
-                total
-        );
+        result.put("totalAmount", total);
 
-        result.put(
-                "paymentMethod",
-                method
-        );
+        result.put("paymentMethod", method);
 
-        result.put(
-                "paymentStatus",
-                paymentStatus
-        );
+        result.put("paymentStatus", paymentStatus);
 
-        result.put(
-                "receiptKey",
-                request.receiptKey()
-        );
+        result.put("receiptKey", request.receiptKey());
 
-        result.put(
-                "packagedLineCount",
-                lines.size()
-        );
+        result.put("packagedLineCount", lines.size());
 
-        result.put(
-                "servingLineCount",
-                pricedServings.size()
-        );
+        result.put("servingLineCount", pricedServings.size());
 
         return result;
     }
 
-    // ==========================================
+    // =====================================================
     // 5. TRANSFER STOCK
     //
-    // DEFREEZER 2 -> DEFREEZER 1
+    // FREEZER_2 -> FREEZER_1
     //
-    // EXISTING FUNCTIONALITY PRESERVED
-    // ==========================================
+    // Existing freezer transfer functionality preserved.
+    // No financial sales records are created.
+    // =====================================================
 
     @Transactional
     public Map<String, Object> transferToSellingFreezer(
@@ -2156,6 +2359,7 @@ public class OutletPosService {
                 request.quantity() == null ||
                 request.quantity() <= 0
         ) {
+
             throw bad(
                     "Valid source stock and quantity are required"
             );
@@ -2165,33 +2369,29 @@ public class OutletPosService {
                 request.sourceBatchStockId() != null &&
                 request.sourceBatchStockId() <= 0
         ) {
+
             throw bad(
                     "Invalid source batch selection"
             );
         }
 
         long manager = managerId(email);
-        long outlet = outletId(manager);
 
-        // Serialize stock changes for this outlet.
+        long outlet = outletId(manager);
 
         lockOutlet(outlet);
 
-        long sourceFreezer =
-                freezerId(
-                        outlet,
-                        "FREEZER_2"
-                );
+        long sourceFreezer = freezerId(
+                outlet,
+                "FREEZER_2"
+        );
 
-        long targetFreezer =
-                freezerId(
-                        outlet,
-                        "FREEZER_1"
-                );
+        long targetFreezer = freezerId(
+                outlet,
+                "FREEZER_1"
+        );
 
-        // ======================================
-        // LOCK SOURCE PRODUCT STOCK
-        // ======================================
+        // Lock source product stock.
 
         List<Map<String, Object>> sources =
                 jdbc.queryForList(
@@ -2214,38 +2414,32 @@ public class OutletPosService {
                 );
 
         if (sources.size() != 1) {
+
             throw conflict(
                     "Stock not found in Defreezer 2"
             );
         }
 
-        Map<String, Object> stock =
-                sources.get(0);
+        Map<String, Object> stock = sources.get(0);
 
         int available =
-                ((Number) stock.get("quantity"))
-                        .intValue();
+                ((Number) stock.get("quantity")).intValue();
 
         if (request.quantity() > available) {
+
             throw conflict(
                     "Insufficient Defreezer 2 stock"
             );
         }
 
         String productId =
-                String.valueOf(
-                        stock.get("productId")
-                );
+                String.valueOf(stock.get("productId"));
 
         String flavour =
-                String.valueOf(
-                        stock.get("flavour")
-                );
+                String.valueOf(stock.get("flavour"));
 
         long sourceTracked =
-                trackedQuantity(
-                        request.sourceStockId()
-                );
+                trackedQuantity(request.sourceStockId());
 
         verifyBatchCoverage(
                 request.sourceStockId(),
@@ -2253,15 +2447,11 @@ public class OutletPosService {
                 sourceTracked
         );
 
-        // ======================================
-        // VALIDATE SELECTED SOURCE BATCH
-        // ======================================
+        // Validate selected source batch.
 
         SelectedBatch batch = null;
 
-        if (
-                request.sourceBatchStockId() != null
-        ) {
+        if (request.sourceBatchStockId() != null) {
 
             batch = selectedBatch(
                     request.sourceStockId(),
@@ -2272,6 +2462,7 @@ public class OutletPosService {
                     request.quantity() >
                     batch.availableQuantity()
             ) {
+
                 throw conflict(
                         "Insufficient Defreezer 2 stock " +
                         "in batch " +
@@ -2289,9 +2480,7 @@ public class OutletPosService {
             );
         }
 
-        // ======================================
-        // FIND EXISTING TARGET PRODUCT STOCK
-        // ======================================
+        // Find existing destination product stock.
 
         List<Map<String, Object>> targets =
                 jdbc.queryForList(
@@ -2314,6 +2503,7 @@ public class OutletPosService {
                 );
 
         if (targets.size() > 1) {
+
             throw conflict(
                     "Duplicate product stock rows " +
                     "exist in Defreezer 1"
@@ -2321,7 +2511,9 @@ public class OutletPosService {
         }
 
         Long targetStockId = null;
+
         int targetQuantity = 0;
+
         long targetTracked = 0L;
 
         if (!targets.isEmpty()) {
@@ -2335,9 +2527,7 @@ public class OutletPosService {
                             .intValue();
 
             targetTracked =
-                    trackedQuantity(
-                            targetStockId
-                    );
+                    trackedQuantity(targetStockId);
 
             verifyBatchCoverage(
                     targetStockId,
@@ -2352,6 +2542,7 @@ public class OutletPosService {
                 targetQuantity > 0 &&
                 (batch != null) != (targetTracked > 0)
         ) {
+
             throw conflict(
                     "The destination freezer contains " +
                     "incompatible tracked/legacy stock. " +
@@ -2359,9 +2550,7 @@ public class OutletPosService {
             );
         }
 
-        // ======================================
-        // DEDUCT SOURCE AGGREGATE STOCK
-        // ======================================
+        // Deduct source aggregate stock.
 
         deductAggregateStock(
                 request.sourceStockId(),
@@ -2369,9 +2558,7 @@ public class OutletPosService {
                 request.quantity()
         );
 
-        // ======================================
-        // DEDUCT SOURCE SELECTED BATCH
-        // ======================================
+        // Deduct source selected batch.
 
         if (batch != null) {
 
@@ -2382,9 +2569,7 @@ public class OutletPosService {
             );
         }
 
-        // ======================================
-        // INCREASE TARGET AGGREGATE STOCK
-        // ======================================
+        // Increase target aggregate stock.
 
         jdbc.update(
                 """
@@ -2415,72 +2600,65 @@ public class OutletPosService {
                 request.quantity()
         );
 
-        // ======================================
-        // RETRIEVE TARGET STOCK ID
-        // ======================================
+        // Retrieve destination stock ID.
 
-        targetStockId =
-                jdbc.queryForObject(
-                        """
-                        SELECT id
+        targetStockId = jdbc.queryForObject(
+                """
+                SELECT id
 
-                        FROM public.outlet_pos_stock
+                FROM public.outlet_pos_stock
 
-                        WHERE freezer_id = ?
-                          AND product_id = ?
-                          AND flavour = ?
-                        """,
-                        Long.class,
-                        targetFreezer,
-                        productId,
-                        flavour
-                );
+                WHERE freezer_id = ?
+                  AND product_id = ?
+                  AND flavour = ?
+                """,
+                Long.class,
+                targetFreezer,
+                productId,
+                flavour
+        );
 
         if (targetStockId == null) {
+
             throw conflict(
                     "Unable to locate Defreezer 1 stock"
             );
         }
 
-        // ======================================
-        // SAVE EXISTING TRANSFER RECORD
-        // ======================================
+        // Save existing freezer transfer record.
 
-        Long transferId =
-                jdbc.queryForObject(
-                        """
-                        INSERT INTO public.outlet_pos_transfers (
-                            outlet_id,
-                            manager_user_id,
-                            source_stock_id,
-                            destination_freezer_id,
-                            product_id,
-                            flavour,
-                            quantity
-                        )
-                        VALUES (?, ?, ?, ?, ?, ?, ?)
-                        RETURNING id
-                        """,
-                        Long.class,
-                        outlet,
-                        manager,
-                        request.sourceStockId(),
-                        targetFreezer,
-                        productId,
-                        flavour,
-                        request.quantity()
-                );
+        Long transferId = jdbc.queryForObject(
+                """
+                INSERT INTO public.outlet_pos_transfers (
+                    outlet_id,
+                    manager_user_id,
+                    source_stock_id,
+                    destination_freezer_id,
+                    product_id,
+                    flavour,
+                    quantity
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                RETURNING id
+                """,
+                Long.class,
+                outlet,
+                manager,
+                request.sourceStockId(),
+                targetFreezer,
+                productId,
+                flavour,
+                request.quantity()
+        );
 
         if (transferId == null) {
+
             throw conflict(
                     "Unable to create freezer transfer record"
             );
         }
 
-        // ======================================
-        // CREDIT SAME PRODUCTION BATCH
-        // INTO DEFREEZER 1
-        // ======================================
+        // Credit the same production batch into FREEZER_1.
 
         if (batch != null) {
 
@@ -2510,10 +2688,6 @@ public class OutletPosService {
                     request.quantity()
             );
 
-            // ==================================
-            // BATCH MOVEMENT HISTORY
-            // ==================================
-
             recordBatchMovement(
                     batch.batchId(),
                     request.sourceStockId(),
@@ -2535,42 +2709,22 @@ public class OutletPosService {
             );
         }
 
-        // ======================================
-        // RETURN EXISTING TRANSFER RESPONSE
-        // ======================================
+        // Return existing transfer response.
 
         Map<String, Object> result =
                 new LinkedHashMap<>();
 
-        result.put(
-                "transferId",
-                transferId
-        );
+        result.put("transferId", transferId);
 
-        result.put(
-                "productId",
-                productId
-        );
+        result.put("productId", productId);
 
-        result.put(
-                "flavour",
-                flavour
-        );
+        result.put("flavour", flavour);
 
-        result.put(
-                "quantity",
-                request.quantity()
-        );
+        result.put("quantity", request.quantity());
 
-        result.put(
-                "from",
-                "FREEZER_2"
-        );
+        result.put("from", "FREEZER_2");
 
-        result.put(
-                "to",
-                "FREEZER_1"
-        );
+        result.put("to", "FREEZER_1");
 
         if (batch != null) {
 

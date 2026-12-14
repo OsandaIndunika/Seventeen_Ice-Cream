@@ -1,35 +1,144 @@
-
 @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@400;500;600;700&display=swap');
 
 @import "tailwindcss";
 
+/* =========================================================
+   SEVENTEEN ICE CREAM GLOBAL THEME
+
+   Primary brand colours:
+
+   Navy Blue   : #17265B
+   Royal Blue  : #3654FF
+   Deep Blue   : #2845E5
+   Light Blue  : #DCE6FF
+   Soft Blue   : #EAF0FF
+   Cream       : #FFF9F3
+   White       : #FFFFFF
+
+   Existing fonts and Tailwind configuration preserved.
+
+   Pink, purple, orange and green decorative colours
+   are not included in the global brand palette.
+   ========================================================= */
+
 @theme {
+
+  /* =========================================
+     EXISTING FONT CONFIGURATION
+     ========================================= */
+
   --font-serif: "Playfair Display", Georgia, serif;
+
   --font-sans: "DM Sans", Arial, sans-serif;
+
+  /* =========================================
+     SEVENTEEN ICE CREAM BRAND COLOURS
+     ========================================= */
+
+  --color-brand-navy: #17265B;
+
+  --color-brand-blue: #3654FF;
+
+  --color-brand-blue-dark: #2845E5;
+
+  --color-brand-blue-light: #DCE6FF;
+
+  --color-brand-blue-soft: #EAF0FF;
+
+  --color-brand-cream: #FFF9F3;
+
+  --color-brand-white: #FFFFFF;
+
+  /* =========================================
+     SUPPORTING BRAND COLOURS
+     ========================================= */
+
+  --color-brand-surface: #F5F8FF;
+
+  --color-brand-border: #E5EAF5;
+
+  --color-brand-muted: #71809C;
+
+  --color-brand-secondary-text: #596680;
+
 }
+
+/* =========================================================
+   GLOBAL PAGE STYLING
+
+   UPDATED:
+
+   Background colour:
+   #FFFAF3 -> #FFF9F3
+
+   Default text colour:
+   #422B29 -> #17265B
+
+   Matches the updated Seventeen Ice Cream homepage.
+   ========================================================= */
 
 body {
+
   margin: 0;
+
   font-family: var(--font-sans);
-  background-color: #fffaf3;
-  color: #422b29;
+
+  background-color: #FFF9F3;
+
+  color: #17265B;
+
 }
 
+/* =========================================================
+   EXISTING SMOOTH SCROLLING
+   ========================================================= */
+
 html {
+
   scroll-behavior: smooth;
+
 }
+
+/* =========================================================
+   EXISTING BUTTON AND LINK TRANSITIONS
+   ========================================================= */
 
 button,
 a {
+
   transition: all 0.2s ease;
+
 }
 
+/* =========================================================
+   EXISTING BUTTON CURSOR
+   ========================================================= */
+
 button {
+
   cursor: pointer;
+
 }
+
+/* =========================================================
+   EXISTING PRINT CONFIGURATION
+
+   Preserved for existing invoices, sales bills,
+   payment documents and other printable records.
+
+   Paper size: A4
+   Orientation: Portrait
+   Margin: 12mm
+   ========================================================= */
+
 @media print {
+
   @page {
+
     size: A4 portrait;
+
     margin: 12mm;
+
   }
+
 }

@@ -1,13 +1,13 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { LogOut } from "lucide-react";
 
 import {
   Clock3,
   Play,
   Square,
   RefreshCw,
+  LogOut,
 } from "lucide-react";
 
 const API_BASE = (
@@ -116,12 +116,17 @@ export default function OutletShiftControls({
   const [shift, setShift] = useState(null);
   const [checking, setChecking] = useState(true);
   const [working, setWorking] = useState(false);
-  const navigate = useNavigate();
 
   const [exiting, setExiting] = useState(false);
 
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+
+  const navigate = useNavigate();
+
+  // ==========================================
+  // CHECK CURRENT SHIFT
+  // ==========================================
 
   const checkShift = useCallback(async () => {
     setChecking(true);
@@ -129,6 +134,7 @@ export default function OutletShiftControls({
 
     try {
       const result = await shiftRequest("/active");
+
       setShift(result);
     } catch (err) {
       setError(err.message);
@@ -140,6 +146,10 @@ export default function OutletShiftControls({
   useEffect(() => {
     checkShift();
   }, [checkShift]);
+
+  // ==========================================
+  // START SHIFT
+  // ==========================================
 
   async function startShift() {
     if (working || checking) return;
@@ -173,76 +183,9 @@ export default function OutletShiftControls({
     }
   }
 
-async function handleExitOutlet() {
-  if (exiting || working || checking) return;
-
-  const confirmed = window.confirm(
-    "Are you leaving the outlet?\n\n" +
-    "If your work shift is active, the system will " +
-    "record your ending time and calculate your " +
-    "working hours before logging you out."
-  );
-
-  if (!confirmed) return;
-
-  setExiting(true);
-  setError("");
-  setMessage("");
-
-  try {
-    // STEP 1: If currently on duty, end the shift.
-    if (shift?.active) {
-      const result = await shiftRequest(
-        "/end",
-        "POST"
-      );
-
-      const totalSeconds = Number(
-        result.workSeconds || 0
-      );
-
-      const hours = Math.floor(
-        totalSeconds / 3600
-      );
-
-      const minutes = Math.floor(
-        (totalSeconds % 3600) / 60
-      );
-
-      // STEP 2: Confirm saved working duration.
-      window.alert(
-        "Your work shift has ended successfully.\n\n" +
-        `Working Date: ${result.shiftDate}\n` +
-        `Working Duration: ${hours}h ${minutes}m`
-      );
-    }
-
-    // STEP 3: Clear authentication using
-    // the existing application's logout logic.
-    if (typeof onLogout !== "function") {
-      throw new Error(
-        "Logout is not configured. " +
-        "Please connect the existing AuthContext logout function."
-      );
-    }
-
-    await onLogout();
-
-    // STEP 4: Return to login page.
-    navigate("/login", {
-      replace: true,
-    });
-
-  } catch (err) {
-    setError(
-      err.message ||
-      "Unable to exit the outlet. Please try again."
-    );
-  } finally {
-    setExiting(false);
-  }
-}
-
+  // ==========================================
+  // END SHIFT
+  // ==========================================
 
   async function endShift() {
     if (working || checking) return;
@@ -265,7 +208,10 @@ async function handleExitOutlet() {
         "POST"
       );
 
-      setShift({ active: false });
+      // Refresh actual shift status from backend.
+      const current = await shiftRequest("/active");
+
+      setShift(current);
 
       setMessage(
         `Shift completed on ${result.shiftDate}. ` +
@@ -280,7 +226,84 @@ async function handleExitOutlet() {
     }
   }
 
+  // ==========================================
+  // EXIT OUTLET AND LOGOUT
+  // ==========================================
+
+  async function handleExitOutlet() {
+    if (exiting || working || checking) return;
+
+    const confirmed = window.confirm(
+      "Are you leaving the outlet?\n\n" +
+      "If your work shift is active, the system will " +
+      "record your ending time and calculate your " +
+      "working hours before logging you out."
+    );
+
+    if (!confirmed) return;
+
+    setExiting(true);
+    setError("");
+    setMessage("");
+
+    try {
+      // STEP 1: End active shift if available.
+      if (shift?.active) {
+        const result = await shiftRequest(
+          "/end",
+          "POST"
+        );
+
+        const totalSeconds = Number(
+          result.workSeconds || 0
+        );
+
+        const hours = Math.floor(
+          totalSeconds / 3600
+        );
+
+        const minutes = Math.floor(
+          (totalSeconds % 3600) / 60
+        );
+
+        // STEP 2: Show completed working duration.
+        window.alert(
+          "Your work shift has ended successfully.\n\n" +
+          `Working Date: ${result.shiftDate}\n` +
+          `Working Duration: ${hours}h ${minutes}m`
+        );
+      }
+
+      // STEP 3: Execute existing logout logic.
+      if (typeof onLogout !== "function") {
+        throw new Error(
+          "Logout is not configured. " +
+          "Please connect the existing AuthContext logout function."
+        );
+      }
+
+      await onLogout();
+
+      // STEP 4: Navigate to login page.
+      navigate("/login", {
+        replace: true,
+      });
+
+    } catch (err) {
+      setError(
+        err.message ||
+        "Unable to exit the outlet. Please try again."
+      );
+    } finally {
+      setExiting(false);
+    }
+  }
+
   const active = Boolean(shift?.active);
+
+  // ==========================================
+  // UI
+  // ==========================================
 
   return (
     <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
@@ -289,6 +312,7 @@ async function handleExitOutlet() {
 
         <div>
           <div className="flex items-center gap-2">
+
             <Clock3
               size={21}
               className="text-[#3654FF]"
@@ -297,6 +321,7 @@ async function handleExitOutlet() {
             <h2 className="text-lg font-bold text-[#17265B]">
               Outlet Manager Work Shift
             </h2>
+
           </div>
 
           <p className="mt-2 text-sm text-slate-500">
@@ -309,6 +334,7 @@ async function handleExitOutlet() {
 
           {active && (
             <div className="mt-3 space-y-1 text-sm text-slate-600">
+
               <p>
                 <strong>Outlet:</strong>{" "}
                 {shift.outletName}
@@ -328,27 +354,33 @@ async function handleExitOutlet() {
                 <strong>Elapsed at last check:</strong>{" "}
                 {formatDuration(shift.elapsedSeconds)}
               </p>
+
             </div>
           )}
         </div>
 
         <div className="flex flex-wrap gap-3">
 
+          {/* REFRESH */}
+
           <button
             type="button"
             onClick={checkShift}
-            disabled={working || checking}
+            disabled={working || checking || exiting}
             className="flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-3 text-sm font-semibold text-[#17265B] disabled:opacity-50"
           >
             <RefreshCw size={17} />
+
             Refresh
           </button>
+
+          {/* START SHIFT */}
 
           {!active && (
             <button
               type="button"
               onClick={startShift}
-              disabled={working || checking || Boolean(error)}
+              disabled={working || checking || exiting || Boolean(error)}
               className="flex items-center gap-2 rounded-xl bg-green-600 px-5 py-3 text-sm font-bold text-white disabled:opacity-50"
             >
               <Play size={17} />
@@ -359,11 +391,13 @@ async function handleExitOutlet() {
             </button>
           )}
 
+          {/* END SHIFT */}
+
           {active && (
             <button
               type="button"
               onClick={endShift}
-              disabled={working || checking}
+              disabled={working || checking || exiting}
               className="flex items-center gap-2 rounded-xl bg-red-600 px-5 py-3 text-sm font-bold text-white disabled:opacity-50"
             >
               <Square size={17} />
@@ -373,6 +407,8 @@ async function handleExitOutlet() {
                 : "End Shift"}
             </button>
           )}
+
+          {/* EXIT OUTLET AND LOGOUT */}
 
           <button
             type="button"
@@ -394,9 +430,10 @@ async function handleExitOutlet() {
               : "Exit Outlet & Logout"}
           </button>
 
-
         </div>
       </div>
+
+      {/* ERROR MESSAGE */}
 
       {error && (
         <p
@@ -407,6 +444,8 @@ async function handleExitOutlet() {
         </p>
       )}
 
+      {/* SUCCESS MESSAGE */}
+
       {message && (
         <p
           role="status"
@@ -415,6 +454,7 @@ async function handleExitOutlet() {
           {message}
         </p>
       )}
+
     </section>
   );
 }

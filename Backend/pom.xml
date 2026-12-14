@@ -1,110 +1,297 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-	xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
-	<modelVersion>4.0.0</modelVersion>
-	<parent>
-		<groupId>org.springframework.boot</groupId>
-		<artifactId>spring-boot-starter-parent</artifactId>
-		<version>4.1.2</version>
-		<relativePath/> <!-- lookup parent from repository -->
-	</parent>
-	<groupId>com.seventeen</groupId>
-	<artifactId>project</artifactId>
-	<version>0.0.1-SNAPSHOT</version>
-	<name/>
-	<description/>
-	<url/>
-	<licenses>
-		<license/>
-	</licenses>
-	<developers>
-		<developer/>
-	</developers>
-	<scm>
-		<connection/>
-		<developerConnection/>
-		<tag/>
-		<url/>
-	</scm>
-	<properties>
-		<java.version>17</java.version>
-	</properties>
-	<dependencies>
-		<dependency>
-			<groupId>org.springframework.boot</groupId>
-			<artifactId>spring-boot-starter-data-jpa</artifactId>
-		</dependency>
-		<dependency>
-			<groupId>org.springframework.boot</groupId>
-			<artifactId>spring-boot-starter-webmvc</artifactId>
-		</dependency>
 
-		<dependency>
-			<groupId>org.postgresql</groupId>
-			<artifactId>postgresql</artifactId>
-			<scope>runtime</scope>
-		</dependency>
-		<dependency>
-			<groupId>org.springframework.boot</groupId>
-			<artifactId>spring-boot-starter-data-jpa-test</artifactId>
-			<scope>test</scope>
-		</dependency>
-		<dependency>
-			<groupId>org.springframework.boot</groupId>
-			<artifactId>spring-boot-starter-webmvc-test</artifactId>
-			<scope>test</scope>
-		</dependency>
-		<!-- Spring Security -->
-		<dependency>
-			<groupId>org.springframework.boot</groupId>
-			<artifactId>spring-boot-starter-security</artifactId>
-		</dependency>
-		<dependency>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="
+             http://maven.apache.org/POM/4.0.0
+             https://maven.apache.org/xsd/maven-4.0.0.xsd">
+
+    <modelVersion>4.0.0</modelVersion>
+
+    <!-- ==========================================
+         EXISTING SPRING BOOT PARENT
+         ========================================== -->
+
+    <parent>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-parent</artifactId>
+        <version>4.1.2</version>
+        <relativePath/>
+    </parent>
+
+    <!-- ==========================================
+         EXISTING PROJECT INFORMATION
+         ========================================== -->
+
+    <groupId>com.seventeen</groupId>
+    <artifactId>project</artifactId>
+    <version>0.0.1-SNAPSHOT</version>
+
+    <name/>
+    <description/>
+    <url/>
+
+    <licenses>
+        <license/>
+    </licenses>
+
+    <developers>
+        <developer/>
+    </developers>
+
+    <scm>
+        <connection/>
+        <developerConnection/>
+        <tag/>
+        <url/>
+    </scm>
+
+    <!-- ==========================================
+         PROJECT PROPERTIES
+
+         Existing Java 17 preserved.
+
+         TwelveMonkeys version centralized.
+         ========================================== -->
+
+    <properties>
+
+        <java.version>17</java.version>
+
+        <twelvemonkeys.version>3.15.3</twelvemonkeys.version>
+
+    </properties>
+
+    <!-- ==========================================
+         MAVEN CENTRAL REPOSITORY
+
+         Explicit HTTPS repository configuration.
+
+         Used to retrieve Spring Boot and other
+         project dependencies, including the
+         TwelveMonkeys ImageIO libraries.
+         ========================================== -->
+
+    <repositories>
+
+        <repository>
+
+            <id>central</id>
+
+            <name>Maven Central</name>
+
+            <url>https://repo.maven.apache.org/maven2</url>
+
+            <releases>
+                <enabled>true</enabled>
+            </releases>
+
+            <snapshots>
+                <enabled>false</enabled>
+            </snapshots>
+
+        </repository>
+
+    </repositories>
+
+    <!-- ==========================================
+         PROJECT DEPENDENCIES
+         ========================================== -->
+
+    <dependencies>
+
+        <!-- ======================================
+             EXISTING SPRING DATA JPA
+
+             PostgreSQL entity management and
+             existing database repositories.
+             ====================================== -->
+
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-data-jpa</artifactId>
+        </dependency>
+
+        <!-- ======================================
+             EXISTING SPRING WEB MVC
+
+             REST controllers and HTTP endpoints.
+             ====================================== -->
+
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-webmvc</artifactId>
+        </dependency>
+
+        <!-- ======================================
+             EXISTING POSTGRESQL DATABASE DRIVER
+             ====================================== -->
+
+        <dependency>
+            <groupId>org.postgresql</groupId>
+            <artifactId>postgresql</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+
+        <!-- ======================================
+             EXISTING JPA TEST SUPPORT
+             ====================================== -->
+
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-data-jpa-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+
+        <!-- ======================================
+             EXISTING WEB MVC TEST SUPPORT
+             ====================================== -->
+
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-webmvc-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+
+        <!-- ======================================
+             EXISTING SPRING SECURITY
+
+             JWT authentication and role-based
+             authorization.
+             ====================================== -->
+
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-security</artifactId>
+        </dependency>
+
+        <!-- ======================================
+             EXISTING VALIDATION SUPPORT
+
+             Request DTO validation and backend
+             input validation.
+             ====================================== -->
+
+        <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-validation</artifactId>
         </dependency>
 
-		<!-- JWT API -->
-		<dependency>
-			<groupId>io.jsonwebtoken</groupId>
-			<artifactId>jjwt-api</artifactId>
-			<version>0.12.6</version>
-		</dependency>
+        <!-- ======================================
+             EXISTING JWT API
+             ====================================== -->
 
-		<!-- JWT Implementation -->
-		<dependency>
-			<groupId>io.jsonwebtoken</groupId>
-			<artifactId>jjwt-impl</artifactId>
-			<version>0.12.6</version>
-			<scope>runtime</scope>
-		</dependency>
+        <dependency>
+            <groupId>io.jsonwebtoken</groupId>
+            <artifactId>jjwt-api</artifactId>
+            <version>0.12.6</version>
+        </dependency>
 
-		<!-- JWT JSON Support -->
-		<dependency>
-			<groupId>io.jsonwebtoken</groupId>
-			<artifactId>jjwt-jackson</artifactId>
-			<version>0.12.6</version>
-			<scope>runtime</scope>
-		</dependency>
-		<dependency>
-			<groupId>org.springframework.boot</groupId>
-			<artifactId>spring-boot-starter-web</artifactId>
-		</dependency>
+        <!-- ======================================
+             EXISTING JWT IMPLEMENTATION
+             ====================================== -->
 
-		<dependency>
-			<groupId>org.springframework.boot</groupId>
-			<artifactId>spring-boot-starter-jdbc</artifactId>
-		</dependency>
+        <dependency>
+            <groupId>io.jsonwebtoken</groupId>
+            <artifactId>jjwt-impl</artifactId>
+            <version>0.12.6</version>
+            <scope>runtime</scope>
+        </dependency>
 
-	</dependencies>
+        <!-- ======================================
+             EXISTING JWT JSON SUPPORT
+             ====================================== -->
 
-	<build>
-		<plugins>
-			<plugin>
-				<groupId>org.springframework.boot</groupId>
-				<artifactId>spring-boot-maven-plugin</artifactId>
-			</plugin>
-		</plugins>
-	</build>
+        <dependency>
+            <groupId>io.jsonwebtoken</groupId>
+            <artifactId>jjwt-jackson</artifactId>
+            <version>0.12.6</version>
+            <scope>runtime</scope>
+        </dependency>
+
+        <!-- ======================================
+             EXISTING SPRING WEB
+             ====================================== -->
+
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-web</artifactId>
+        </dependency>
+
+        <!-- ======================================
+             EXISTING SPRING JDBC
+
+             JdbcTemplate support for existing:
+
+             - Employee management.
+             - Fingerprint attendance.
+             - Employee payroll.
+             - Lunch management.
+             - Wholesale orders.
+             - Wholesale payments.
+             - Direct sales billing.
+             - Outlet POS.
+             - Production batch management.
+             - Product allocation.
+             - Coolroom management.
+             - Delivery vehicle inventory.
+             - Offer banner management.
+             - Admin Sales Monitoring.
+
+             No new dependency is required
+             specifically for sales monitoring.
+             ====================================== -->
+
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-jdbc</artifactId>
+        </dependency>
+
+        <!-- ======================================
+             TWELVEMONKEYS IMAGEIO WEBP SUPPORT
+
+             Required by existing Offer Banner
+             Management image validation.
+
+             Supports reading WebP images through
+             the Java ImageIO API.
+
+             Maven automatically retrieves its
+             transitive dependencies, including:
+
+             - imageio-core
+             - imageio-metadata
+             - common-lang
+             - common-image
+             - common-io
+
+             All required TwelveMonkeys libraries
+             are resolved through Maven.
+             ====================================== -->
+
+        <dependency>
+            <groupId>com.twelvemonkeys.imageio</groupId>
+            <artifactId>imageio-webp</artifactId>
+            <version>${twelvemonkeys.version}</version>
+        </dependency>
+
+    </dependencies>
+
+    <!-- ==========================================
+         EXISTING BUILD CONFIGURATION
+         ========================================== -->
+
+    <build>
+
+        <plugins>
+
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-maven-plugin</artifactId>
+            </plugin>
+
+        </plugins>
+
+    </build>
 
 </project>

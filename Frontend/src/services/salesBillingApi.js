@@ -1,4 +1,3 @@
-
 const BASE_URL = (
   import.meta.env.VITE_API_URL ||
   "http://localhost:8080"
@@ -15,6 +14,27 @@ const ALLOWED_PAYMENT_FILE_TYPES = [
   "image/jpeg",
   "image/png",
   "application/pdf",
+];
+
+// ==========================================
+// NEW: INVOICE HISTORY CONFIGURATION
+// ==========================================
+
+const DEFAULT_HISTORY_PAGE_SIZE = 20;
+
+const MAX_HISTORY_PAGE_SIZE = 100;
+
+const PAYMENT_METHODS = [
+  "CASH",
+  "CREDIT",
+  "BANK_TRANSFER",
+  "CHEQUE",
+];
+
+const HISTORY_PAYMENT_STATUSES = [
+  "PENDING",
+  "PARTIAL",
+  "PAID",
 ];
 
 // ==========================================
@@ -46,46 +66,72 @@ function getToken() {
 // Supports:
 // - JSON
 // - FormData
+// - AbortController signals
 //
 // IMPORTANT:
-// Do not manually set Content-Type for
-// FormData because the browser must add
-// the multipart boundary.
+//
+// FormData must not have a manually
+// configured Content-Type header.
+//
+// UPDATED:
+//
+// Preserve HTTP response status so that
+// billing components can distinguish
+// definite validation rejection from
+// uncertain network / server failures.
 // ==========================================
 
 async function request(path, options = {}) {
   const token = getToken();
 
   if (!token) {
-    throw new Error(
+    const error = new Error(
       "Please log in again."
     );
+
+    error.status = 401;
+
+    throw error;
   }
 
   const isFormData =
     typeof FormData !== "undefined" &&
     options.body instanceof FormData;
 
-  const headers = {
-    Accept: "application/json",
+  // Use Headers to correctly handle
+  // case-insensitive HTTP header names.
 
-    Authorization: `Bearer ${token}`,
+  const headers = new Headers(
+    options.headers || {}
+  );
 
-    ...(!isFormData
-      ? {
-          "Content-Type": "application/json",
-        }
-      : {}),
+  headers.set(
+    "Accept",
+    "application/json"
+  );
 
-    ...options.headers,
-  };
-
-  // Prevent an accidental JSON Content-Type
-  // when sending multipart form uploads.
+  headers.set(
+    "Authorization",
+    `Bearer ${token}`
+  );
 
   if (isFormData) {
-    delete headers["Content-Type"];
-    delete headers["content-type"];
+
+    // The browser must add the multipart
+    // boundary automatically.
+
+    headers.delete(
+      "Content-Type"
+    );
+
+  } else if (
+    !headers.has("Content-Type")
+  ) {
+
+    headers.set(
+      "Content-Type",
+      "application/json"
+    );
   }
 
   let response;
@@ -93,12 +139,28 @@ async function request(path, options = {}) {
   try {
     response = await fetch(
       `${BASE_URL}${path}`,
+
       {
         ...options,
+
         headers,
       }
     );
-  } catch {
+  } catch (error) {
+
+    // Preserve intentional cancellation.
+
+    if (error?.name === "AbortError") {
+      throw error;
+    }
+
+    // Network failures do not have a
+    // confirmed HTTP rejection status.
+    //
+    // The caller must retain an existing
+    // receipt key when retrying an
+    // uncertain financial request.
+
     throw new Error(
       "Cannot connect to Spring Boot on port 8080."
     );
@@ -117,16 +179,37 @@ async function request(path, options = {}) {
   }
 
   if (!response.ok) {
-    throw new Error(
+
+    const error = new Error(
       result?.detail ||
+
       result?.message ||
+
       result?.error ||
+
       (
-        typeof result === "string"
+        typeof result === "string" &&
+        result
+
           ? result
+
           : `Request failed: ${response.status}`
       )
     );
+
+    // NEW:
+    // Preserve HTTP status for callers.
+
+    error.status =
+      response.status;
+
+    error.response = {
+      status: response.status,
+
+      data: result,
+    };
+
+    throw error;
   }
 
   return result;
@@ -141,6 +224,7 @@ function validBillId(value) {
 
   if (
     value == null ||
+    typeof value === "boolean" ||
     String(value).trim() === "" ||
     !Number.isSafeInteger(id) ||
     id <= 0
@@ -156,12 +240,8 @@ function validBillId(value) {
 // ==========================================
 // 4A. VALIDATE VEHICLE ID
 //
-// Used to retrieve batch inventory from
-// the selected Sales Manager lorry.
-//
-// Spring Boot must independently verify
-// that the authenticated Sales Manager
-// has an active session for this vehicle.
+// Used by the existing selected-lorry
+// batch inventory functionality.
 // ==========================================
 
 function validVehicleId(value) {
@@ -169,6 +249,7 @@ function validVehicleId(value) {
 
   if (
     value == null ||
+    typeof value === "boolean" ||
     String(value).trim() === "" ||
     !Number.isSafeInteger(id) ||
     id <= 0
@@ -185,13 +266,10 @@ function validVehicleId(value) {
 // ==========================================
 // 5. VALIDATE PAYMENT AMOUNT
 //
-// Applies to:
-// - Cash collections
-// - Bank transfers
-// - Cheques
+// Existing amount format preserved.
 //
-// Server remains the authoritative source
-// for invoice amount and payment balance.
+// Spring Boot remains authoritative
+// for the invoice payment balance.
 // ==========================================
 
 function validAmount(value) {
@@ -215,8 +293,7 @@ function validAmount(value) {
 // ==========================================
 // 6. VALIDATE UUID RECEIPT KEY
 //
-// Keep the same UUID when retrying a
-// potentially successful request.
+// Keep the same UUID for uncertain retries.
 // ==========================================
 
 function validReceiptKey(value) {
@@ -239,6 +316,9 @@ function validReceiptKey(value) {
 
 // ==========================================
 // 7. VALIDATE PAYMENT EVIDENCE FILE
+//
+// Existing 5 MB limit and file types
+// remain unchanged.
 // ==========================================
 
 function validPaymentFile(file) {
@@ -358,6 +438,7 @@ function validChequeDate(value) {
     Number.isNaN(
       parsedDate.getTime()
     ) ||
+
     Number.isNaN(
       Date.parse(date)
     )
@@ -367,8 +448,7 @@ function validChequeDate(value) {
     );
   }
 
-  // Reject invalid calendar dates such as
-  // February 30, which JavaScript may normalize.
+  // Reject invalid calendar dates.
 
   const [
     year,
@@ -400,16 +480,16 @@ function validChequeDate(value) {
 // ==========================================
 // 9A. VALIDATE BATCH BILL ITEMS
 //
-// The SalesBillingPanel sends one
-// vehicleBatchStockId for each bill line.
+// Existing batch-aware billing functionality
+// remains unchanged.
 //
-// Different batches of the same product
-// remain separate invoice lines.
+// Different production batches of the same
+// product remain separate invoice lines.
 //
-// No batch approval status is required.
+// Optional expectedPrice is preserved.
 //
-// The backend must perform authoritative
-// product, vehicle, stock and batch checks.
+// The backend independently validates
+// current wholesale prices and stock.
 // ==========================================
 
 function validateBatchBillItems(items) {
@@ -467,8 +547,15 @@ function validateBatchBillItems(items) {
 
     if (
       item.vehicleBatchStockId == null ||
-      String(item.vehicleBatchStockId).trim() === "" ||
-      !Number.isSafeInteger(vehicleBatchStockId) ||
+
+      String(
+        item.vehicleBatchStockId
+      ).trim() === "" ||
+
+      !Number.isSafeInteger(
+        vehicleBatchStockId
+      ) ||
+
       vehicleBatchStockId <= 0
     ) {
       throw new Error(
@@ -481,11 +568,593 @@ function validateBatchBillItems(items) {
       ...item,
 
       productId,
+
       flavour,
+
       quantity,
+
       vehicleBatchStockId,
     };
   });
+}
+
+// ==========================================
+// 9B. NEW: GET SRI LANKA BUSINESS DATE
+//
+// Invoice history filters follow the
+// Asia/Colombo business calendar.
+// ==========================================
+
+function todayInSriLanka() {
+  const parts = new Intl.DateTimeFormat(
+    "en-GB",
+    {
+      timeZone: "Asia/Colombo",
+
+      year: "numeric",
+
+      month: "2-digit",
+
+      day: "2-digit",
+    }
+  ).formatToParts(new Date());
+
+  const value = (type) =>
+    parts.find(
+      (part) => part.type === type
+    )?.value;
+
+  return (
+    `${value("year")}-` +
+    `${value("month")}-` +
+    `${value("day")}`
+  );
+}
+
+// ==========================================
+// 9C. NEW: VALIDATE OPTIONAL HISTORY DATE
+// ==========================================
+
+function optionalHistoryDate(
+  value,
+  fieldName
+) {
+  if (
+    value == null ||
+    String(value).trim() === ""
+  ) {
+    return null;
+  }
+
+  const date = String(value).trim();
+
+  if (
+    !/^\d{4}-\d{2}-\d{2}$/.test(date)
+  ) {
+    throw new Error(
+      `${fieldName} must use YYYY-MM-DD format.`
+    );
+  }
+
+  const parsed = new Date(
+    `${date}T00:00:00Z`
+  );
+
+  if (
+    Number.isNaN(parsed.getTime()) ||
+
+    parsed.toISOString().slice(0, 10) !== date
+  ) {
+    throw new Error(
+      `Invalid ${fieldName.toLowerCase()}.`
+    );
+  }
+
+  if (date > todayInSriLanka()) {
+    throw new Error(
+      `${fieldName} cannot be in the future.`
+    );
+  }
+
+  return date;
+}
+
+// ==========================================
+// 9D. NEW: VALIDATE INVOICE HISTORY
+// VEHICLE FILTER
+//
+// No active vehicle is required merely
+// to retrieve owned historical invoices.
+// ==========================================
+
+function optionalHistoryVehicleId(value) {
+  if (
+    value == null ||
+
+    String(value).trim() === "" ||
+
+    String(value).toUpperCase() === "ALL"
+  ) {
+    return null;
+  }
+
+  const id = Number(value);
+
+  if (
+    typeof value === "boolean" ||
+    !Number.isSafeInteger(id) ||
+    id <= 0
+  ) {
+    throw new Error(
+      "Invalid invoice history vehicle."
+    );
+  }
+
+  return id;
+}
+
+// ==========================================
+// 9E. NEW: VALIDATE PAGINATION
+//
+// Backend pagination starts at page 0.
+// ==========================================
+
+function validHistoryPage(value) {
+  const page = Number(
+    value ?? 0
+  );
+
+  if (
+    !Number.isSafeInteger(page) ||
+    page < 0 ||
+    page > 2147483647
+  ) {
+    throw new Error(
+      "Invalid invoice history page."
+    );
+  }
+
+  return page;
+}
+
+function validHistoryPageSize(value) {
+  const size = Number(
+    value ??
+    DEFAULT_HISTORY_PAGE_SIZE
+  );
+
+  if (
+    !Number.isSafeInteger(size) ||
+    size < 1 ||
+    size > MAX_HISTORY_PAGE_SIZE
+  ) {
+    throw new Error(
+      `Page size must be between 1 and ${MAX_HISTORY_PAGE_SIZE}.`
+    );
+  }
+
+  return size;
+}
+
+// ==========================================
+// 9F. NEW: VALIDATE PAYMENT METHOD FILTER
+// ==========================================
+
+function optionalPaymentMethod(value) {
+  const method = String(
+    value ?? ""
+  )
+    .trim()
+    .toUpperCase()
+    .replace(/[\s-]+/g, "_");
+
+  if (!method || method === "ALL") {
+    return null;
+  }
+
+  if (
+    !PAYMENT_METHODS.includes(method)
+  ) {
+    throw new Error(
+      "Invalid invoice payment method filter."
+    );
+  }
+
+  return method;
+}
+
+// ==========================================
+// 9G. NEW: VALIDATE PAYMENT STATUS FILTER
+//
+// Backend invoice statuses:
+// PENDING
+// PARTIAL
+// PAID
+//
+// PARTIALLY_PAID is accepted from older
+// frontend components and normalized.
+// ==========================================
+
+function optionalPaymentStatus(value) {
+  let status = String(
+    value ?? ""
+  )
+    .trim()
+    .toUpperCase()
+    .replace(/[\s-]+/g, "_");
+
+  if (!status || status === "ALL") {
+    return null;
+  }
+
+  if (status === "PARTIALLY_PAID") {
+    status = "PARTIAL";
+  }
+
+  if (status === "UNPAID") {
+    status = "PENDING";
+  }
+
+  if (
+    !HISTORY_PAYMENT_STATUSES.includes(
+      status
+    )
+  ) {
+    throw new Error(
+      "Invalid invoice payment status filter."
+    );
+  }
+
+  return status;
+}
+
+// ==========================================
+// 9H. NEW: BUILD HISTORY QUERY PARAMETERS
+//
+// Supported parameters:
+//
+// fromDate
+// toDate
+// vehicleId
+// paymentMethod
+// paymentStatus
+// search
+// page
+// size
+//
+// Never accepts a Sales Manager ID or
+// email as a filter.
+//
+// Spring Boot determines ownership from
+// the authenticated JWT.
+// ==========================================
+
+function buildHistoryQuery(filters = {}) {
+  const fromDate =
+    optionalHistoryDate(
+      filters.fromDate,
+      "Start date"
+    );
+
+  const toDate =
+    optionalHistoryDate(
+      filters.toDate,
+      "End date"
+    );
+
+  if (
+    fromDate &&
+    toDate &&
+    fromDate > toDate
+  ) {
+    throw new Error(
+      "Start date cannot be after end date."
+    );
+  }
+
+  const vehicleId =
+    optionalHistoryVehicleId(
+      filters.vehicleId
+    );
+
+  const paymentMethod =
+    optionalPaymentMethod(
+      filters.paymentMethod
+    );
+
+  const paymentStatus =
+    optionalPaymentStatus(
+      filters.paymentStatus
+    );
+
+  const search = String(
+    filters.search ?? ""
+  ).trim();
+
+  if (search.length > 150) {
+    throw new Error(
+      "Invoice search must not exceed 150 characters."
+    );
+  }
+
+  const page = validHistoryPage(
+    filters.page
+  );
+
+  const size = validHistoryPageSize(
+    filters.size ??
+    filters.pageSize
+  );
+
+  const query =
+    new URLSearchParams();
+
+  if (fromDate) {
+    query.set(
+      "fromDate",
+      fromDate
+    );
+  }
+
+  if (toDate) {
+    query.set(
+      "toDate",
+      toDate
+    );
+  }
+
+  if (vehicleId !== null) {
+    query.set(
+      "vehicleId",
+      String(vehicleId)
+    );
+  }
+
+  if (paymentMethod) {
+    query.set(
+      "paymentMethod",
+      paymentMethod
+    );
+  }
+
+  if (paymentStatus) {
+    query.set(
+      "paymentStatus",
+      paymentStatus
+    );
+  }
+
+  if (search) {
+    query.set(
+      "search",
+      search
+    );
+  }
+
+  query.set(
+    "page",
+    String(page)
+  );
+
+  query.set(
+    "size",
+    String(size)
+  );
+
+  return {
+    query,
+
+    page,
+
+    size,
+  };
+}
+
+// ==========================================
+// 9I. NEW: VALIDATE PAGINATED HISTORY RESPONSE
+//
+// Expected backend structure:
+//
+// {
+//   content: [],
+//   page: 0,
+//   size: 20,
+//   totalElements: 17,
+//   totalPages: 1,
+//   summary: {}
+// }
+//
+// Existing backend financial values remain
+// unchanged.
+//
+// Do not calculate overall financial
+// summaries from the current page alone.
+// ==========================================
+
+function validateHistoryResponse(
+  response,
+  requestedPage,
+  requestedSize
+) {
+  if (
+    !response ||
+    typeof response !== "object" ||
+    Array.isArray(response)
+  ) {
+    throw new Error(
+      "Invalid invoice history response."
+    );
+  }
+
+  const content =
+    response.content ??
+    response.invoices ??
+    response.items ??
+    response.records;
+
+  if (!Array.isArray(content)) {
+    throw new Error(
+      "Spring Boot did not return invoice history records."
+    );
+  }
+
+  const pagination =
+    response.pagination ?? {};
+
+  const page = Number(
+    response.page ??
+    response.number ??
+    response.currentPage ??
+    response.pageNumber ??
+    pagination.page ??
+    requestedPage
+  );
+
+  const size = Number(
+    response.size ??
+    response.pageSize ??
+    pagination.size ??
+    requestedSize
+  );
+
+  const rawTotalElements =
+    response.totalElements ??
+    response.totalRecords ??
+    response.totalInvoices ??
+    pagination.totalElements ??
+    pagination.totalRecords;
+
+  const rawTotalPages =
+    response.totalPages ??
+    pagination.totalPages;
+
+  if (
+    rawTotalElements == null &&
+    rawTotalPages == null
+  ) {
+    throw new Error(
+      "Invoice history pagination metadata is missing."
+    );
+  }
+
+  const totalElements =
+    rawTotalElements == null
+
+      ? null
+
+      : Number(rawTotalElements);
+
+  const totalPages =
+    rawTotalPages == null
+
+      ? Math.ceil(
+          totalElements / size
+        )
+
+      : Number(rawTotalPages);
+
+  if (
+    !Number.isSafeInteger(page) ||
+    page < 0 ||
+
+    !Number.isSafeInteger(size) ||
+    size <= 0 ||
+
+    !Number.isSafeInteger(totalPages) ||
+    totalPages < 0 ||
+
+    (
+      totalElements !== null &&
+
+      (
+        !Number.isSafeInteger(
+          totalElements
+        ) ||
+
+        totalElements < 0
+      )
+    )
+  ) {
+    throw new Error(
+      "Invalid invoice history pagination information."
+    );
+  }
+
+  if (
+    content.length > size
+  ) {
+    throw new Error(
+      "Invoice history contains more records than the returned page size."
+    );
+  }
+
+  const seenIds =
+    new Set();
+
+  const normalizedContent =
+    content.map((invoice) => {
+      if (
+        !invoice ||
+        typeof invoice !== "object" ||
+        Array.isArray(invoice)
+      ) {
+        throw new Error(
+          "Invalid saved invoice record."
+        );
+      }
+
+      const id = validBillId(
+        invoice.id ??
+        invoice.billId
+      );
+
+      if (seenIds.has(id)) {
+        throw new Error(
+          "Duplicate invoice records returned by Spring Boot."
+        );
+      }
+
+      seenIds.add(id);
+
+      return {
+        ...invoice,
+
+        id,
+
+        billId: id,
+
+        invoiceNumber:
+          invoice.invoiceNumber ||
+          `INV-${id}`,
+
+        customerName:
+          invoice.customerName ??
+          invoice.shopName ??
+          "",
+
+        totalAmount:
+          invoice.totalAmount ??
+          invoice.billTotal,
+      };
+    });
+
+  return {
+    ...response,
+
+    content:
+      normalizedContent,
+
+    page,
+
+    size,
+
+    totalElements,
+
+    totalPages,
+
+    summary:
+      response.summary ?? {},
+  };
 }
 
 // ==========================================
@@ -498,64 +1167,53 @@ export const salesBillingApi = {
   // EXISTING: GET BILLABLE PRODUCTS
   //
   // GET /api/sales/bills/products
+  //
+  // Current wholesale prices are obtained
+  // from the backend.
   // ========================================
 
-  getProducts() {
+  getProducts(
+    { signal } = {}
+  ) {
     return request(
-      "/api/sales/bills/products"
+      "/api/sales/bills/products",
+
+      {
+        method: "GET",
+
+        cache: "no-store",
+
+        signal,
+      }
     );
   },
 
   // ========================================
-  // GET GROUPED VEHICLE BATCH INVENTORY
+  // EXISTING: GET GROUPED VEHICLE
+  // BATCH INVENTORY
   //
-  // GET /api/sales/vehicles/{vehicleId}/batch-inventory
+  // GET
+  // /api/sales/vehicles/{vehicleId}/batch-inventory
   //
-  // Used by:
-  // SalesBillingPanel.jsx
-  //
-  // Returns:
-  //
-  // [
-  //   {
-  //     vehicleStockId,
-  //     productId,
-  //     productName,
-  //     size,
-  //     flavour,
-  //     totalQuantity,
-  //     availableQuantity,
-  //     batches: [
-  //       {
-  //         vehicleBatchStockId,
-  //         batchNumber,
-  //         quantity,
-  //         reservedQuantity,
-  //         availableQuantity
-  //       }
-  //     ]
-  //   }
-  // ]
-  //
-  // Batch eligibility is determined
-  // from available stock quantities.
-  //
-  // No batch approval-status field
-  // is required in this response.
-  //
-  // Batch availability is verified again
-  // by the backend when saving the bill.
+  // Existing response preserved.
   // ========================================
 
-  async getBatchInventory(vehicleId) {
+  async getBatchInventory(
+    vehicleId,
+    { signal } = {}
+  ) {
     const id =
       validVehicleId(vehicleId);
 
     const result = await request(
       `/api/sales/vehicles/${id}/batch-inventory`,
+
       {
         method: "GET",
+
         cache: "no-store",
+
+        signal,
       }
     );
 
@@ -574,38 +1232,17 @@ export const salesBillingApi = {
   //
   // POST /api/sales/bills
   //
-  // BATCH-AWARE BILLING
+  // Existing request payload preserved.
   //
-  // Supports:
-  // CASH
-  // CREDIT
-  // BANK_TRANSFER
-  // CHEQUE
+  // Optional expectedPrice values are
+  // passed through without replacement.
   //
-  // Each bill item includes:
+  // Existing receipt-key retry protection
+  // remains controlled by the caller
+  // and Spring Boot.
   //
-  // productId
-  // flavour
-  // vehicleBatchStockId
-  // quantity
-  //
-  // IMPORTANT:
-  //
-  // The backend must atomically:
-  //
-  // 1. Validate the selected lorry.
-  // 2. Validate selected production batches.
-  // 3. Validate available batch quantities.
-  // 4. Save the invoice.
-  // 5. Deduct aggregate vehicle stock.
-  // 6. Deduct individual batch stock.
-  // 7. Save bill-to-batch traceability.
-  //
-  // No batch approval-status field
-  // is included in the request.
-  //
-  // A receipt key must remain stable when
-  // retrying an uncertain request.
+  // No invoice history record is separately
+  // inserted by this function.
   // ========================================
 
   createBill(payload) {
@@ -625,13 +1262,15 @@ export const salesBillingApi = {
 
     return request(
       "/api/sales/bills",
+
       {
         method: "POST",
 
         body: JSON.stringify({
           ...payload,
 
-          items: validatedItems,
+          items:
+            validatedItems,
         }),
       }
     );
@@ -642,37 +1281,223 @@ export const salesBillingApi = {
   //
   // GET /api/sales/bills/{billId}
   //
-  // The backend returns the saved
-  // batch number for each invoice item.
+  // UPDATED:
+  //
+  // Optional AbortController signal.
+  //
+  // Used by:
+  // SalesBillingPanel.jsx
+  // Direct Payments
+  // SalesInvoiceDetails.jsx
+  // salesInvoicePdf.js
+  //
+  // Original unit prices and saved batch
+  // numbers remain unchanged.
+  // ========================================
+
+  getBill(
+    billId,
+    { signal } = {}
+  ) {
+    const id =
+      validBillId(billId);
+
+    return request(
+      `/api/sales/bills/${id}`,
+
+      {
+        method: "GET",
+
+        cache: "no-store",
+
+        signal,
+      }
+    );
+  },
+
+  // ========================================
+  // NEW: GET HISTORICAL SALES INVOICES
+  //
+  // GET /api/sales/bills/history
+  //
+  // Includes:
+  //
+  // CASH invoices
+  // CREDIT invoices
+  // BANK_TRANSFER invoices
+  // CHEQUE invoices
+  //
+  // Includes fully paid and outstanding
+  // invoices from previous vehicle sessions.
+  //
+  // Spring Boot verifies invoice ownership.
+  //
+  // This method does not require a new
+  // sales invoice or a stock deduction.
   //
   // Example:
   //
-  // {
-  //   id: 12,
-  //   items: [
-  //     {
-  //       productId: "4l-bag",
-  //       flavour: "Chocolate",
-  //       batchNumber: "055",
-  //       vehicleBatchStockId: 41,
-  //       quantity: 1
-  //     }
-  //   ]
-  // }
-  //
-  // No change to the existing endpoint.
+  // salesBillingApi.getInvoiceHistory({
+  //   fromDate: "2026-12-01",
+  //   toDate: "2026-12-11",
+  //   vehicleId: 2,
+  //   paymentMethod: "CREDIT",
+  //   page: 0,
+  //   size: 20
+  // });
   // ========================================
 
-  getBill(billId) {
-    return request(
-      `/api/sales/bills/${
-        validBillId(billId)
-      }`,
+  async getInvoiceHistory(
+    filters = {},
+    options = {}
+  ) {
+    const {
+      query,
+      page,
+      size,
+    } = buildHistoryQuery(filters);
+
+    const response = await request(
+      `/api/sales/bills/history?${query.toString()}`,
+
       {
         method: "GET",
+
         cache: "no-store",
+
+        signal:
+          options.signal ??
+          filters.signal,
       }
     );
+
+    return validateHistoryResponse(
+      response,
+      page,
+      size
+    );
+  },
+
+  // ========================================
+  // NEW: COMPATIBILITY ALIAS
+  //
+  // Used if an existing component imports
+  // getBillHistory rather than
+  // getInvoiceHistory.
+  // ========================================
+
+  getBillHistory(
+    filters = {},
+    options = {}
+  ) {
+    return salesBillingApi.getInvoiceHistory(
+      filters,
+      options
+    );
+  },
+
+  // ========================================
+  // NEW: INVOICE HISTORY ALIAS
+  // ========================================
+
+  getSalesInvoiceHistory(
+    filters = {},
+    options = {}
+  ) {
+    return salesBillingApi.getInvoiceHistory(
+      filters,
+      options
+    );
+  },
+
+  // ========================================
+  // NEW: RETRIEVE SAVED INVOICE DETAILS
+  //
+  // Alias for existing getBill().
+  //
+  // Does not create a separate endpoint.
+  // ========================================
+
+  getInvoiceDetails(
+    billId,
+    options = {}
+  ) {
+    return salesBillingApi.getBill(
+      billId,
+      options
+    );
+  },
+
+  // ========================================
+  // EXISTING: GET ALL DIRECT PAYMENT INVOICES
+  //
+  // GET /api/sales/bills/direct-invoices
+  //
+  // Preserve automatic Direct Payments
+  // invoice listing.
+  //
+  // Previously confirmed payment invoices
+  // must remain visible.
+  //
+  // Payment eligibility remains controlled
+  // by SalesBillPaymentService.
+  //
+  // Do not filter out zero-balance invoices.
+  // ========================================
+
+  async getDirectPaymentInvoices(
+    { signal } = {}
+  ) {
+    const result = await request(
+      "/api/sales/bills/direct-invoices",
+
+      {
+        method: "GET",
+
+        cache: "no-store",
+
+        signal,
+      }
+    );
+
+    if (!Array.isArray(result)) {
+      throw new Error(
+        "Invalid direct sales invoices response " +
+        "from Spring Boot."
+      );
+    }
+
+    for (const invoice of result) {
+      if (
+        !invoice ||
+
+        typeof invoice !== "object" ||
+
+        Array.isArray(invoice)
+      ) {
+        throw new Error(
+          "Invalid direct sales invoice record " +
+          "received from Spring Boot."
+        );
+      }
+
+      try {
+        validBillId(
+          invoice.id
+        );
+
+      } catch {
+        throw new Error(
+          "A direct sales invoice contains " +
+          "an invalid invoice ID."
+        );
+      }
+    }
+
+    // Preserve financial values and proof
+    // status exactly as returned by Spring Boot.
+
+    return result;
   },
 
   // ========================================
@@ -680,7 +1505,10 @@ export const salesBillingApi = {
   //
   // POST /api/sales/bills/{billId}/cash
   //
-  // Used during initial billing.
+  // Existing request body and arguments
+  // remain unchanged.
+  //
+  // No new receipt key is generated here.
   // ========================================
 
   receiveCash(
@@ -692,11 +1520,13 @@ export const salesBillingApi = {
       `/api/sales/bills/${encodeURIComponent(
         billId
       )}/cash`,
+
       {
         method: "POST",
 
         body: JSON.stringify({
           amount,
+
           receiptKey,
         }),
       }
@@ -708,17 +1538,22 @@ export const salesBillingApi = {
   //
   // GET /api/sales/bills/credit-balances
   //
-  // Returns only outstanding direct-sales
-  // CREDIT invoices belonging to the
-  // authenticated Sales Manager.
+  // Returns outstanding owned CREDIT
+  // invoices from the existing backend.
   // ========================================
 
-  async getCreditBalances() {
+  async getCreditBalances(
+    { signal } = {}
+  ) {
     const result = await request(
       "/api/sales/bills/credit-balances",
+
       {
         method: "GET",
+
         cache: "no-store",
+
+        signal,
       }
     );
 
@@ -737,8 +1572,8 @@ export const salesBillingApi = {
   //
   // POST /api/sales/bills/{billId}/collections
   //
-  // Retains the original request format
-  // and validation.
+  // Existing validation and request
+  // format remain unchanged.
   // ========================================
 
   collectCreditCash(
@@ -757,96 +1592,94 @@ export const salesBillingApi = {
 
     return request(
       `/api/sales/bills/${id}/collections`,
+
       {
         method: "POST",
 
         body: JSON.stringify({
-          amount: validCashAmount,
-          receiptKey: key,
+          amount:
+            validCashAmount,
+
+          receiptKey:
+            key,
         }),
       }
     );
   },
 
   // ========================================
-  // GET COMPANY BANK DETAILS
+  // EXISTING: GET COMPANY BANK DETAILS
   //
   // GET /api/sales/bills/company-bank-details
   //
-  // Returns:
-  // accountName
-  // bankName
-  // branch
-  // accountNumber
-  // chequePayeeName
-  //
-  // Used by:
-  // DirectBankTransferPayment.jsx
-  // DirectChequePayment.jsx
+  // Bank account details are retrieved
+  // from backend configuration.
   // ========================================
 
-  getCompanyBankDetails() {
+  getCompanyBankDetails(
+    { signal } = {}
+  ) {
     return request(
       "/api/sales/bills/company-bank-details",
+
       {
         method: "GET",
+
         cache: "no-store",
+
+        signal,
       }
     );
   },
 
   // ========================================
-  // GET DIRECT SALES PAYMENT DETAILS
+  // EXISTING: GET DIRECT SALES PAYMENTS
   //
   // GET /api/sales/bills/{billId}/payments
   //
-  // Returns:
-  // billId
-  // totalAmount
-  // confirmedPaid
-  // confirmedNonCash
-  // remainingBalance
-  // payments[]
+  // Existing payment details preserved.
   //
-  // Payment status examples:
-  // PENDING_REVIEW
-  // APPROVED
-  // CONFIRMED
-  // REJECTED
-  //
-  // These are PAYMENT statuses and
-  // are unrelated to production batches.
+  // Optional request cancellation supports
+  // Invoice History details.
   // ========================================
 
-  getBillPayments(billId) {
+  getBillPayments(
+    billId,
+    { signal } = {}
+  ) {
     const id =
       validBillId(billId);
 
     return request(
       `/api/sales/bills/${id}/payments`,
+
       {
         method: "GET",
+
         cache: "no-store",
+
+        signal,
       }
     );
   },
 
   // ========================================
-  // SUBMIT BANK TRANSFER SLIP
+  // EXISTING: SUBMIT BANK TRANSFER SLIP
   //
   // POST /api/sales/bills/{billId}/bank-slip
   //
   // Required FormData:
+  //
   // receiptKey
   // amount
   // transferReference
   // file
   //
-  // IMPORTANT:
-  // Bank transfer must equal FULL invoice.
+  // Existing validation, file restrictions
+  // and request body preserved.
   //
-  // Spring Boot must reject partial
-  // transfers and duplicate payments.
+  // Admin verification is not performed
+  // by the Sales Manager.
   // ========================================
 
   submitBankSlip(
@@ -898,20 +1731,24 @@ export const salesBillingApi = {
 
     return request(
       `/api/sales/bills/${id}/bank-slip`,
+
       {
         method: "POST",
+
         body: formData,
+
         cache: "no-store",
       }
     );
   },
 
   // ========================================
-  // SUBMIT CHEQUE PHOTOGRAPH
+  // EXISTING: SUBMIT CHEQUE PHOTOGRAPH
   //
   // POST /api/sales/bills/{billId}/cheque
   //
   // Required FormData:
+  //
   // receiptKey
   // amount
   // chequeNumber
@@ -919,7 +1756,8 @@ export const salesBillingApi = {
   // chequeDate
   // file
   //
-  // Cheque must equal full invoice total.
+  // Existing Admin cheque approval and
+  // clearance functionality preserved.
   // ========================================
 
   submitCheque(
@@ -993,9 +1831,12 @@ export const salesBillingApi = {
 
     return request(
       `/api/sales/bills/${id}/cheque`,
+
       {
         method: "POST",
+
         body: formData,
+
         cache: "no-store",
       }
     );
@@ -1004,11 +1845,16 @@ export const salesBillingApi = {
   // ========================================
   // EXISTING: GET WHOLESALE PRODUCT PRICES
   //
-  // PUBLIC ENDPOINT
-  //
   // GET /api/wholesale/prices
   //
-  // No JWT required.
+  // Original direct fetch behaviour
+  // preserved as requested.
+  //
+  // Note:
+  // This path requires authentication
+  // under the supplied SecurityConfig.java.
+  // Existing behaviour is intentionally
+  // not changed as part of invoice history.
   // ========================================
 
   getWholesalePrices() {

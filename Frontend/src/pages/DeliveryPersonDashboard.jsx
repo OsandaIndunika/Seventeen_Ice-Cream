@@ -1,4 +1,3 @@
-
 import React, {
   useCallback,
   useEffect,
@@ -23,22 +22,21 @@ import {
   UserRound,
   CreditCard,
   Store,
+  IceCreamCone,
+  Sparkles,
 } from "lucide-react";
 
 // ==========================================
-// NEW IMPORT
+// EXISTING MANUAL SHOP VISITS COMPONENT
 //
-// Manual shop visit registration,
-// GPS pin selection and saved shops map.
-//
-// Ensure DeliveryShopVisits.jsx exists
-// in the same folder as this dashboard.
+// Shop visit registration, GPS pin selection
+// and saved shops map remain unchanged.
 // ==========================================
 
 import DeliveryShopVisits from "../components/DeliveryShopVisits";
 
 // ==========================================
-// API CONFIGURATION
+// EXISTING API CONFIGURATION
 // ==========================================
 
 const API_URL = (
@@ -62,7 +60,63 @@ const REFRESH_INTERVAL = 5000;
 const GPS_INTERVAL = 30000;
 
 // ==========================================
-// SESSION HELPERS
+// UPDATED: HOMEPAGE THEME BUTTON STYLES
+//
+// Uses the same colour palette as Home.jsx.
+//
+// Navy Blue:  #17265B
+// Royal Blue: #3654FF
+// Deep Blue:  #233BC8
+// Light Blue: #EAF0FF
+// Cream:      #FFF9F3
+// ==========================================
+
+const primaryButtonClass =
+  "inline-flex items-center justify-center gap-2 " +
+  "rounded-full bg-gradient-to-r " +
+  "from-[#3654FF] to-[#233BC8] " +
+  "px-5 py-3 text-sm font-bold text-white " +
+  "shadow-[0_8px_24px_rgba(54,84,255,0.18)] " +
+  "transition duration-300 " +
+  "hover:from-[#233BC8] hover:to-[#17265B] " +
+  "focus-visible:outline-none " +
+  "focus-visible:ring-2 focus-visible:ring-[#3654FF] " +
+  "focus-visible:ring-offset-2 " +
+  "disabled:cursor-not-allowed disabled:opacity-50";
+
+const secondaryButtonClass =
+  "inline-flex items-center justify-center gap-2 " +
+  "rounded-full border border-[#D4DFFF] " +
+  "bg-white px-5 py-3 text-sm font-bold " +
+  "text-[#3654FF] shadow-sm transition " +
+  "hover:border-[#3654FF] hover:bg-[#EDF1FF] " +
+  "focus-visible:outline-none " +
+  "focus-visible:ring-2 focus-visible:ring-[#3654FF] " +
+  "disabled:cursor-not-allowed disabled:opacity-50";
+
+// ==========================================
+// EXISTING PRODUCT SIZE FALLBACK
+//
+// Backend product size receives priority.
+//
+// These fallback values do not modify
+// product quantities, prices or subtotals.
+// ==========================================
+
+const PRODUCT_SIZE_FALLBACK = Object.freeze({
+  "500ml-tub": "500ml",
+  "1l-tub": "1 Litre",
+  "2l-tub": "2 Litres",
+  "4l-bag": "4 Litres",
+  "ice-cream-cup": "80ml",
+  "80ml-cup": "80ml",
+  "popsicle": "1 piece",
+  "ice-packet": "1 packet",
+  "yoghurt-drink": "1 bottle",
+});
+
+// ==========================================
+// EXISTING SESSION HELPERS
 // ==========================================
 
 function readSession(key) {
@@ -101,7 +155,10 @@ function currentUser() {
 }
 
 // ==========================================
-// API REQUEST HELPER
+// EXISTING API REQUEST HELPER
+//
+// API communication and authentication
+// remain unchanged.
 // ==========================================
 
 async function request(
@@ -199,7 +256,7 @@ async function request(
 }
 
 // ==========================================
-// FORMATTING HELPERS
+// EXISTING FORMATTING HELPERS
 // ==========================================
 
 function money(value) {
@@ -257,7 +314,63 @@ function normalizeStatus(value) {
 }
 
 // ==========================================
-// GPS VALIDATION
+// EXISTING GET ORDER ITEM PRODUCT SIZE
+//
+// Actual backend size receives priority.
+//
+// Known product identifier fallback is
+// used only when necessary.
+// ==========================================
+
+function getProductSize(item) {
+  if (
+    !item ||
+    typeof item !== "object"
+  ) {
+    return "Not available";
+  }
+
+  const possibleSizes = [
+    item.size,
+    item.productSize,
+    item.product_size,
+    item.product?.size,
+  ];
+
+  for (const value of possibleSizes) {
+    if (
+      typeof value === "string" &&
+      value.trim() !== ""
+    ) {
+      return value.trim();
+    }
+  }
+
+  const productId = String(
+    item.productId ??
+    item.product_id ??
+    item.product?.id ??
+    ""
+  )
+    .trim()
+    .toLowerCase();
+
+  if (
+    Object.prototype.hasOwnProperty.call(
+      PRODUCT_SIZE_FALLBACK,
+      productId
+    )
+  ) {
+    return PRODUCT_SIZE_FALLBACK[
+      productId
+    ];
+  }
+
+  return "Not available";
+}
+
+// ==========================================
+// EXISTING GPS VALIDATION
 // ==========================================
 
 function hasValidGps(
@@ -274,6 +387,7 @@ function hasValidGps(
   }
 
   const lat = Number(latitude);
+
   const lng = Number(longitude);
 
   return (
@@ -287,7 +401,7 @@ function hasValidGps(
 }
 
 // ==========================================
-// ORDER LOCATION HELPERS
+// EXISTING ORDER LOCATION HELPERS
 // ==========================================
 
 function getOrderId(order) {
@@ -369,9 +483,11 @@ function hasDestination(order) {
 }
 
 // ==========================================
-// MERGE DELIVERY ORDERS WITH SHOP LOCATIONS
+// EXISTING MERGE DELIVERY ORDERS
+// WITH SHOP LOCATIONS
 //
-// EXISTING FUNCTIONALITY PRESERVED
+// Product items, saved quantities,
+// prices and subtotals remain unchanged.
 // ==========================================
 
 function mergeOrdersWithLocations(
@@ -437,7 +553,45 @@ function mergeOrdersWithLocations(
 }
 
 // ==========================================
-// STATUS BADGE
+// UPDATED: HOMEPAGE STYLE SECTION LABEL
+//
+// Decorative styling only.
+// ==========================================
+
+function SectionLabel({
+  children,
+  icon: Icon = Sparkles,
+}) {
+  return (
+    <div className="inline-flex items-center gap-2 rounded-full border border-[#DCE6FF] bg-white/90 px-4 py-2 shadow-sm">
+
+      <Icon
+        size={15}
+        className="text-[#3654FF]"
+      />
+
+      <span className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-[#3654FF] sm:text-xs">
+
+        {children}
+
+      </span>
+
+    </div>
+  );
+}
+
+// ==========================================
+// UPDATED: STATUS BADGE STYLING
+//
+// Existing delivery status rules preserved.
+//
+// Semantic colours retained for:
+//
+// - Waiting
+// - Processing
+// - On the Way
+// - Delivered
+// - Cancelled
 // ==========================================
 
 function StatusBadge({ status }) {
@@ -446,41 +600,47 @@ function StatusBadge({ status }) {
 
   const styles = {
     WAITING:
-      "bg-gray-100 text-gray-700",
+      "border-slate-200 bg-slate-100 text-slate-700",
 
     PROCESSING:
-      "bg-blue-100 text-blue-700",
+      "border-[#DCE6FF] bg-[#EAF0FF] text-[#233BC8]",
 
     ON_THE_WAY:
-      "bg-amber-100 text-amber-700",
+      "border-amber-200 bg-amber-50 text-amber-700",
 
     DELIVERED:
-      "bg-green-100 text-green-700",
+      "border-green-200 bg-green-50 text-green-700",
 
     CANCELLED:
-      "bg-red-100 text-red-700",
+      "border-red-200 bg-red-50 text-red-700",
   };
 
   return (
     <span
       className={
-        "rounded-full px-3 py-1 text-xs font-bold " +
+        "inline-flex items-center rounded-full " +
+        "border px-3.5 py-1.5 text-xs font-bold " +
         (
           styles[displayStatus] ||
-          "bg-gray-100 text-gray-700"
+          "border-slate-200 bg-slate-100 text-slate-700"
         )
       }
     >
+
       {displayStatus.replaceAll(
         "_",
         " "
       )}
+
     </span>
   );
 }
 
 // ==========================================
-// STATISTICS CARD
+// UPDATED: HOMEPAGE THEMED STATISTICS CARD
+//
+// Existing statistics are unchanged.
+// Only card appearance is modified.
 // ==========================================
 
 function StatCard({
@@ -489,29 +649,77 @@ function StatCard({
   count,
 }) {
   return (
-    <div className="rounded-2xl bg-white p-5 shadow-sm">
-      <Icon
-        size={23}
-        className="text-[#3654FF]"
+    <div className="group relative overflow-hidden rounded-[26px] border border-[#E5EAF5] bg-white p-5 shadow-[0_8px_28px_rgba(23,38,91,0.06)] transition duration-300 hover:border-[#B8C6FF] hover:shadow-md sm:p-6">
+
+      {/* DECORATIVE BACKGROUND */}
+
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -right-8 -top-8 h-28 w-28 rounded-full bg-[#EAF0FF]/70"
       />
 
-      <p className="mt-3 text-sm text-gray-500">
-        {title}
-      </p>
+      <div className="relative">
 
-      <h3 className="text-3xl font-bold text-[#17265B]">
-        {count}
-      </h3>
+        <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-[#EAF0FF] to-[#DCE6FF] text-[#3654FF] sm:h-14 sm:w-14">
+
+          <Icon
+            size={25}
+            strokeWidth={1.8}
+          />
+
+        </div>
+
+        <p className="mt-5 text-xs font-semibold text-gray-500 sm:text-sm">
+
+          {title}
+
+        </p>
+
+        <h3 className="mt-2 text-3xl font-extrabold text-[#17265B] sm:text-4xl">
+
+          {count}
+
+        </h3>
+
+        <div
+          aria-hidden="true"
+          className="mt-4 h-1 w-12 rounded-full bg-gradient-to-r from-[#3654FF] to-[#DCE6FF]"
+        />
+
+      </div>
+
     </div>
   );
 }
 
 // ==========================================
-// MAIN DASHBOARD
+// MAIN DELIVERY PERSON DASHBOARD
+//
+// Functional logic remains unchanged.
+//
+// Updated:
+//
+// 1. Seventeen Ice Cream branding.
+// 2. Homepage blue gradient header.
+// 3. Cream and light blue background.
+// 4. Vehicle information card styling.
+// 5. Statistics card appearance.
+// 6. Delivery navigation tabs.
+// 7. Order filter styling.
+// 8. Wholesale order cards.
+// 9. Product table styling.
+// 10. Payment information styling.
+// 11. Delivery action button appearance.
+//
+// Existing API endpoints, authentication,
+// GPS tracking and order status operations
+// remain unchanged.
 // ==========================================
 
 export default function DeliveryPersonDashboard() {
-  const navigate = useNavigate();
+
+  const navigate =
+    useNavigate();
 
   // ========================================
   // EXISTING STATE
@@ -547,15 +755,7 @@ export default function DeliveryPersonDashboard() {
     useState("ALL");
 
   // ========================================
-  // NEW: DASHBOARD SECTION STATE
-  //
-  // ORDERS:
-  // Existing wholesale delivery orders.
-  //
-  // SHOP_VISITS:
-  // Manually registered shop visits.
-  //
-  // The default page remains ORDERS.
+  // EXISTING DASHBOARD SECTION STATE
   // ========================================
 
   const [
@@ -567,9 +767,11 @@ export default function DeliveryPersonDashboard() {
   // EXISTING REFS
   // ========================================
 
-  const gpsRef = useRef(null);
+  const gpsRef =
+    useRef(null);
 
-  const mounted = useRef(false);
+  const mounted =
+    useRef(false);
 
   const actionBusy =
     useRef(false);
@@ -578,9 +780,9 @@ export default function DeliveryPersonDashboard() {
     useRef(null);
 
   // ========================================
-  // LOAD ORDERS AND LOCATIONS
+  // EXISTING LOAD ORDERS AND LOCATIONS
   //
-  // EXISTING FUNCTIONALITY PRESERVED
+  // No changes to request logic.
   // ========================================
 
   const loadOrders = useCallback(
@@ -611,6 +813,7 @@ export default function DeliveryPersonDashboard() {
       try {
         const results =
           await Promise.allSettled([
+
             request(
               `${CLAIM_API}/orders`,
               "GET",
@@ -624,6 +827,7 @@ export default function DeliveryPersonDashboard() {
               null,
               controller.signal
             ),
+
           ]);
 
         if (
@@ -694,7 +898,9 @@ export default function DeliveryPersonDashboard() {
         if (showError) {
           setError("");
         }
+
       } catch (err) {
+
         if (
           err.name !== "AbortError" &&
           mounted.current &&
@@ -705,7 +911,9 @@ export default function DeliveryPersonDashboard() {
             "Unable to load delivery orders."
           );
         }
+
       } finally {
+
         if (
           orderRequestRef.current ===
           controller
@@ -714,21 +922,26 @@ export default function DeliveryPersonDashboard() {
         }
 
         if (mounted.current) {
+
           setLoading(false);
+
           setRefreshing(false);
         }
       }
     },
+
     []
   );
 
   // ========================================
-  // INITIALIZE SELECTED VEHICLE
+  // EXISTING INITIALIZE SELECTED VEHICLE
   //
-  // EXISTING FUNCTIONALITY PRESERVED
+  // Authentication and vehicle selection
+  // routes remain unchanged.
   // ========================================
 
   useEffect(() => {
+
     mounted.current = true;
 
     let active = true;
@@ -739,7 +952,9 @@ export default function DeliveryPersonDashboard() {
     let pollingInterval = null;
 
     async function initialize() {
+
       if (!getToken()) {
+
         navigate("/login", {
           replace: true,
         });
@@ -748,6 +963,7 @@ export default function DeliveryPersonDashboard() {
       }
 
       try {
+
         const selected =
           await request(
             `${VEHICLE_API}/selected`,
@@ -761,6 +977,7 @@ export default function DeliveryPersonDashboard() {
         }
 
         if (!selected?.vehicleId) {
+
           sessionStorage.removeItem(
             VEHICLE_KEY
           );
@@ -788,24 +1005,26 @@ export default function DeliveryPersonDashboard() {
           return;
         }
 
-        // Wholesale order polling remains active
-        // while either dashboard tab is selected.
-        //
-        // Manual shop visits do not interfere
-        // with order polling.
+        // Existing wholesale order polling.
+        // Remains active under both dashboard
+        // sections.
 
         pollingInterval = setInterval(
           () => {
+
             if (
               document.visibilityState ===
               "visible"
             ) {
               loadOrders(false, false);
             }
+
           },
           REFRESH_INTERVAL
         );
+
       } catch (err) {
+
         if (
           !active ||
           err.name === "AbortError"
@@ -814,6 +1033,7 @@ export default function DeliveryPersonDashboard() {
         }
 
         setError(err.message);
+
         setLoading(false);
       }
     }
@@ -821,6 +1041,7 @@ export default function DeliveryPersonDashboard() {
     initialize();
 
     return () => {
+
       active = false;
 
       mounted.current = false;
@@ -836,34 +1057,36 @@ export default function DeliveryPersonDashboard() {
       if (
         orderRequestRef.current
       ) {
+
         orderRequestRef.current.abort();
 
         orderRequestRef.current =
           null;
       }
     };
+
   }, [
     navigate,
     loadOrders,
   ]);
 
   // ========================================
-  // GPS LOCATION TRACKING
+  // EXISTING GPS LOCATION TRACKING
   //
-  // EXISTING FUNCTIONALITY PRESERVED
+  // GPS coordinates are sent using the
+  // existing API every 30 seconds.
   //
-  // This tracks the selected delivery vehicle.
-  //
-  // Manual shop visits use their own GPS
-  // capture inside DeliveryShopVisits.jsx.
+  // No changes to GPS functionality.
   // ========================================
 
   useEffect(() => {
+
     if (!vehicle?.vehicleId) {
       return;
     }
 
     if (!navigator.geolocation) {
+
       setGpsStatus(
         "GPS is not supported by this browser."
       );
@@ -872,10 +1095,13 @@ export default function DeliveryPersonDashboard() {
     }
 
     let active = true;
+
     let pending = false;
 
     async function sendLocation(position) {
+
       const coordinates = {
+
         latitude:
           position.coords.latitude,
 
@@ -887,6 +1113,7 @@ export default function DeliveryPersonDashboard() {
         coordinates;
 
       try {
+
         await request(
           `${VEHICLE_API}/location`,
           "POST",
@@ -894,22 +1121,29 @@ export default function DeliveryPersonDashboard() {
         );
 
         if (active) {
+
           setGpsStatus(
             "GPS connected"
           );
         }
+
       } catch (err) {
+
         if (active) {
+
           setGpsStatus(
             `GPS update failed: ${err.message}`
           );
         }
+
       } finally {
+
         pending = false;
       }
     }
 
     function updateGps() {
+
       if (
         !active ||
         pending
@@ -920,9 +1154,13 @@ export default function DeliveryPersonDashboard() {
       pending = true;
 
       navigator.geolocation.getCurrentPosition(
+
         (position) => {
+
           if (!active) {
+
             pending = false;
+
             return;
           }
 
@@ -930,7 +1168,9 @@ export default function DeliveryPersonDashboard() {
         },
 
         (err) => {
+
           if (active) {
+
             setGpsStatus(
               `Location unavailable: ${err.message}`
             );
@@ -944,6 +1184,7 @@ export default function DeliveryPersonDashboard() {
           maximumAge: 10000,
           timeout: 20000,
         }
+
       );
     }
 
@@ -955,23 +1196,24 @@ export default function DeliveryPersonDashboard() {
     );
 
     return () => {
+
       active = false;
 
       clearInterval(
         interval
       );
     };
+
   }, [
     vehicle?.vehicleId,
   ]);
 
   // ========================================
-  // OPEN GOOGLE MAPS ROUTE
-  //
-  // EXISTING WHOLESALE FEATURE PRESERVED
+  // EXISTING OPEN GOOGLE MAPS ROUTE
   // ========================================
 
   function openRoute(order) {
+
     const {
       latitude,
       longitude,
@@ -988,12 +1230,17 @@ export default function DeliveryPersonDashboard() {
         longitude
       )
     ) {
+
       destination =
         `${Number(latitude)},` +
         `${Number(longitude)}`;
+
     } else if (address) {
+
       destination = address;
+
     } else {
+
       setError(
         `Order #${getOrderId(order)} has no saved ` +
         "delivery address or GPS coordinates."
@@ -1004,10 +1251,15 @@ export default function DeliveryPersonDashboard() {
 
     const params =
       new URLSearchParams({
+
         api: "1",
+
         destination,
+
         travelmode: "driving",
+
         dir_action: "navigate",
+
       });
 
     const currentLocation =
@@ -1020,6 +1272,7 @@ export default function DeliveryPersonDashboard() {
         currentLocation.longitude
       )
     ) {
+
       params.set(
         "origin",
         `${currentLocation.latitude},` +
@@ -1040,8 +1293,11 @@ export default function DeliveryPersonDashboard() {
       );
 
     if (opened) {
+
       opened.opener = null;
+
     } else {
+
       window.location.assign(
         mapsUrl
       );
@@ -1049,15 +1305,17 @@ export default function DeliveryPersonDashboard() {
   }
 
   // ========================================
-  // CLAIM / UPDATE ORDER STATUS
+  // EXISTING CLAIM / UPDATE ORDER STATUS
   //
-  // EXISTING WHOLESALE FEATURE PRESERVED
+  // Claim, on-the-way and delivered
+  // operations remain unchanged.
   // ========================================
 
   async function updateOrder(
     orderId,
     action
   ) {
+
     if (actionBusy.current) {
       return;
     }
@@ -1069,20 +1327,25 @@ export default function DeliveryPersonDashboard() {
     setError("");
 
     try {
+
       await request(
         `${CLAIM_API}/orders/${orderId}/${action}`,
         "POST"
       );
 
       await loadOrders(true);
+
     } catch (err) {
+
       setError(err.message);
 
       await loadOrders(
         false,
         false
       );
+
     } finally {
+
       actionBusy.current = false;
 
       setBusyId(null);
@@ -1090,12 +1353,11 @@ export default function DeliveryPersonDashboard() {
   }
 
   // ========================================
-  // CHANGE VEHICLE
-  //
-  // EXISTING FUNCTIONALITY PRESERVED
+  // EXISTING CHANGE VEHICLE
   // ========================================
 
   async function changeVehicle() {
+
     if (actionBusy.current) {
       return;
     }
@@ -1103,6 +1365,7 @@ export default function DeliveryPersonDashboard() {
     actionBusy.current = true;
 
     try {
+
       await request(
         `${VEHICLE_API}/selection`,
         "DELETE"
@@ -1118,20 +1381,23 @@ export default function DeliveryPersonDashboard() {
           replace: true,
         }
       );
+
     } catch (err) {
+
       setError(err.message);
+
     } finally {
+
       actionBusy.current = false;
     }
   }
 
   // ========================================
-  // LOGOUT
-  //
-  // EXISTING FUNCTIONALITY PRESERVED
+  // EXISTING LOGOUT
   // ========================================
 
   function logout() {
+
     sessionStorage.removeItem(
       AUTH_KEY
     );
@@ -1153,9 +1419,7 @@ export default function DeliveryPersonDashboard() {
   }
 
   // ========================================
-  // STATISTICS
-  //
-  // EXISTING WHOLESALE STATISTICS PRESERVED
+  // EXISTING STATISTICS
   // ========================================
 
   const countStatus = (target) =>
@@ -1202,832 +1466,1526 @@ export default function DeliveryPersonDashboard() {
     );
 
   // ========================================
-  // NEW: SELECTED VEHICLE NUMBER
+  // EXISTING SELECTED VEHICLE NUMBER
   //
   // Passed to DeliveryShopVisits.jsx.
-  //
-  // That component saves it along with
-  // manually registered shop details.
   // ========================================
 
   const selectedVehicleNumber =
     vehicle?.vehicleNumber || "";
 
   // ========================================
-  // RENDER DASHBOARD
+  // UPDATED MAIN DASHBOARD RENDER
+  //
+  // Homepage theme applied.
   // ========================================
 
   return (
-    <div className="min-h-screen bg-[#FFF9F3]">
+
+    <div className="min-h-screen bg-[#FFF9F3] text-[#17265B]">
 
       {/* ======================================
-          HEADER - PRESERVED
+          UPDATED: BRAND HEADER
+
+          Uses the same blue gradient as
+          the homepage FinalCTASection and
+          wholesale order summary header.
       ====================================== */}
 
-      <header className="border-b bg-white">
+      <header className="relative isolate overflow-hidden border-b border-[#DCE6FF] bg-gradient-to-r from-[#17265B] via-[#233BC8] to-[#3654FF] text-white shadow-sm">
 
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-5 py-5">
+        {/* DECORATIVE HEADER BACKGROUND */}
 
-          <div className="flex items-center gap-3">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 overflow-hidden"
+        >
 
-            <div className="rounded-xl bg-[#3654FF] p-3 text-white">
-              <Truck size={26} />
+          <div className="absolute -left-20 -top-32 h-64 w-64 rounded-full bg-[#8195FF]/20 blur-3xl" />
+
+          <div className="absolute -right-20 -bottom-36 h-72 w-72 rounded-full bg-[#DCE6FF]/20 blur-3xl" />
+
+        </div>
+
+        <div className="relative mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-5 px-5 py-5 sm:px-6 lg:px-10">
+
+          {/* COMPANY BRANDING */}
+
+          <div className="flex items-center gap-4">
+
+            <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-white/20 bg-white/10 shadow-sm backdrop-blur-sm">
+
+              <IceCreamCone
+                size={30}
+                strokeWidth={1.7}
+              />
+
             </div>
 
             <div>
-              <h1 className="text-xl font-bold text-[#17265B]">
-                Delivery Vehicle Dashboard
+
+              <h1 className="text-xl font-extrabold tracking-wide text-white sm:text-2xl">
+
+                SEVENTEEN
+
               </h1>
 
-              <p className="text-sm text-gray-500">
-                Seventeen Ice Cream
+              <p className="mt-1 text-[10px] font-semibold uppercase tracking-[0.28em] text-[#DCE6FF]">
+
+                Ice Cream
+
               </p>
+
+              <p className="mt-1 text-xs text-white/75">
+
+                Delivery Vehicle Dashboard
+
+              </p>
+
             </div>
+
           </div>
+
+          {/* EXISTING USER AND HEADER ACTIONS */}
 
           <div className="flex flex-wrap items-center gap-3">
 
-            <div className="flex items-center gap-2 text-sm text-gray-600">
-              <UserRound size={18} />
-              {currentUser()}
+            {/* CURRENT USER */}
+
+            <div className="flex items-center gap-3 rounded-2xl border border-white/15 bg-white/10 px-4 py-2.5">
+
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/15">
+
+                <UserRound size={18} />
+
+              </div>
+
+              <div>
+
+                <p className="text-sm font-bold text-white">
+
+                  {currentUser()}
+
+                </p>
+
+                <p className="mt-0.5 text-[10px] uppercase tracking-wider text-[#DCE6FF]">
+
+                  Delivery Person
+
+                </p>
+
+              </div>
+
             </div>
+
+            {/* EXISTING CHANGE VEHICLE BUTTON */}
 
             <button
               type="button"
               onClick={changeVehicle}
-              className="flex items-center gap-2 rounded-xl border px-4 py-2 hover:bg-gray-50"
+              className="inline-flex items-center justify-center gap-2 rounded-full border border-white/40 bg-white/10 px-5 py-3 text-sm font-bold text-white transition hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
             >
-              <ArrowLeft size={16} />
+
+              <ArrowLeft size={17} />
 
               Change Vehicle
+
             </button>
+
+            {/* EXISTING LOGOUT BUTTON */}
 
             <button
               type="button"
               onClick={logout}
-              className="flex items-center gap-2 rounded-xl bg-red-50 px-4 py-2 text-red-600 hover:bg-red-100"
+              className="inline-flex items-center justify-center gap-2 rounded-full bg-white px-5 py-3 text-sm font-bold text-red-600 shadow-sm transition hover:bg-red-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
             >
-              <LogOut size={16} />
+
+              <LogOut size={17} />
 
               Logout
+
             </button>
+
           </div>
+
         </div>
+
       </header>
 
-      <main className="mx-auto max-w-7xl space-y-6 p-5">
+      {/* ======================================
+          UPDATED: MAIN BACKGROUND
 
-        {/* ====================================
-            VEHICLE DETAILS - PRESERVED
-        ==================================== */}
+          Same cream and light blue palette
+          as the homepage.
+      ====================================== */}
 
-        <div className="flex flex-wrap justify-between gap-4 rounded-2xl bg-[#17265B] p-6 text-white">
+      <div className="relative isolate overflow-hidden">
 
-          <div>
-            <p className="text-sm text-blue-200">
-              Selected Delivery Vehicle
-            </p>
+        {/* DECORATIVE BACKGROUND */}
 
-            <h2 className="text-3xl font-bold">
-              {selectedVehicleNumber ||
-                "Loading..."}
-            </h2>
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 overflow-hidden"
+        >
 
-            <p className="mt-2 text-sm">
-              <Navigation
-                size={15}
-                className="mr-2 inline"
-              />
+          <div className="absolute -left-32 top-10 h-96 w-96 rounded-full bg-[#DCE6FF]/55 blur-3xl" />
 
-              {gpsStatus}
-            </p>
-          </div>
+          <div className="absolute -right-32 top-24 h-96 w-96 rounded-full bg-[#EAF0FF]/80 blur-3xl" />
 
-          <div className="text-sm text-blue-100">
-
-            <p>
-              New unclaimed orders are shared
-              between delivery vehicles.
-            </p>
-
-            <p>
-              Orders refresh every 5 seconds.
-            </p>
-          </div>
         </div>
 
-        {/* ====================================
-            STATISTICS - PRESERVED
-        ==================================== */}
+        <main className="relative mx-auto max-w-7xl space-y-7 px-5 py-7 sm:px-6 lg:px-10 lg:py-9">
 
-        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+          {/* ====================================
+              UPDATED: DASHBOARD INTRODUCTION
+          ==================================== */}
 
-          {stats.map((stat) => (
-            <StatCard
-              key={stat.title}
-              title={stat.title}
-              count={stat.count}
-              icon={stat.icon}
-            />
-          ))}
-        </div>
-
-        {/* ====================================
-            GLOBAL ERROR - PRESERVED
-        ==================================== */}
-
-        {error && (
-          <div
-            role="alert"
-            className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-red-700"
-          >
-            <AlertCircle
-              size={20}
-              className="shrink-0"
-            />
+          <div className="flex flex-wrap items-center justify-between gap-5">
 
             <div>
-              <p className="font-semibold">
-                Unable to complete request
+
+              <SectionLabel icon={Truck}>
+
+                Delivery Management
+
+              </SectionLabel>
+
+              <h2 className="mt-4 font-serif text-3xl leading-tight text-[#17265B] sm:text-4xl lg:text-5xl">
+
+                Delivery Dashboard
+
+              </h2>
+
+              <p className="mt-3 max-w-2xl text-sm leading-7 text-gray-600">
+
+                Manage your assigned wholesale deliveries,
+                view shop locations and keep your vehicle
+                connected throughout your delivery journey.
+
               </p>
 
-              <p className="mt-1 text-sm">
-                {error}
-              </p>
             </div>
-          </div>
-        )}
 
-        {/* ====================================
-            NEW: DELIVERY DASHBOARD TABS
-
-            1. Wholesale Delivery Orders
-            2. Manual Shop Visits & Map
-
-            Existing wholesale page remains
-            the default view.
-        ==================================== */}
-
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-
-          <div className="flex flex-wrap gap-3">
-
-            {/* EXISTING WHOLESALE ORDERS */}
-
-            <button
-              type="button"
-              onClick={() =>
-                setDeliveryPage("ORDERS")
-              }
-              aria-pressed={
-                deliveryPage === "ORDERS"
-              }
-              className={
-                "flex items-center justify-center gap-2 " +
-                "rounded-xl px-5 py-3 text-sm font-bold " +
-                (
-                  deliveryPage === "ORDERS"
-                    ? "bg-[#3654FF] text-white"
-                    : "border border-slate-200 bg-white text-[#17265B] hover:bg-slate-50"
-                )
-              }
+            <div
+              aria-hidden="true"
+              className="hidden h-20 w-20 items-center justify-center rounded-[26px] border border-white bg-gradient-to-br from-[#EAF0FF] to-[#DCE6FF] text-[#3654FF] shadow-sm md:flex"
             >
-              <Truck size={18} />
 
-              Wholesale Delivery Orders
-            </button>
+              <Truck
+                size={39}
+                strokeWidth={1.5}
+              />
 
-            {/* NEW MANUAL SHOP VISITS */}
+            </div>
 
-            <button
-              type="button"
-              onClick={() =>
-                setDeliveryPage("SHOP_VISITS")
-              }
-              aria-pressed={
-                deliveryPage === "SHOP_VISITS"
-              }
-              className={
-                "flex items-center justify-center gap-2 " +
-                "rounded-xl px-5 py-3 text-sm font-bold " +
-                (
-                  deliveryPage === "SHOP_VISITS"
-                    ? "bg-[#3654FF] text-white"
-                    : "border border-slate-200 bg-white text-[#17265B] hover:bg-slate-50"
-                )
-              }
-            >
-              <Store size={18} />
-
-              Manual Shop Visits & Map
-            </button>
           </div>
 
-          <p className="mt-3 text-xs text-slate-500">
-            {deliveryPage === "ORDERS"
-              ? (
-                  "Manage wholesale customer orders, " +
-                  "delivery assignments and delivery status."
-                )
-              : (
-                  "Register shops visited outside " +
-                  "wholesale orders and save their " +
-                  "locations as map pins."
-                )}
-          </p>
-        </div>
+          {/* ====================================
+              UPDATED: VEHICLE DETAILS CARD
 
-        {/* ====================================
-            WHOLESALE DELIVERY ORDERS
+              Existing vehicle number and GPS
+              status remain unchanged.
+          ==================================== */}
 
-            EVERYTHING BELOW THIS SECTION
-            IS THE EXISTING ORDER INTERFACE.
+          <section className="relative isolate overflow-hidden rounded-[30px] bg-gradient-to-br from-[#17265B] via-[#233BC8] to-[#3654FF] p-6 text-white shadow-[0_15px_45px_rgba(23,38,91,0.15)] sm:p-8">
 
-            It is displayed only when the
-            Wholesale Delivery Orders tab
-            is selected.
-        ==================================== */}
+            {/* DECORATIVE BACKGROUND */}
 
-        {deliveryPage === "ORDERS" && (
-          <div className="space-y-6">
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 overflow-hidden"
+            >
 
-            {/* LOCATION API WARNING */}
+              <div className="absolute -left-20 -bottom-32 h-72 w-72 rounded-full bg-[#8195FF]/20 blur-3xl" />
 
-            {locationError && (
-              <div
-                role="alert"
-                className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-800"
-              >
-                <AlertCircle
-                  size={20}
-                  className="shrink-0"
-                />
+              <div className="absolute -right-20 -top-28 h-80 w-80 rounded-full bg-[#DCE6FF]/20 blur-3xl" />
+
+              <Truck
+                size={180}
+                strokeWidth={1}
+                className="absolute -bottom-12 right-[5%] hidden -rotate-12 text-white/10 lg:block"
+              />
+
+              <Sparkles
+                size={30}
+                className="absolute right-[12%] top-8 hidden text-[#DCE6FF]/50 sm:block"
+              />
+
+            </div>
+
+            <div className="relative flex flex-wrap items-center justify-between gap-7">
+
+              <div className="flex flex-wrap items-start gap-5">
+
+                {/* VEHICLE ICON */}
+
+                <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-[22px] border border-white/20 bg-white/10 backdrop-blur-sm sm:h-20 sm:w-20">
+
+                  <Truck
+                    size={36}
+                    strokeWidth={1.6}
+                  />
+
+                </div>
+
+                {/* VEHICLE INFORMATION */}
 
                 <div>
-                  <p className="font-semibold">
-                    Shop locations could not be fully loaded
+
+                  <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#DCE6FF] sm:text-xs">
+
+                    Selected Delivery Vehicle
+
                   </p>
 
-                  <p className="mt-1 text-sm">
-                    {locationError}
-                  </p>
+                  <h2 className="mt-2 font-serif text-4xl text-white sm:text-5xl">
 
-                  <p className="mt-1 text-xs">
-                    Delivery orders remain visible,
-                    but addresses and Google Maps routes
-                    may be unavailable.
-                  </p>
+                    {selectedVehicleNumber ||
+                      "Loading..."}
+
+                  </h2>
+
+                  {/* EXISTING GPS STATUS */}
+
+                  <div className="mt-4 inline-flex max-w-full items-center gap-2 rounded-full border border-white/20 bg-white/10 px-4 py-2.5 text-xs text-white sm:text-sm">
+
+                    <Navigation
+                      size={16}
+                      className="shrink-0 text-[#DCE6FF]"
+                    />
+
+                    <span
+                      className={
+                        "h-2 w-2 shrink-0 rounded-full " +
+                        (
+                          gpsStatus === "GPS connected"
+                            ? "bg-green-400"
+                            : "bg-amber-300"
+                        )
+                      }
+                    />
+
+                    <span className="break-words">
+
+                      {gpsStatus}
+
+                    </span>
+
+                  </div>
+
                 </div>
+
               </div>
-            )}
 
-            {/* ==================================
-                ORDERS HEADER - PRESERVED
-            ================================== */}
+              {/* EXISTING VEHICLE INFORMATION */}
 
-            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="max-w-md space-y-3 rounded-2xl border border-white/20 bg-white/10 p-5 text-sm text-white/85 backdrop-blur-sm">
+
+                <p className="flex items-start gap-3">
+
+                  <Package
+                    size={18}
+                    className="mt-0.5 shrink-0 text-[#DCE6FF]"
+                  />
+
+                  <span>
+
+                    New unclaimed orders are shared
+                    between delivery vehicles.
+
+                  </span>
+
+                </p>
+
+                <div className="border-t border-white/15" />
+
+                <p className="flex items-center gap-3">
+
+                  <RefreshCw
+                    size={17}
+                    className="shrink-0 text-[#DCE6FF]"
+                  />
+
+                  Orders refresh every 5 seconds.
+
+                </p>
+
+              </div>
+
+            </div>
+
+          </section>
+
+          {/* ====================================
+              UPDATED: STATISTICS
+
+              Existing statistics are preserved.
+          ==================================== */}
+
+          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+
+            {stats.map((stat) => (
+
+              <StatCard
+                key={stat.title}
+                title={stat.title}
+                count={stat.count}
+                icon={stat.icon}
+              />
+
+            ))}
+
+          </div>
+
+          {/* ====================================
+              EXISTING GLOBAL ERROR
+          ==================================== */}
+
+          {error && (
+
+            <div
+              role="alert"
+              className="flex items-start gap-3 rounded-2xl border border-red-200 bg-red-50 p-5 text-red-700"
+            >
+
+              <AlertCircle
+                size={21}
+                className="shrink-0"
+              />
 
               <div>
-                <h2 className="text-2xl font-bold text-[#17265B]">
-                  Wholesale Delivery Orders
-                </h2>
 
-                <p className="text-sm text-gray-500">
-                  Available orders and deliveries
-                  assigned to your vehicle
+                <p className="font-bold">
+
+                  Unable to complete request
+
                 </p>
+
+                <p className="mt-1 text-sm leading-6">
+
+                  {error}
+
+                </p>
+
               </div>
+
+            </div>
+
+          )}
+
+          {/* ====================================
+              UPDATED: DELIVERY DASHBOARD TABS
+
+              Existing tabs:
+
+              1. Wholesale Delivery Orders
+              2. Manual Shop Visits & Map
+          ==================================== */}
+
+          <section className="rounded-[26px] border border-[#E5EAF5] bg-white p-5 shadow-[0_8px_28px_rgba(23,38,91,0.05)] sm:p-6">
+
+            <div className="mb-4">
+
+              <p className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-[#3654FF]">
+
+                Delivery Workspace
+
+              </p>
+
+              <h3 className="mt-2 font-serif text-2xl text-[#17265B]">
+
+                Manage Your Deliveries
+
+              </h3>
+
+            </div>
+
+            <div className="flex flex-wrap gap-3">
+
+              {/* EXISTING WHOLESALE ORDERS TAB */}
 
               <button
                 type="button"
                 onClick={() =>
-                  loadOrders(true)
+                  setDeliveryPage("ORDERS")
                 }
-                disabled={refreshing}
-                className="flex items-center gap-2 rounded-xl bg-white px-4 py-2 font-semibold text-[#3654FF] shadow-sm disabled:opacity-50"
+                aria-pressed={
+                  deliveryPage === "ORDERS"
+                }
+                className={
+                  deliveryPage === "ORDERS"
+                    ? primaryButtonClass
+                    : secondaryButtonClass
+                }
               >
-                <RefreshCw
-                  size={17}
-                  className={
-                    refreshing
-                      ? "animate-spin"
-                      : ""
-                  }
-                />
 
-                Refresh Orders
+                <Truck size={18} />
+
+                Wholesale Delivery Orders
+
               </button>
+
+              {/* EXISTING MANUAL SHOP VISITS TAB */}
+
+              <button
+                type="button"
+                onClick={() =>
+                  setDeliveryPage("SHOP_VISITS")
+                }
+                aria-pressed={
+                  deliveryPage === "SHOP_VISITS"
+                }
+                className={
+                  deliveryPage === "SHOP_VISITS"
+                    ? primaryButtonClass
+                    : secondaryButtonClass
+                }
+              >
+
+                <Store size={18} />
+
+                Manual Shop Visits & Map
+
+              </button>
+
             </div>
 
-            {/* ==================================
-                STATUS FILTERS - PRESERVED
-            ================================== */}
+            <p className="mt-4 border-t border-[#E5EAF5] pt-4 text-xs leading-6 text-gray-500 sm:text-sm">
 
-            <div className="flex flex-wrap gap-2">
+              {deliveryPage === "ORDERS"
+                ? (
+                    "Manage wholesale customer orders, " +
+                    "delivery assignments and delivery status."
+                  )
+                : (
+                    "Register shops visited outside " +
+                    "wholesale orders and save their " +
+                    "locations as map pins."
+                  )}
 
-              {[
-                "ALL",
-                "WAITING",
-                "PROCESSING",
-                "ON_THE_WAY",
-                "DELIVERED",
-              ].map((status) => (
+            </p>
+
+          </section>
+
+          {/* ====================================
+              WHOLESALE DELIVERY ORDERS
+
+              Existing functionality unchanged.
+
+              Only visual styling is modified.
+          ==================================== */}
+
+          {deliveryPage === "ORDERS" && (
+
+            <div className="space-y-6">
+
+              {/* EXISTING LOCATION API WARNING */}
+
+              {locationError && (
+
+                <div
+                  role="alert"
+                  className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-5 text-amber-800"
+                >
+
+                  <AlertCircle
+                    size={21}
+                    className="shrink-0"
+                  />
+
+                  <div>
+
+                    <p className="font-bold">
+
+                      Shop locations could not be fully loaded
+
+                    </p>
+
+                    <p className="mt-1 text-sm leading-6">
+
+                      {locationError}
+
+                    </p>
+
+                    <p className="mt-2 text-xs leading-6">
+
+                      Delivery orders remain visible,
+                      but addresses and Google Maps routes
+                      may be unavailable.
+
+                    </p>
+
+                  </div>
+
+                </div>
+
+              )}
+
+              {/* ==================================
+                  UPDATED: ORDERS HEADER
+              ================================== */}
+
+              <div className="flex flex-wrap items-center justify-between gap-4">
+
+                <div className="flex items-start gap-4">
+
+                  <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#EAF0FF] to-[#DCE6FF] text-[#3654FF]">
+
+                    <Package size={27} />
+
+                  </div>
+
+                  <div>
+
+                    <p className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-[#3654FF]">
+
+                      Wholesale Deliveries
+
+                    </p>
+
+                    <h2 className="mt-1 font-serif text-3xl text-[#17265B]">
+
+                      Wholesale Delivery Orders
+
+                    </h2>
+
+                    <p className="mt-2 text-sm text-gray-500">
+
+                      Available orders and deliveries
+                      assigned to your vehicle
+
+                    </p>
+
+                  </div>
+
+                </div>
+
+                {/* EXISTING REFRESH ORDERS */}
+
                 <button
-                  key={status}
                   type="button"
                   onClick={() =>
-                    setFilter(status)
+                    loadOrders(true)
                   }
-                  className={
-                    "rounded-xl px-4 py-2 text-sm font-semibold " +
-                    (
-                      filter === status
-                        ? "bg-[#3654FF] text-white"
-                        : "bg-white text-gray-600 hover:bg-gray-50"
-                    )
-                  }
+                  disabled={refreshing}
+                  className={secondaryButtonClass}
                 >
-                  {status.replaceAll(
-                    "_",
-                    " "
-                  )}
+
+                  <RefreshCw
+                    size={17}
+                    className={
+                      refreshing
+                        ? "motion-safe:animate-spin"
+                        : ""
+                    }
+                  />
+
+                  Refresh Orders
+
                 </button>
-              ))}
+
+              </div>
+
+              {/* ==================================
+                  UPDATED: STATUS FILTERS
+
+                  Existing filter values preserved.
+              ================================== */}
+
+              <div className="flex flex-wrap gap-2 rounded-2xl border border-[#E5EAF5] bg-white p-3 shadow-sm">
+
+                {[
+                  "ALL",
+                  "WAITING",
+                  "PROCESSING",
+                  "ON_THE_WAY",
+                  "DELIVERED",
+                ].map((status) => (
+
+                  <button
+                    key={status}
+                    type="button"
+                    onClick={() =>
+                      setFilter(status)
+                    }
+                    className={
+                      "rounded-full border px-4 py-2.5 " +
+                      "text-xs font-bold transition sm:text-sm " +
+                      (
+                        filter === status
+                          ? (
+                              "border-transparent " +
+                              "bg-gradient-to-r " +
+                              "from-[#3654FF] to-[#233BC8] " +
+                              "text-white shadow-sm"
+                            )
+                          : (
+                              "border-[#E5EAF5] bg-[#F8FAFF] " +
+                              "text-[#17265B] hover:border-[#B8C6FF] " +
+                              "hover:bg-[#EDF1FF]"
+                            )
+                      )
+                    }
+                  >
+
+                    {status.replaceAll(
+                      "_",
+                      " "
+                    )}
+
+                  </button>
+
+                ))}
+
+              </div>
+
+              {/* ==================================
+                  UPDATED: ORDER LIST
+              ================================== */}
+
+              {loading ? (
+
+                /* EXISTING LOADING STATE */
+
+                <div className="rounded-[28px] border border-[#E5EAF5] bg-white px-6 py-14 text-center shadow-sm">
+
+                  <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-3xl bg-[#EAF0FF]">
+
+                    <RefreshCw
+                      size={29}
+                      className="motion-safe:animate-spin text-[#3654FF]"
+                    />
+
+                  </div>
+
+                  <h3 className="mt-5 font-serif text-2xl text-[#17265B]">
+
+                    Loading Delivery Orders
+
+                  </h3>
+
+                  <p className="mt-2 text-sm text-gray-500">
+
+                    Retrieving wholesale delivery orders...
+
+                  </p>
+
+                </div>
+
+              ) : visibleOrders.length === 0 ? (
+
+                /* EXISTING EMPTY STATE */
+
+                <div className="rounded-[28px] border border-dashed border-[#DCE6FF] bg-white px-6 py-14 text-center shadow-sm">
+
+                  <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-[28px] bg-gradient-to-br from-[#EAF0FF] to-[#DCE6FF]">
+
+                    <Package
+                      size={38}
+                      strokeWidth={1.5}
+                      className="text-[#3654FF]"
+                    />
+
+                  </div>
+
+                  <h3 className="mt-6 font-serif text-3xl text-[#17265B]">
+
+                    No Orders Found
+
+                  </h3>
+
+                  <p className="mx-auto mt-3 max-w-sm text-sm leading-7 text-gray-500">
+
+                    No wholesale delivery orders
+                    match this filter.
+
+                  </p>
+
+                </div>
+
+              ) : (
+
+                <div className="grid gap-6">
+
+                  {visibleOrders.map((order) => {
+
+                    const status =
+                      normalizeStatus(
+                        order.status
+                      );
+
+                    const orderId =
+                      getOrderId(order);
+
+                    const shopGps =
+                      getShopGps(order);
+
+                    const routeAvailable =
+                      hasDestination(order);
+
+                    return (
+
+                      <article
+                        key={orderId}
+                        className="overflow-hidden rounded-[28px] border border-[#E5EAF5] bg-white shadow-[0_8px_28px_rgba(23,38,91,0.06)] transition hover:shadow-md"
+                      >
+
+                        {/* ========================
+                            BRAND COLOUR STRIP
+                        ======================== */}
+
+                        <div
+                          aria-hidden="true"
+                          className="h-1 bg-gradient-to-r from-[#3654FF] via-[#A8B8FF] to-[#DCE6FF]"
+                        />
+
+                        {/* ========================
+                            UPDATED: ORDER HEADER
+                        ======================== */}
+
+                        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E5EAF5] bg-gradient-to-r from-[#EAF0FF] via-[#F5F7FF] to-white p-5 sm:p-6">
+
+                          <div className="flex items-center gap-4">
+
+                            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-[#DCE6FF] bg-white text-[#3654FF] shadow-sm">
+
+                              <Package size={24} />
+
+                            </div>
+
+                            <div>
+
+                              <p className="text-[10px] font-extrabold uppercase tracking-[0.15em] text-[#3654FF]">
+
+                                Wholesale Order
+
+                              </p>
+
+                              <h3 className="mt-1 font-serif text-2xl text-[#17265B]">
+
+                                Order #{orderId}
+
+                              </h3>
+
+                              <p className="mt-1 text-sm text-gray-500">
+
+                                {order.shopName ||
+                                  "Wholesale Shop"}
+
+                              </p>
+
+                            </div>
+
+                          </div>
+
+                          <StatusBadge
+                            status={order.status}
+                          />
+
+                        </div>
+
+                        <div className="space-y-6 p-5 sm:p-6">
+
+                          {/* ======================
+                              SHOP AND ASSIGNMENT
+                          ====================== */}
+
+                          <div className="grid gap-5 md:grid-cols-2">
+
+                            {/* ====================
+                                WHOLESALE SHOP
+                            ==================== */}
+
+                            <div className="rounded-2xl border border-[#E5EAF5] bg-[#FAFBFF] p-5">
+
+                              <div className="flex items-center gap-3">
+
+                                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#EAF0FF] text-[#3654FF]">
+
+                                  <Store size={20} />
+
+                                </div>
+
+                                <h4 className="font-bold text-[#17265B]">
+
+                                  Wholesale Shop Details
+
+                                </h4>
+
+                              </div>
+
+                              <p className="mt-4 flex items-start gap-3 text-sm leading-6 text-gray-600">
+
+                                <MapPin
+                                  size={18}
+                                  className="mt-0.5 shrink-0 text-[#3654FF]"
+                                />
+
+                                <span>
+
+                                  {order.deliveryAddress ||
+                                    "Delivery address not provided"}
+
+                                </span>
+
+                              </p>
+
+                              <p className="mt-3 flex items-center gap-3 text-sm text-gray-600">
+
+                                <Phone
+                                  size={17}
+                                  className="shrink-0 text-[#3654FF]"
+                                />
+
+                                {order.phone ? (
+
+                                  <a
+                                    href={`tel:${order.phone}`}
+                                    className="font-semibold text-[#3654FF] hover:underline"
+                                  >
+
+                                    {order.phone}
+
+                                  </a>
+
+                                ) : (
+
+                                  "Phone not provided"
+
+                                )}
+
+                              </p>
+
+                              {/* EXISTING SHOP GPS */}
+
+                              {hasValidGps(
+                                shopGps.latitude,
+                                shopGps.longitude
+                              ) && (
+
+                                <div className="mt-4 rounded-xl border border-[#DCE6FF] bg-white p-3">
+
+                                  <p className="text-xs font-bold text-[#17265B]">
+
+                                    Shop GPS
+
+                                  </p>
+
+                                  <p className="mt-1 break-all text-xs leading-6 text-gray-500">
+
+                                    {Number(
+                                      shopGps.latitude
+                                    ).toFixed(6)},
+
+                                    {" "}
+
+                                    {Number(
+                                      shopGps.longitude
+                                    ).toFixed(6)}
+
+                                  </p>
+
+                                </div>
+
+                              )}
+
+                              {/* EXISTING DESTINATION WARNING */}
+
+                              {!routeAvailable && (
+
+                                <p className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs font-medium leading-6 text-amber-700">
+
+                                  This order has no saved
+                                  delivery destination.
+
+                                  Confirm the shop location
+                                  before travelling.
+
+                                </p>
+
+                              )}
+
+                            </div>
+
+                            {/* ====================
+                                DELIVERY ASSIGNMENT
+                            ==================== */}
+
+                            <div className="rounded-2xl border border-[#E5EAF5] bg-[#FAFBFF] p-5">
+
+                              <div className="flex items-center gap-3">
+
+                                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#EAF0FF] text-[#3654FF]">
+
+                                  <Truck size={20} />
+
+                                </div>
+
+                                <h4 className="font-bold text-[#17265B]">
+
+                                  Delivery Assignment
+
+                                </h4>
+
+                              </div>
+
+                              <div className="mt-4 space-y-3">
+
+                                <p className="text-sm leading-6 text-gray-600">
+
+                                  <strong className="text-[#17265B]">
+
+                                    Vehicle:
+
+                                  </strong>{" "}
+
+                                  {order.vehicleNumber ||
+                                    "Not claimed yet"}
+
+                                </p>
+
+                                <p className="text-sm leading-6 text-gray-600">
+
+                                  <strong className="text-[#17265B]">
+
+                                    Claimed By User ID:
+
+                                  </strong>{" "}
+
+                                  {order.claimedByUserId ??
+                                    "—"}
+
+                                </p>
+
+                                {order.claimedAt && (
+
+                                  <p className="text-sm leading-6 text-gray-600">
+
+                                    <strong className="text-[#17265B]">
+
+                                      Claimed At:
+
+                                    </strong>{" "}
+
+                                    {formatDate(
+                                      order.claimedAt
+                                    )}
+
+                                  </p>
+
+                                )}
+
+                                {order.startedAt && (
+
+                                  <p className="text-sm leading-6 text-gray-600">
+
+                                    <strong className="text-[#17265B]">
+
+                                      Started At:
+
+                                    </strong>{" "}
+
+                                    {formatDate(
+                                      order.startedAt
+                                    )}
+
+                                  </p>
+
+                                )}
+
+                                {order.deliveredAt && (
+
+                                  <p className="text-sm leading-6 text-gray-600">
+
+                                    <strong className="text-[#17265B]">
+
+                                      Delivered At:
+
+                                    </strong>{" "}
+
+                                    {formatDate(
+                                      order.deliveredAt
+                                    )}
+
+                                  </p>
+
+                                )}
+
+                              </div>
+
+                            </div>
+
+                          </div>
+
+                          {/* ======================
+                              EXISTING ORDER PRODUCTS
+
+                              Existing columns:
+
+                              Product
+                              Size
+                              Quantity
+                              Subtotal
+                          ====================== */}
+
+                          <div>
+
+                            <div className="mb-4 flex items-center gap-3">
+
+                              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#EAF0FF] text-[#3654FF]">
+
+                                <IceCreamCone size={20} />
+
+                              </div>
+
+                              <h4 className="font-bold text-[#17265B]">
+
+                                Ordered Ice Cream Products
+
+                              </h4>
+
+                            </div>
+
+                            <div className="overflow-x-auto rounded-2xl border border-[#E5EAF5]">
+
+                              <table className="w-full min-w-[560px] text-sm">
+
+                                <thead className="border-b border-[#E5EAF5] bg-[#F5F7FF] text-xs font-bold uppercase tracking-wider text-[#17265B]">
+
+                                  <tr>
+
+                                    <th
+                                      scope="col"
+                                      className="p-4 text-left"
+                                    >
+
+                                      Product
+
+                                    </th>
+
+                                    <th
+                                      scope="col"
+                                      className="p-4 text-left"
+                                    >
+
+                                      Size
+
+                                    </th>
+
+                                    <th
+                                      scope="col"
+                                      className="p-4 text-left"
+                                    >
+
+                                      Quantity
+
+                                    </th>
+
+                                    <th
+                                      scope="col"
+                                      className="p-4 text-right"
+                                    >
+
+                                      Subtotal
+
+                                    </th>
+
+                                  </tr>
+
+                                </thead>
+
+                                <tbody className="divide-y divide-[#E5EAF5]">
+
+                                  {order.items.length > 0 ? (
+
+                                    order.items.map(
+                                      (item, index) => (
+
+                                        <tr
+                                          key={
+                                            item.id ??
+                                            index
+                                          }
+                                          className="transition hover:bg-[#FAFBFF]"
+                                        >
+
+                                          {/* EXISTING PRODUCT */}
+
+                                          <td className="p-4 font-medium text-[#17265B]">
+
+                                            {item.productName ||
+                                              item.productId ||
+                                              "Product"}
+
+                                            {(item.flavour ||
+                                              item.selectedFlavour)
+                                              ? ` - ${
+                                                  item.flavour ||
+                                                  item.selectedFlavour
+                                                }`
+                                              : ""}
+
+                                          </td>
+
+                                          {/* EXISTING PRODUCT SIZE */}
+
+                                          <td className="whitespace-nowrap p-4">
+
+                                            <span className="inline-flex rounded-lg bg-[#EDF1FF] px-2.5 py-1.5 text-xs font-bold text-[#3654FF]">
+
+                                              {getProductSize(item)}
+
+                                            </span>
+
+                                          </td>
+
+                                          {/* EXISTING QUANTITY */}
+
+                                          <td className="p-4 font-semibold text-[#17265B]">
+
+                                            {item.quantity ??
+                                              "—"}
+
+                                          </td>
+
+                                          {/* EXISTING SUBTOTAL */}
+
+                                          <td className="whitespace-nowrap p-4 text-right font-semibold text-[#17265B]">
+
+                                            {money(
+                                              item.subtotal ??
+                                              item.lineTotal
+                                            )}
+
+                                          </td>
+
+                                        </tr>
+
+                                      )
+                                    )
+
+                                  ) : (
+
+                                    <tr>
+
+                                      <td
+                                        colSpan={4}
+                                        className="p-6 text-center text-gray-500"
+                                      >
+
+                                        Product details
+                                        are not available
+                                        from the backend.
+
+                                      </td>
+
+                                    </tr>
+
+                                  )}
+
+                                </tbody>
+
+                              </table>
+
+                            </div>
+
+                          </div>
+
+                          {/* ======================
+                              UPDATED: PAYMENT DETAILS
+
+                              Existing amounts and
+                              payment data unchanged.
+                          ====================== */}
+
+                          <div className="flex flex-wrap items-center justify-between gap-5 rounded-2xl border border-[#DCE6FF] bg-gradient-to-r from-[#EAF0FF] to-[#F5F7FF] p-5 sm:p-6">
+
+                            {/* EXISTING TOTAL */}
+
+                            <div>
+
+                              <p className="text-xs font-semibold text-gray-500">
+
+                                Order Total
+
+                              </p>
+
+                              <p className="mt-2 text-2xl font-extrabold text-[#3654FF] sm:text-3xl">
+
+                                {money(
+                                  order.finalTotal ??
+                                  order.totalAmount
+                                )}
+
+                              </p>
+
+                            </div>
+
+                            {/* EXISTING PAYMENT INFORMATION */}
+
+                            <div className="flex items-center gap-3 rounded-2xl border border-white bg-white/80 p-4">
+
+                              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#EAF0FF] text-[#3654FF]">
+
+                                <CreditCard size={20} />
+
+                              </div>
+
+                              <div>
+
+                                <p className="text-sm font-bold text-[#17265B]">
+
+                                  {order.paymentMethod ||
+                                    "Payment method unavailable"}
+
+                                </p>
+
+                                <p className="mt-1 text-xs text-gray-500">
+
+                                  {order.paymentStatus ||
+                                    "Payment status unavailable"}
+
+                                </p>
+
+                              </div>
+
+                            </div>
+
+                          </div>
+
+                          {/* ======================
+                              UPDATED: DELIVERY ACTIONS
+
+                              All existing action
+                              handlers are preserved.
+                          ====================== */}
+
+                          <div className="flex flex-wrap items-center justify-end gap-3 border-t border-[#E5EAF5] pt-5">
+
+                            {/* EXISTING GOOGLE MAPS ROUTE */}
+
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openRoute(order)
+                              }
+                              title={
+                                routeAvailable
+                                  ? "Open directions in Google Maps"
+                                  : "Shop delivery location is missing"
+                              }
+                              className={secondaryButtonClass}
+                            >
+
+                              <Navigation
+                                size={17}
+                              />
+
+                              Show Route
+
+                            </button>
+
+                            {/* EXISTING CLAIM ORDER */}
+
+                            {status === "WAITING" && (
+
+                              <button
+                                type="button"
+                                disabled={
+                                  busyId !== null
+                                }
+                                onClick={() =>
+                                  updateOrder(
+                                    orderId,
+                                    "claim"
+                                  )
+                                }
+                                className={primaryButtonClass}
+                              >
+
+                                <Package size={17} />
+
+                                {busyId === orderId
+                                  ? "Claiming..."
+                                  : "Claim Order"}
+
+                              </button>
+
+                            )}
+
+                            {/* EXISTING PROCESSING */}
+
+                            {status === "PROCESSING" && (
+
+                              <button
+                                type="button"
+                                disabled={
+                                  busyId !== null
+                                }
+                                onClick={() =>
+                                  updateOrder(
+                                    orderId,
+                                    "on-the-way"
+                                  )
+                                }
+                                className="inline-flex items-center justify-center gap-2 rounded-full bg-gradient-to-r from-amber-600 to-amber-700 px-5 py-3 text-sm font-bold text-white shadow-sm transition hover:from-amber-700 hover:to-amber-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 disabled:cursor-not-allowed disabled:opacity-50"
+                              >
+
+                                <Truck size={17} />
+
+                                {busyId === orderId
+                                  ? "Updating..."
+                                  : "Mark On the Way"}
+
+                              </button>
+
+                            )}
+
+                            {/* EXISTING ON THE WAY */}
+
+                            {status === "ON_THE_WAY" && (
+
+                              <button
+                                type="button"
+                                disabled={
+                                  busyId !== null
+                                }
+                                onClick={() =>
+                                  updateOrder(
+                                    orderId,
+                                    "delivered"
+                                  )
+                                }
+                                className="inline-flex items-center justify-center gap-2 rounded-full bg-gradient-to-r from-green-600 to-green-700 px-5 py-3 text-sm font-bold text-white shadow-sm transition hover:from-green-700 hover:to-green-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-500 disabled:cursor-not-allowed disabled:opacity-50"
+                              >
+
+                                <CheckCircle2 size={18} />
+
+                                {busyId === orderId
+                                  ? "Updating..."
+                                  : "Mark Delivered"}
+
+                              </button>
+
+                            )}
+
+                            {/* EXISTING DELIVERED STATUS */}
+
+                            {status === "DELIVERED" && (
+
+                              <span className="inline-flex items-center gap-2 rounded-full border border-green-200 bg-green-50 px-4 py-3 text-sm font-bold text-green-700">
+
+                                <CheckCircle2
+                                  size={19}
+                                />
+
+                                Delivery Completed
+
+                              </span>
+
+                            )}
+
+                          </div>
+
+                        </div>
+
+                      </article>
+
+                    );
+                  })}
+
+                </div>
+
+              )}
+
             </div>
 
-            {/* ==================================
-                ORDER LIST - PRESERVED
-            ================================== */}
-
-            {loading ? (
-              <div className="rounded-2xl bg-white p-12 text-center text-gray-500">
-                Loading wholesale delivery orders...
-              </div>
-            ) : visibleOrders.length === 0 ? (
-              <div className="rounded-2xl bg-white p-12 text-center">
-
-                <Package
-                  size={48}
-                  className="mx-auto mb-4 text-gray-300"
-                />
-
-                <h3 className="text-lg font-bold text-[#17265B]">
-                  No Orders Found
-                </h3>
-
-                <p className="mt-2 text-sm text-gray-500">
-                  No wholesale delivery orders
-                  match this filter.
-                </p>
-              </div>
-            ) : (
-              <div className="grid gap-5">
-
-                {visibleOrders.map((order) => {
-
-                  const status =
-                    normalizeStatus(
-                      order.status
-                    );
-
-                  const orderId =
-                    getOrderId(order);
-
-                  const shopGps =
-                    getShopGps(order);
-
-                  const routeAvailable =
-                    hasDestination(order);
-
-                  return (
-                    <div
-                      key={orderId}
-                      className="overflow-hidden rounded-2xl bg-white shadow-sm"
-                    >
-
-                      {/* ========================
-                          ORDER HEADER
-                      ======================== */}
-
-                      <div className="flex flex-wrap items-center justify-between gap-3 bg-gray-50 p-5">
-
-                        <div>
-                          <h3 className="font-bold text-[#17265B]">
-                            Order #{orderId}
-                          </h3>
-
-                          <p className="text-sm text-gray-500">
-                            {order.shopName ||
-                              "Wholesale Shop"}
-                          </p>
-                        </div>
-
-                        <StatusBadge
-                          status={order.status}
-                        />
-                      </div>
-
-                      <div className="space-y-5 p-5">
-
-                        {/* ======================
-                            SHOP AND ASSIGNMENT
-                        ====================== */}
-
-                        <div className="grid gap-5 md:grid-cols-2">
-
-                          {/* WHOLESALE SHOP */}
-
-                          <div>
-                            <h4 className="font-semibold text-[#17265B]">
-                              Wholesale Shop Details
-                            </h4>
-
-                            <p className="mt-3 flex items-start gap-2 text-sm text-gray-600">
-                              <MapPin
-                                size={17}
-                                className="shrink-0"
-                              />
-
-                              <span>
-                                {order.deliveryAddress ||
-                                  "Delivery address not provided"}
-                              </span>
-                            </p>
-
-                            <p className="mt-3 flex items-center gap-2 text-sm text-gray-600">
-
-                              <Phone size={17} />
-
-                              {order.phone ? (
-                                <a
-                                  href={`tel:${order.phone}`}
-                                  className="font-semibold text-[#3654FF] hover:underline"
-                                >
-                                  {order.phone}
-                                </a>
-                              ) : (
-                                "Phone not provided"
-                              )}
-                            </p>
-
-                            {hasValidGps(
-                              shopGps.latitude,
-                              shopGps.longitude
-                            ) && (
-                              <p className="mt-3 text-xs text-gray-500">
-                                <strong>
-                                  Shop GPS:
-                                </strong>{" "}
-
-                                {Number(
-                                  shopGps.latitude
-                                ).toFixed(6)},
-                                {" "}
-                                {Number(
-                                  shopGps.longitude
-                                ).toFixed(6)}
-                              </p>
-                            )}
-
-                            {!routeAvailable && (
-                              <p className="mt-3 text-xs font-medium text-amber-700">
-                                This order has no saved
-                                delivery destination.
-                                Confirm the shop location
-                                before travelling.
-                              </p>
-                            )}
-                          </div>
-
-                          {/* DELIVERY ASSIGNMENT */}
-
-                          <div>
-                            <h4 className="font-semibold text-[#17265B]">
-                              Delivery Assignment
-                            </h4>
-
-                            <p className="mt-3 text-sm text-gray-600">
-                              <strong>
-                                Vehicle:
-                              </strong>{" "}
-
-                              {order.vehicleNumber ||
-                                "Not claimed yet"}
-                            </p>
-
-                            <p className="mt-2 text-sm text-gray-600">
-                              <strong>
-                                Claimed By User ID:
-                              </strong>{" "}
-
-                              {order.claimedByUserId ??
-                                "—"}
-                            </p>
-
-                            {order.claimedAt && (
-                              <p className="mt-2 text-sm text-gray-600">
-                                <strong>
-                                  Claimed At:
-                                </strong>{" "}
-
-                                {formatDate(
-                                  order.claimedAt
-                                )}
-                              </p>
-                            )}
-
-                            {order.startedAt && (
-                              <p className="mt-2 text-sm text-gray-600">
-                                <strong>
-                                  Started At:
-                                </strong>{" "}
-
-                                {formatDate(
-                                  order.startedAt
-                                )}
-                              </p>
-                            )}
-
-                            {order.deliveredAt && (
-                              <p className="mt-2 text-sm text-gray-600">
-                                <strong>
-                                  Delivered At:
-                                </strong>{" "}
-
-                                {formatDate(
-                                  order.deliveredAt
-                                )}
-                              </p>
-                            )}
-                          </div>
-                        </div>
-
-                        {/* ======================
-                            ORDER PRODUCTS
-                        ====================== */}
-
-                        <div>
-                          <h4 className="mb-3 font-semibold text-[#17265B]">
-                            Ordered Ice Cream Products
-                          </h4>
-
-                          <div className="overflow-x-auto rounded-xl border">
-
-                            <table className="w-full min-w-[420px] text-sm">
-
-                              <thead className="bg-gray-50">
-                                <tr>
-                                  <th className="p-3 text-left">
-                                    Product
-                                  </th>
-
-                                  <th className="p-3 text-left">
-                                    Quantity
-                                  </th>
-
-                                  <th className="p-3 text-right">
-                                    Subtotal
-                                  </th>
-                                </tr>
-                              </thead>
-
-                              <tbody>
-                                {order.items.length > 0 ? (
-                                  order.items.map(
-                                    (item, index) => (
-                                      <tr
-                                        key={
-                                          item.id ??
-                                          index
-                                        }
-                                        className="border-t"
-                                      >
-                                        <td className="p-3">
-                                          {item.productName ||
-                                            item.productId ||
-                                            "Product"}
-
-                                          {(item.flavour ||
-                                            item.selectedFlavour)
-                                            ? ` - ${
-                                                item.flavour ||
-                                                item.selectedFlavour
-                                              }`
-                                            : ""}
-                                        </td>
-
-                                        <td className="p-3">
-                                          {item.quantity ??
-                                            "—"}
-                                        </td>
-
-                                        <td className="p-3 text-right">
-                                          {money(
-                                            item.subtotal ??
-                                            item.lineTotal
-                                          )}
-                                        </td>
-                                      </tr>
-                                    )
-                                  )
-                                ) : (
-                                  <tr>
-                                    <td
-                                      colSpan={3}
-                                      className="p-5 text-center text-gray-500"
-                                    >
-                                      Product details
-                                      are not available
-                                      from the backend.
-                                    </td>
-                                  </tr>
-                                )}
-                              </tbody>
-                            </table>
-                          </div>
-                        </div>
-
-                        {/* ======================
-                            PAYMENT DETAILS
-                        ====================== */}
-
-                        <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl bg-[#FFF9F3] p-4">
-
-                          <div>
-                            <p className="text-xs text-gray-500">
-                              Order Total
-                            </p>
-
-                            <p className="text-xl font-bold text-[#17265B]">
-                              {money(
-                                order.finalTotal ??
-                                order.totalAmount
-                              )}
-                            </p>
-                          </div>
-
-                          <div>
-                            <p className="flex items-center gap-2 text-sm font-semibold">
-                              <CreditCard
-                                size={17}
-                              />
-
-                              {order.paymentMethod ||
-                                "Payment method unavailable"}
-                            </p>
-
-                            <p className="mt-1 text-xs text-gray-500">
-                              {order.paymentStatus ||
-                                "Payment status unavailable"}
-                            </p>
-                          </div>
-                        </div>
-
-                        {/* ======================
-                            DELIVERY ACTIONS
-                        ====================== */}
-
-                        <div className="flex flex-wrap items-center justify-end gap-3 border-t pt-4">
-
-                          {/* GOOGLE MAPS ROUTE */}
-
-                          <button
-                            type="button"
-                            onClick={() =>
-                              openRoute(order)
-                            }
-                            title={
-                              routeAvailable
-                                ? "Open directions in Google Maps"
-                                : "Shop delivery location is missing"
-                            }
-                            className="flex items-center gap-2 rounded-xl border border-blue-200 bg-white px-4 py-2 font-semibold text-[#3654FF] hover:bg-blue-50"
-                          >
-                            <Navigation
-                              size={17}
-                            />
-
-                            Show Route
-                          </button>
-
-                          {/* CLAIM ORDER */}
-
-                          {status === "WAITING" && (
-                            <button
-                              type="button"
-                              disabled={
-                                busyId !== null
-                              }
-                              onClick={() =>
-                                updateOrder(
-                                  orderId,
-                                  "claim"
-                                )
-                              }
-                              className="rounded-xl bg-[#3654FF] px-5 py-2 font-semibold text-white disabled:opacity-50"
-                            >
-                              {busyId === orderId
-                                ? "Claiming..."
-                                : "Claim Order"}
-                            </button>
-                          )}
-
-                          {/* PROCESSING */}
-
-                          {status === "PROCESSING" && (
-                            <button
-                              type="button"
-                              disabled={
-                                busyId !== null
-                              }
-                              onClick={() =>
-                                updateOrder(
-                                  orderId,
-                                  "on-the-way"
-                                )
-                              }
-                              className="rounded-xl bg-amber-500 px-5 py-2 font-semibold text-white disabled:opacity-50"
-                            >
-                              {busyId === orderId
-                                ? "Updating..."
-                                : "Mark On the Way"}
-                            </button>
-                          )}
-
-                          {/* ON THE WAY */}
-
-                          {status === "ON_THE_WAY" && (
-                            <button
-                              type="button"
-                              disabled={
-                                busyId !== null
-                              }
-                              onClick={() =>
-                                updateOrder(
-                                  orderId,
-                                  "delivered"
-                                )
-                              }
-                              className="rounded-xl bg-green-600 px-5 py-2 font-semibold text-white disabled:opacity-50"
-                            >
-                              {busyId === orderId
-                                ? "Updating..."
-                                : "Mark Delivered"}
-                            </button>
-                          )}
-
-                          {/* DELIVERED */}
-
-                          {status === "DELIVERED" && (
-                            <span className="flex items-center gap-2 font-semibold text-green-700">
-
-                              <CheckCircle2
-                                size={19}
-                              />
-
-                              Delivery Completed
-                            </span>
-                          )}
-                        </div>
-
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
+          )}
+
+          {/* ====================================
+              EXISTING MANUAL SHOP VISITS PAGE
+
+              DeliveryShopVisits component
+              remains completely unchanged.
+
+              Existing functionality:
+
+              - Shop registration.
+              - Shop address and phone.
+              - Contact person.
+              - Visit notes.
+              - Current GPS location.
+              - Manual map pin placement.
+              - Saving shops to PostgreSQL.
+              - Displaying saved map markers.
+              - Viewing saved shop visits.
+          ==================================== */}
+
+          {deliveryPage === "SHOP_VISITS" && (
+
+            <DeliveryShopVisits
+              vehicleNumber={
+                selectedVehicleNumber
+              }
+            />
+
+          )}
+
+        </main>
+
+      </div>
+
+      {/* ======================================
+          UPDATED: BRAND FOOTER
+
+          Decorative appearance only.
+          No new backend functionality.
+      ====================================== */}
+
+      <footer className="mt-6 border-t border-[#E5EAF5] bg-white">
+
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-5 px-5 py-6 sm:px-6 lg:px-10">
+
+          <div className="flex items-center gap-3">
+
+            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#EAF0FF] text-[#3654FF]">
+
+              <IceCreamCone
+                size={24}
+                strokeWidth={1.7}
+              />
+
+            </div>
+
+            <div>
+
+              <p className="text-sm font-extrabold text-[#17265B]">
+
+                SEVENTEEN ICE CREAM
+
+              </p>
+
+              <p className="mt-1 text-xs text-gray-500">
+
+                Sathutu Sina Dairies
+
+              </p>
+
+            </div>
+
           </div>
-        )}
 
-        {/* ====================================
-            NEW: MANUAL SHOP VISITS PAGE
+          <p className="font-serif text-sm italic text-[#3654FF]">
 
-            Rendered when SHOP_VISITS is selected.
+            A little happiness in every scoop.
 
-            DeliveryShopVisits handles:
-            - Shop registration
-            - Shop address and phone
-            - Contact person
-            - Visit notes
-            - Current GPS location
-            - Manual map pin placement
-            - Saving shops to PostgreSQL
-            - Displaying saved map markers
-            - Viewing saved shop visits
+          </p>
 
-            This does not create or modify
-            any wholesale orders.
-        ==================================== */}
+        </div>
 
-        {deliveryPage === "SHOP_VISITS" && (
-          <DeliveryShopVisits
-            vehicleNumber={
-              selectedVehicleNumber
-            }
-          />
-        )}
+      </footer>
 
-      </main>
     </div>
+
   );
 }

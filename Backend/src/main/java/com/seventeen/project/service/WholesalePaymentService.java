@@ -15,14 +15,11 @@ import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
-import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
 import java.util.UUID;
 
 @Service
@@ -30,7 +27,14 @@ public class WholesalePaymentService {
 
     private static final long MAX_FILE_SIZE = 5_000_000L;
 
+    private static final String WHOLESALE_CASH_SOURCE =
+            "WHOLESALE_ORDER";
+
+    private static final String CONFIRMED_STATUS =
+            "CONFIRMED";
+
     private final JdbcTemplate jdbc;
+
     private final Path proofDirectory;
 
     public WholesalePaymentService(
@@ -38,6 +42,7 @@ public class WholesalePaymentService {
             @Value("${app.payment-proof.dir:./private-payment-proofs}")
             String proofDir
     ) {
+
         this.jdbc = jdbc;
 
         this.proofDirectory = Path.of(proofDir)
@@ -53,6 +58,7 @@ public class WholesalePaymentService {
             HttpStatus status,
             String message
     ) {
+
         return new ResponseStatusException(
                 status,
                 message
@@ -71,6 +77,7 @@ public class WholesalePaymentService {
                 amount.scale() > 2 ||
                 amount.precision() - amount.scale() > 10
         ) {
+
             throw error(
                     HttpStatus.BAD_REQUEST,
                     "Enter a valid positive payment amount " +
@@ -82,6 +89,7 @@ public class WholesalePaymentService {
     private void validateReceiptKey(UUID receiptKey) {
 
         if (receiptKey == null) {
+
             throw error(
                     HttpStatus.BAD_REQUEST,
                     "Receipt key is required"
@@ -92,6 +100,7 @@ public class WholesalePaymentService {
     private void validateOrderId(long orderId) {
 
         if (orderId <= 0) {
+
             throw error(
                     HttpStatus.BAD_REQUEST,
                     "Invalid wholesale order ID"
@@ -109,6 +118,7 @@ public class WholesalePaymentService {
     ) {
 
         if (email == null || email.isBlank()) {
+
             throw error(
                     HttpStatus.UNAUTHORIZED,
                     "Please log in again"
@@ -129,6 +139,7 @@ public class WholesalePaymentService {
         );
 
         if (ids.isEmpty()) {
+
             throw error(
                     HttpStatus.FORBIDDEN,
                     "Your account is not authorized"
@@ -141,9 +152,8 @@ public class WholesalePaymentService {
     // ==========================================
     // 4. LOCK WHOLESALE ORDER
     //
-    // This serializes payments for the same order.
-    // Every payment-changing transaction must
-    // acquire this lock before modifying receipts.
+    // Serializes payments belonging to
+    // the same wholesale order.
     // ==========================================
 
     private void lockOrder(long orderId) {
@@ -162,6 +172,7 @@ public class WholesalePaymentService {
         );
 
         if (found.isEmpty()) {
+
             throw error(
                     HttpStatus.NOT_FOUND,
                     "Wholesale order not found"
@@ -189,6 +200,7 @@ public class WholesalePaymentService {
         );
 
         if (methods.isEmpty()) {
+
             throw error(
                     HttpStatus.NOT_FOUND,
                     "Wholesale order not found"
@@ -206,12 +218,8 @@ public class WholesalePaymentService {
     // ==========================================
     // 6. READ WHOLESALE ORDER TOTAL
     //
-    // Tries commonly used total columns.
-    // Falls back to the sum of existing item
-    // subtotals if no order total is stored.
-    //
-    // Check these names against your actual
-    // wholesale_orders schema.
+    // Existing order total calculation
+    // remains unchanged.
     // ==========================================
 
     private BigDecimal orderTotal(long orderId) {
@@ -258,6 +266,7 @@ public class WholesalePaymentService {
         );
 
         if (totals.isEmpty()) {
+
             throw error(
                     HttpStatus.NOT_FOUND,
                     "Wholesale order not found"
@@ -270,6 +279,7 @@ public class WholesalePaymentService {
                 total == null ||
                 total.signum() < 0
         ) {
+
             throw error(
                     HttpStatus.CONFLICT,
                     "Wholesale order total is unavailable"
@@ -282,12 +292,8 @@ public class WholesalePaymentService {
     // ==========================================
     // 7. VERIFY WHOLESALE CUSTOMER OWNERSHIP
     //
-    // This implementation uses the email saved
-    // on the wholesale order.
-    //
-    // If your actual database links orders using
-    // wholesale_customer_id or app_user_id,
-    // replace this lookup with that relationship.
+    // Existing email-based ownership
+    // verification preserved.
     // ==========================================
 
     private long requireCustomerOrder(
@@ -319,6 +325,7 @@ public class WholesalePaymentService {
         );
 
         if (owners.isEmpty()) {
+
             throw error(
                     HttpStatus.NOT_FOUND,
                     "Wholesale order not found"
@@ -333,6 +340,7 @@ public class WholesalePaymentService {
                         email.trim()
                 )
         ) {
+
             throw error(
                     HttpStatus.FORBIDDEN,
                     "You cannot access this wholesale order"
@@ -370,6 +378,7 @@ public class WholesalePaymentService {
                 );
 
         if (rows.isEmpty()) {
+
             throw error(
                     HttpStatus.CONFLICT,
                     "Wholesale order is not assigned " +
@@ -394,6 +403,7 @@ public class WholesalePaymentService {
         );
 
         if (!"DELIVERED".equalsIgnoreCase(status)) {
+
             throw error(
                     HttpStatus.CONFLICT,
                     "Wholesale order must be delivered first"
@@ -403,6 +413,7 @@ public class WholesalePaymentService {
         Object value = assignment.get("vehicle_id");
 
         if (value == null) {
+
             throw error(
                     HttpStatus.CONFLICT,
                     "Order has no assigned vehicle"
@@ -443,6 +454,7 @@ public class WholesalePaymentService {
                 active == null ||
                 active == 0
         ) {
+
             throw error(
                     HttpStatus.FORBIDDEN,
                     "Select the vehicle assigned to this order"
@@ -455,8 +467,17 @@ public class WholesalePaymentService {
     // ==========================================
     // 11. GET CONFIRMED PAYMENTS
     //
-    // Only confirmed records reduce the
-    // customer's outstanding balance.
+    // IMPORTANT:
+    //
+    // wholesale_payment_records remains the
+    // authoritative source for customer
+    // payment balance calculations.
+    //
+    // Do not add sales_cash_collections
+    // amounts to this total.
+    //
+    // Doing so would count the same cash
+    // payment twice.
     // ==========================================
 
     private BigDecimal confirmedTotal(long orderId) {
@@ -492,7 +513,8 @@ public class WholesalePaymentService {
     // ==========================================
     // 13. PREVENT PAYMENT EXCEEDING BALANCE
     //
-    // Caller must lockOrder() first for writes.
+    // Caller must lock the order first
+    // when modifying payments.
     // ==========================================
 
     private void checkRemainingBalance(
@@ -506,6 +528,7 @@ public class WholesalePaymentService {
                 remainingBalance(orderId);
 
         if (amount.compareTo(remaining) > 0) {
+
             throw error(
                     HttpStatus.CONFLICT,
                     "Payment exceeds the outstanding balance"
@@ -516,10 +539,8 @@ public class WholesalePaymentService {
     // ==========================================
     // 14. CHECK DUPLICATE RECEIPT KEY
     //
-    // A retry with identical details succeeds
-    // without inserting another receipt.
-    //
-    // A conflicting receipt key is rejected.
+    // Existing bank transfer and cheque
+    // retry functionality preserved.
     // ==========================================
 
     private boolean isExistingReceipt(
@@ -535,9 +556,15 @@ public class WholesalePaymentService {
                         SELECT
                             order_id,
                             method,
-                            CASE WHEN method = 'BANK_TRANSFER'
-                                 THEN COALESCE(declared_amount, amount)
-                                 ELSE amount END AS amount
+
+                            CASE
+                                WHEN method = 'BANK_TRANSFER'
+                                THEN COALESCE(
+                                    declared_amount,
+                                    amount
+                                )
+                                ELSE amount
+                            END AS amount
 
                         FROM public.wholesale_payment_records
 
@@ -550,7 +577,8 @@ public class WholesalePaymentService {
             return false;
         }
 
-        Map<String, Object> row = rows.get(0);
+        Map<String, Object> row =
+                rows.get(0);
 
         long existingOrderId =
                 ((Number) row.get("order_id"))
@@ -570,6 +598,7 @@ public class WholesalePaymentService {
                 existingAmount.compareTo(amount) == 0;
 
         if (!sameReceipt) {
+
             throw error(
                     HttpStatus.CONFLICT,
                     "This receipt key belongs to " +
@@ -581,17 +610,469 @@ public class WholesalePaymentService {
     }
 
     // ==========================================
-    // 15. RECORD CASH RECEIVED
+    // NEW: LOAD EXISTING WHOLESALE CASH RECEIPT
     //
-    // Used for Cash and Credit orders.
+    // Used only by receiveCash().
     //
-    // Must be called only when the Sales
-    // Representative has actually received
-    // physical cash.
+    // Retrieves the original payment identity,
+    // amount, status and confirmation timestamp.
+    // ==========================================
+
+    private Map<String, Object> findWholesaleCashReceipt(
+            UUID receiptKey
+    ) {
+
+        List<Map<String, Object>> rows =
+                jdbc.queryForList(
+                        """
+                        SELECT
+                            id,
+                            order_id,
+                            vehicle_id,
+                            receipt_key,
+                            method,
+                            amount,
+                            status,
+                            created_by,
+                            confirmed_at
+
+                        FROM public.wholesale_payment_records
+
+                        WHERE receipt_key = ?
+
+                        FOR UPDATE
+                        """,
+                        receiptKey
+                );
+
+        if (rows.isEmpty()) {
+            return null;
+        }
+
+        if (rows.size() != 1) {
+
+            throw error(
+                    HttpStatus.CONFLICT,
+                    "Duplicate wholesale payment receipts found"
+            );
+        }
+
+        return rows.get(0);
+    }
+
+    // ==========================================
+    // NEW: VALIDATE EXISTING WHOLESALE CASH
     //
-    // This is the method called by:
+    // A repeated request must belong to
+    // the same:
     //
-    // POST /api/sales/payments/orders/{id}/cash
+    // - Wholesale order
+    // - Vehicle
+    // - Sales Manager
+    // - Cash payment amount
+    // - Confirmed payment
+    //
+    // Rejected or voided receipts must not
+    // be restored as new cash collections.
+    // ==========================================
+
+    private void verifyWholesaleCashRetry(
+            Map<String, Object> existing,
+            long orderId,
+            long vehicleId,
+            long salesId,
+            BigDecimal amount
+    ) {
+
+        Object savedOrder =
+                existing.get("order_id");
+
+        Object savedVehicle =
+                existing.get("vehicle_id");
+
+        Object savedCollector =
+                existing.get("created_by");
+
+        Object savedAmount =
+                existing.get("amount");
+
+        if (
+                !(savedOrder instanceof Number) ||
+                !(savedVehicle instanceof Number) ||
+                !(savedCollector instanceof Number) ||
+                !(savedAmount instanceof BigDecimal)
+        ) {
+
+            throw error(
+                    HttpStatus.CONFLICT,
+                    "Original wholesale payment data is incomplete"
+            );
+        }
+
+        boolean matches =
+                ((Number) savedOrder).longValue() == orderId &&
+
+                ((Number) savedVehicle).longValue() == vehicleId &&
+
+                ((Number) savedCollector).longValue() == salesId &&
+
+                "CASH".equals(existing.get("method")) &&
+
+                ((BigDecimal) savedAmount)
+                        .compareTo(amount) == 0;
+
+        if (!matches) {
+
+            throw error(
+                    HttpStatus.CONFLICT,
+                    "Receipt key belongs to a different " +
+                    "wholesale payment"
+            );
+        }
+
+        if (
+                !CONFIRMED_STATUS.equals(
+                        existing.get("status")
+                )
+        ) {
+
+            throw error(
+                    HttpStatus.CONFLICT,
+                    "The original wholesale cash payment " +
+                    "is no longer confirmed"
+            );
+        }
+
+        if (existing.get("confirmed_at") == null) {
+
+            throw error(
+                    HttpStatus.CONFLICT,
+                    "Original cash confirmation time is missing"
+            );
+        }
+    }
+
+    // ==========================================
+    // NEW: LOAD EXISTING CASH COLLECTION
+    //
+    // sales_cash_collections already has a
+    // unique receipt_key constraint.
+    //
+    // Do not create a new UUID for a retry.
+    // ==========================================
+
+    private Map<String, Object> findCashCollection(
+            UUID receiptKey
+    ) {
+
+        List<Map<String, Object>> rows =
+                jdbc.queryForList(
+                        """
+                        SELECT
+                            id,
+                            receipt_key,
+                            source_type,
+                            source_id,
+                            vehicle_id,
+                            collected_by,
+                            amount,
+                            status,
+                            collected_at
+
+                        FROM public.sales_cash_collections
+
+                        WHERE receipt_key = ?
+
+                        FOR UPDATE
+                        """,
+                        receiptKey
+                );
+
+        if (rows.isEmpty()) {
+            return null;
+        }
+
+        if (rows.size() != 1) {
+
+            throw error(
+                    HttpStatus.CONFLICT,
+                    "Duplicate cash collection records found"
+            );
+        }
+
+        return rows.get(0);
+    }
+
+    // ==========================================
+    // NEW: VALIDATE WHOLESALE CASH COLLECTION
+    //
+    // Prevents a receipt key from another
+    // DIRECT_BILL or WHOLESALE_ORDER payment
+    // from being accepted incorrectly.
+    //
+    // Existing VOIDED records are never
+    // automatically changed to CONFIRMED.
+    // ==========================================
+
+    private void verifyCashCollection(
+            Map<String, Object> collection,
+            long orderId,
+            long vehicleId,
+            long salesId,
+            BigDecimal amount
+    ) {
+
+        Object savedSourceId =
+                collection.get("source_id");
+
+        Object savedVehicleId =
+                collection.get("vehicle_id");
+
+        Object savedCollectorId =
+                collection.get("collected_by");
+
+        Object savedAmount =
+                collection.get("amount");
+
+        if (
+                !(savedSourceId instanceof Number) ||
+                !(savedVehicleId instanceof Number) ||
+                !(savedCollectorId instanceof Number) ||
+                !(savedAmount instanceof BigDecimal)
+        ) {
+
+            throw error(
+                    HttpStatus.CONFLICT,
+                    "Saved cash collection data is incomplete"
+            );
+        }
+
+        boolean matches =
+                WHOLESALE_CASH_SOURCE.equals(
+                        collection.get("source_type")
+                ) &&
+
+                ((Number) savedSourceId)
+                        .longValue() == orderId &&
+
+                ((Number) savedVehicleId)
+                        .longValue() == vehicleId &&
+
+                ((Number) savedCollectorId)
+                        .longValue() == salesId &&
+
+                ((BigDecimal) savedAmount)
+                        .compareTo(amount) == 0;
+
+        if (!matches) {
+
+            throw error(
+                    HttpStatus.CONFLICT,
+                    "Receipt key already belongs to " +
+                    "another cash collection"
+            );
+        }
+
+        if (
+                !CONFIRMED_STATUS.equals(
+                        collection.get("status")
+                )
+        ) {
+
+            throw error(
+                    HttpStatus.CONFLICT,
+                    "The existing cash collection is not confirmed"
+            );
+        }
+    }
+
+    // ==========================================
+    // NEW: RECORD WHOLESALE CASH FOR ADMIN
+    //
+    // The existing confirmed wholesale receipt
+    // is the authoritative payment record.
+    //
+    // Insert the same payment into:
+    //
+    // public.sales_cash_collections
+    //
+    // source_type = WHOLESALE_ORDER
+    // source_id = wholesale order ID
+    // status = CONFIRMED
+    //
+    // collected_at is copied directly from the
+    // original wholesale payment confirmed_at.
+    //
+    // No current timestamp is substituted
+    // for an earlier collection date.
+    //
+    // This method must be executed inside the
+    // same transaction as receiveCash().
+    // ==========================================
+
+    private void recordWholesaleCashCollection(
+            UUID receiptKey,
+            long orderId,
+            long vehicleId,
+            long salesId,
+            BigDecimal amount,
+            boolean allowNewCollection
+    ) {
+
+        Map<String, Object> existing =
+                findCashCollection(receiptKey);
+
+        // Existing collection: validate it.
+        // Do not insert a second record.
+
+        if (existing != null) {
+
+            verifyCashCollection(
+                    existing,
+                    orderId,
+                    vehicleId,
+                    salesId,
+                    amount
+            );
+
+            return;
+        }
+
+        // Historical retries must not silently
+        // recreate previously missing or removed
+        // financial records.
+
+        if (!allowNewCollection) {
+
+            throw error(
+                    HttpStatus.CONFLICT,
+                    "The wholesale payment already exists, " +
+                    "but its cash reporting record is missing. " +
+                    "Administrative reconciliation is required."
+            );
+        }
+
+        // Insert from the original confirmed
+        // payment record, not from frontend
+        // values alone.
+        //
+        // The database copies confirmed_at
+        // directly without timezone conversion.
+
+        int inserted = jdbc.update(
+                """
+                INSERT INTO public.sales_cash_collections (
+                    receipt_key,
+                    vehicle_id,
+                    collected_by,
+                    source_type,
+                    source_id,
+                    amount,
+                    status,
+                    collected_at,
+                    created_at
+                )
+
+                SELECT
+                    p.receipt_key,
+                    p.vehicle_id,
+                    p.created_by,
+                    'WHOLESALE_ORDER',
+                    p.order_id,
+                    p.amount,
+                    'CONFIRMED',
+                    p.confirmed_at,
+                    clock_timestamp()
+
+                FROM public.wholesale_payment_records p
+
+                WHERE p.receipt_key = ?
+                  AND p.order_id = ?
+                  AND p.vehicle_id = ?
+                  AND p.created_by = ?
+                  AND p.method = 'CASH'
+                  AND p.status = 'CONFIRMED'
+                  AND p.amount = ?
+                  AND p.confirmed_at IS NOT NULL
+
+                ON CONFLICT (receipt_key)
+                DO NOTHING
+                """,
+                receiptKey,
+                orderId,
+                vehicleId,
+                salesId,
+                amount
+        );
+
+        // Handle a concurrent request using
+        // the same unique receipt key.
+
+        if (inserted == 0) {
+
+            Map<String, Object> concurrent =
+                    findCashCollection(receiptKey);
+
+            if (concurrent == null) {
+
+                throw error(
+                        HttpStatus.CONFLICT,
+                        "Unable to save wholesale cash collection"
+                );
+            }
+
+            verifyCashCollection(
+                    concurrent,
+                    orderId,
+                    vehicleId,
+                    salesId,
+                    amount
+            );
+
+            return;
+        }
+
+        if (inserted != 1) {
+
+            throw error(
+                    HttpStatus.CONFLICT,
+                    "Unable to record wholesale cash correctly"
+            );
+        }
+    }
+
+    // ==========================================
+    // 15. UPDATED: RECORD CASH RECEIVED
+    //
+    // Existing CASH and CREDIT functionality
+    // remains unchanged.
+    //
+    // STEP 1:
+    // Validate the authenticated representative
+    // and delivered wholesale order.
+    //
+    // STEP 2:
+    // Save the original payment in:
+    //
+    // public.wholesale_payment_records
+    //
+    // STEP 3:
+    // Save its corresponding reporting record in:
+    //
+    // public.sales_cash_collections
+    //
+    // STEP 4:
+    // Commit both records together.
+    //
+    // If either database operation fails,
+    // both operations are rolled back.
+    //
+    // No new wholesale order or sales invoice
+    // is generated when receiving payment.
+    //
+    // No product stock is deducted again.
+    //
+    // Only physical cash is recorded here.
     // ==========================================
 
     @Transactional
@@ -603,7 +1084,10 @@ public class WholesalePaymentService {
     ) {
 
         validateReceiptKey(receiptKey);
+
         validateAmount(amount);
+
+        // Lock original wholesale order.
 
         lockOrder(orderId);
 
@@ -616,12 +1100,14 @@ public class WholesalePaymentService {
                         vehicleId
                 );
 
-        String method = checkoutMethod(orderId);
+        String method =
+                checkoutMethod(orderId);
 
         if (
                 !"cash".equals(method) &&
                 !"credit".equals(method)
         ) {
+
             throw error(
                     HttpStatus.CONFLICT,
                     "Cash collection is not enabled " +
@@ -629,20 +1115,90 @@ public class WholesalePaymentService {
             );
         }
 
-        if (
-                isExistingReceipt(
-                        receiptKey,
-                        orderId,
-                        "CASH",
-                        amount
-                )
-        ) {
+        // ======================================
+        // CHECK PREVIOUS WHOLESALE RECEIPT
+        //
+        // Existing receipts must not reduce
+        // the customer balance again.
+        // ======================================
+
+        Map<String, Object> existing =
+                findWholesaleCashReceipt(
+                        receiptKey
+                );
+
+        if (existing != null) {
+
+            verifyWholesaleCashRetry(
+                    existing,
+                    orderId,
+                    vehicleId,
+                    salesId,
+                    amount
+            );
+
+            // Verify that the corresponding
+            // cash reporting record exists.
+            //
+            // Do not silently backfill historical
+            // payments during ordinary retries.
+
+            recordWholesaleCashCollection(
+                    receiptKey,
+                    orderId,
+                    vehicleId,
+                    salesId,
+                    amount,
+                    false
+            );
+
             return;
         }
 
-        checkRemainingBalance(orderId, amount);
+        // ======================================
+        // CHECK CASH RECEIPT KEY COLLISIONS
+        //
+        // Reject receipt keys already used
+        // by another financial transaction.
+        // ======================================
 
-        jdbc.update(
+        Map<String, Object> existingCollection =
+                findCashCollection(
+                        receiptKey
+                );
+
+        if (existingCollection != null) {
+
+            throw error(
+                    HttpStatus.CONFLICT,
+                    "Receipt key is already registered " +
+                    "in the cash collection system"
+            );
+        }
+
+        // ======================================
+        // VALIDATE OUTSTANDING BALANCE
+        //
+        // Existing customer balance logic
+        // remains unchanged.
+        // ======================================
+
+        checkRemainingBalance(
+                orderId,
+                amount
+        );
+
+        // ======================================
+        // SAVE ORIGINAL WHOLESALE CASH PAYMENT
+        //
+        // Existing payment record structure
+        // is preserved.
+        //
+        // clock_timestamp() captures the
+        // actual database recording time.
+        // ======================================
+
+        int inserted = jdbc.update(
                 """
                 INSERT INTO public.wholesale_payment_records
                 (
@@ -655,13 +1211,14 @@ public class WholesalePaymentService {
                     created_by,
                     confirmed_at
                 )
+
                 VALUES (
                     ?, ?, ?,
                     'CASH',
                     ?,
                     'CONFIRMED',
                     ?,
-                    NOW()
+                    clock_timestamp()
                 )
                 """,
                 orderId,
@@ -670,16 +1227,47 @@ public class WholesalePaymentService {
                 amount,
                 salesId
         );
+
+        if (inserted != 1) {
+
+            throw error(
+                    HttpStatus.CONFLICT,
+                    "Unable to record wholesale cash payment"
+            );
+        }
+
+        // ======================================
+        // NEW: SAVE ADMIN CASH COLLECTION
+        //
+        // Use the same receipt key.
+        //
+        // Both database writes remain inside
+        // the existing @Transactional method.
+        //
+        // This does not create another customer
+        // payment in wholesale_payment_records.
+        // ======================================
+
+        recordWholesaleCashCollection(
+                receiptKey,
+                orderId,
+                vehicleId,
+                salesId,
+                amount,
+                true
+        );
     }
 
     // ==========================================
     // 16. BUILD PAYMENT SUMMARY
     //
-    // Returns values expected by:
-    // SalesManagerDashboard.jsx
-    // WholesaleCustomerPayments.jsx
+    // EXISTING RESPONSE STRUCTURE PRESERVED.
     //
-    // No credit approval information.
+    // Customer balances are calculated from
+    // wholesale_payment_records only.
+    //
+    // sales_cash_collections must not be added
+    // to the confirmed customer payment total.
     // ==========================================
 
     @Transactional(readOnly = true)
@@ -687,9 +1275,11 @@ public class WholesalePaymentService {
             long orderId
     ) {
 
-        BigDecimal total = orderTotal(orderId);
+        BigDecimal total =
+                orderTotal(orderId);
 
-        BigDecimal paid = confirmedTotal(orderId);
+        BigDecimal paid =
+                confirmedTotal(orderId);
 
         BigDecimal remaining = total
                 .subtract(paid)
@@ -701,17 +1291,22 @@ public class WholesalePaymentService {
                         SELECT
                             payment_method,
                             credit_cash_amount
+
                         FROM public.wholesale_orders
+
                         WHERE id = ?
                         """,
                         orderId
                 );
 
         String method = "";
+
         BigDecimal plannedCash = null;
 
         if (!details.isEmpty()) {
-            Map<String, Object> order = details.get(0);
+
+            Map<String, Object> order =
+                    details.get(0);
 
             Object methodValue =
                     order.get("payment_method");
@@ -724,6 +1319,7 @@ public class WholesalePaymentService {
                     order.get("credit_cash_amount");
 
             if (plannedValue != null) {
+
                 plannedCash = new BigDecimal(
                         plannedValue.toString()
                 );
@@ -736,6 +1332,7 @@ public class WholesalePaymentService {
                 "credit".equalsIgnoreCase(method) &&
                 plannedCash != null
         ) {
+
             requestedCredit = total
                     .subtract(plannedCash)
                     .max(BigDecimal.ZERO);
@@ -758,13 +1355,21 @@ public class WholesalePaymentService {
                             confirmed_at AS "confirmedAt",
 
                             declared_amount AS "declaredAmount",
-                            CASE WHEN method = 'BANK_TRANSFER'
-                                      AND status = 'CONFIRMED'
-                                 THEN amount END AS "verifiedAmount",
-                            CASE WHEN method = 'BANK_TRANSFER'
-                                      AND status = 'CONFIRMED'
-                                 THEN confirmed_at END AS "verifiedAt",
-                            to_jsonb(wholesale_payment_records)->>'rejection_reason'
+
+                            CASE
+                                WHEN method = 'BANK_TRANSFER'
+                                 AND status = 'CONFIRMED'
+                                THEN amount
+                            END AS "verifiedAmount",
+
+                            CASE
+                                WHEN method = 'BANK_TRANSFER'
+                                 AND status = 'CONFIRMED'
+                                THEN confirmed_at
+                            END AS "verifiedAt",
+
+                            to_jsonb(wholesale_payment_records)
+                                ->>'rejection_reason'
                                 AS "rejectionReason",
 
                             (
@@ -783,20 +1388,55 @@ public class WholesalePaymentService {
         Map<String, Object> result =
                 new LinkedHashMap<>();
 
-        result.put("orderId", orderId);
-        result.put("checkoutMethod", method);
+        result.put(
+                "orderId",
+                orderId
+        );
 
-        result.put("orderTotal", total);
-        result.put("plannedCash", plannedCash);
-        result.put("requestedCredit", requestedCredit);
+        result.put(
+                "checkoutMethod",
+                method
+        );
 
-        result.put("confirmedPaid", paid);
-        result.put("remainingBalance", remaining);
+        result.put(
+                "orderTotal",
+                total
+        );
 
-        result.put("paymentStatus", remaining.signum() == 0
-                ? "PAID" : paid.signum() > 0 ? "PARTIALLY_PAID" : "PENDING");
+        result.put(
+                "plannedCash",
+                plannedCash
+        );
 
-        result.put("receipts", receipts);
+        result.put(
+                "requestedCredit",
+                requestedCredit
+        );
+
+        result.put(
+                "confirmedPaid",
+                paid
+        );
+
+        result.put(
+                "remainingBalance",
+                remaining
+        );
+
+        result.put(
+                "paymentStatus",
+
+                remaining.signum() == 0
+                        ? "PAID"
+                        : paid.signum() > 0
+                                ? "PARTIALLY_PAID"
+                                : "PENDING"
+        );
+
+        result.put(
+                "receipts",
+                receipts
+        );
 
         return result;
     }
@@ -804,8 +1444,8 @@ public class WholesalePaymentService {
     // ==========================================
     // 17. SAVE PAYMENT PROOF PRIVATELY
     //
-    // Stores a server-generated filename,
-    // never the customer's original path.
+    // Existing private file storage and
+    // transaction rollback cleanup preserved.
     // ==========================================
 
     private String saveProof(MultipartFile file) {
@@ -815,6 +1455,7 @@ public class WholesalePaymentService {
                 file.isEmpty() ||
                 file.getSize() > MAX_FILE_SIZE
         ) {
+
             throw error(
                     HttpStatus.BAD_REQUEST,
                     "Upload a file smaller than 5 MB"
@@ -828,8 +1469,11 @@ public class WholesalePaymentService {
                         ? ""
                         : mime.toLowerCase(Locale.ROOT)
         ) {
+
             case "image/jpeg" -> ".jpg";
+
             case "image/png" -> ".png";
+
             case "application/pdf" -> ".pdf";
 
             default -> throw error(
@@ -839,10 +1483,13 @@ public class WholesalePaymentService {
         };
 
         try {
+
             byte[] signature;
 
             try (var input = file.getInputStream()) {
-                signature = input.readNBytes(8);
+
+                signature =
+                        input.readNBytes(8);
             }
 
             boolean valid = switch (extension) {
@@ -870,6 +1517,7 @@ public class WholesalePaymentService {
             };
 
             if (!valid) {
+
                 throw error(
                         HttpStatus.BAD_REQUEST,
                         "The uploaded file does not " +
@@ -877,7 +1525,9 @@ public class WholesalePaymentService {
                 );
             }
 
-            Files.createDirectories(proofDirectory);
+            Files.createDirectories(
+                    proofDirectory
+            );
 
             String filename =
                     UUID.randomUUID() + extension;
@@ -887,6 +1537,7 @@ public class WholesalePaymentService {
                     .normalize();
 
             if (!target.startsWith(proofDirectory)) {
+
                 throw error(
                         HttpStatus.BAD_REQUEST,
                         "Invalid upload path"
@@ -894,47 +1545,57 @@ public class WholesalePaymentService {
             }
 
             try (var input = file.getInputStream()) {
+
                 Files.copy(
                         input,
                         target
                 );
             }
 
-            // Delete the proof if a database
-            // transaction later rolls back.
+            // Delete the proof if the related
+            // database transaction rolls back.
+
             if (
                     TransactionSynchronizationManager
                             .isSynchronizationActive()
             ) {
+
                 TransactionSynchronizationManager
                         .registerSynchronization(
-                            new TransactionSynchronization() {
+                                new TransactionSynchronization() {
 
-                                @Override
-                                public void afterCompletion(
-                                        int status
-                                ) {
-                                    if (
-                                            status !=
-                                            TransactionSynchronization
-                                                    .STATUS_COMMITTED
+                                    @Override
+                                    public void afterCompletion(
+                                            int status
                                     ) {
-                                        try {
-                                            Files.deleteIfExists(
-                                                    target
-                                            );
-                                        } catch (IOException ignored) {
-                                            // Log this failure in production.
+
+                                        if (
+                                                status !=
+                                                TransactionSynchronization
+                                                        .STATUS_COMMITTED
+                                        ) {
+
+                                            try {
+
+                                                Files.deleteIfExists(
+                                                        target
+                                                );
+
+                                            } catch (IOException ignored) {
+
+                                                // Log this failure
+                                                // in production.
+                                            }
                                         }
                                     }
                                 }
-                            }
                         );
             }
 
             return filename;
 
         } catch (IOException ex) {
+
             throw error(
                     HttpStatus.INTERNAL_SERVER_ERROR,
                     "Unable to save payment proof"
@@ -945,11 +1606,11 @@ public class WholesalePaymentService {
     // ==========================================
     // 18. UPLOAD BANK TRANSFER SLIP
     //
-    // Wholesale customer only.
-    // Only after delivery.
+    // EXISTING FUNCTIONALITY PRESERVED.
     //
-    // Upload creates PENDING_REVIEW.
-    // It does not confirm payment.
+    // Bank slip uploads are PENDING_REVIEW.
+    //
+    // No physical cash collection is created.
     // ==========================================
 
     @Transactional
@@ -962,6 +1623,7 @@ public class WholesalePaymentService {
     ) {
 
         validateReceiptKey(receiptKey);
+
         validateAmount(claimedAmount);
 
         lockOrder(orderId);
@@ -972,12 +1634,14 @@ public class WholesalePaymentService {
                         orderId
                 );
 
-        String method = checkoutMethod(orderId);
+        String method =
+                checkoutMethod(orderId);
 
         if (
                 !"bank".equals(method) &&
                 !"bank_transfer".equals(method)
         ) {
+
             throw error(
                     HttpStatus.CONFLICT,
                     "This order did not select bank transfer"
@@ -995,24 +1659,34 @@ public class WholesalePaymentService {
                         claimedAmount
                 )
         ) {
+
             return;
         }
 
-        Integer pending = jdbc.queryForObject(
-                """
-                SELECT COUNT(*)
-                FROM public.wholesale_payment_records
-                WHERE order_id = ?
-                  AND method = 'BANK_TRANSFER'
-                  AND status = 'PENDING_REVIEW'
-                """,
-                Integer.class,
-                orderId
-        );
+        Integer pending =
+                jdbc.queryForObject(
+                        """
+                        SELECT COUNT(*)
 
-        if (pending != null && pending > 0) {
-            throw error(HttpStatus.CONFLICT,
-                    "A bank slip is already awaiting Admin approval");
+                        FROM public.wholesale_payment_records
+
+                        WHERE order_id = ?
+                          AND method = 'BANK_TRANSFER'
+                          AND status = 'PENDING_REVIEW'
+                        """,
+                        Integer.class,
+                        orderId
+                );
+
+        if (
+                pending != null &&
+                pending > 0
+        ) {
+
+            throw error(
+                    HttpStatus.CONFLICT,
+                    "A bank slip is already awaiting Admin approval"
+            );
         }
 
         checkRemainingBalance(
@@ -1020,7 +1694,8 @@ public class WholesalePaymentService {
                 claimedAmount
         );
 
-        String proofName = saveProof(file);
+        String proofName =
+                saveProof(file);
 
         jdbc.update(
                 """
@@ -1037,6 +1712,7 @@ public class WholesalePaymentService {
                     proof_original_name,
                     created_by
                 )
+
                 VALUES (
                     ?, ?, ?,
                     'BANK_TRANSFER',
@@ -1059,10 +1735,15 @@ public class WholesalePaymentService {
     // ==========================================
     // 19. VERIFY BANK TRANSFER
     //
-    // Admin must verify
-    // actual bank credit first.
+    // ADMIN ONLY.
     //
-    // Only PENDING_REVIEW -> CONFIRMED.
+    // Existing verification process retained.
+    //
+    // Confirmed bank transfers reduce the
+    // customer's outstanding balance.
+    //
+    // They do NOT create physical cash
+    // collection records.
     // ==========================================
 
     @Transactional
@@ -1072,11 +1753,13 @@ public class WholesalePaymentService {
             BigDecimal verifiedAmount
     ) {
 
-        long adminId = userId(adminEmail, "ADMIN");
+        long adminId =
+                userId(adminEmail, "ADMIN");
 
         validateAmount(verifiedAmount);
 
         if (receiptId <= 0) {
+
             throw error(
                     HttpStatus.BAD_REQUEST,
                     "Invalid payment receipt ID"
@@ -1086,7 +1769,9 @@ public class WholesalePaymentService {
         List<Long> orderIds = jdbc.query(
                 """
                 SELECT order_id
+
                 FROM public.wholesale_payment_records
+
                 WHERE id = ?
                 """,
                 (rs, rowNum) -> rs.getLong("order_id"),
@@ -1094,13 +1779,15 @@ public class WholesalePaymentService {
         );
 
         if (orderIds.isEmpty()) {
+
             throw error(
                     HttpStatus.NOT_FOUND,
                     "Bank transfer receipt not found"
             );
         }
 
-        long orderId = orderIds.get(0);
+        long orderId =
+                orderIds.get(0);
 
         lockOrder(orderId);
 
@@ -1128,6 +1815,7 @@ public class WholesalePaymentService {
                 );
 
         if (receipts.isEmpty()) {
+
             throw error(
                     HttpStatus.NOT_FOUND,
                     "Bank transfer receipt not found"
@@ -1142,6 +1830,7 @@ public class WholesalePaymentService {
                         .longValue();
 
         if (receiptVehicleId != vehicleId) {
+
             throw error(
                     HttpStatus.FORBIDDEN,
                     "Receipt belongs to another vehicle"
@@ -1153,6 +1842,7 @@ public class WholesalePaymentService {
                         receipt.get("method")
                 )
         ) {
+
             throw error(
                     HttpStatus.CONFLICT,
                     "This is not a bank transfer receipt"
@@ -1166,14 +1856,17 @@ public class WholesalePaymentService {
         BigDecimal existingAmount =
                 (BigDecimal) receipt.get("amount");
 
-        // Idempotent confirmation:
-        // same already-verified amount is harmless.
+        // Preserve existing idempotent
+        // bank confirmation functionality.
+
         if ("CONFIRMED".equals(status)) {
 
             if (
-                    existingAmount
-                            .compareTo(verifiedAmount) == 0
+                    existingAmount.compareTo(
+                            verifiedAmount
+                    ) == 0
             ) {
+
                 return;
             }
 
@@ -1185,6 +1878,7 @@ public class WholesalePaymentService {
         }
 
         if (!"PENDING_REVIEW".equals(status)) {
+
             throw error(
                     HttpStatus.CONFLICT,
                     "Bank receipt is not awaiting verification"
@@ -1192,13 +1886,16 @@ public class WholesalePaymentService {
         }
 
         if (receipt.get("proof_path") == null) {
+
             throw error(
                     HttpStatus.CONFLICT,
                     "Bank transfer slip is missing"
             );
         }
 
-        checkedProofPath((String) receipt.get("proof_path"));
+        checkedProofPath(
+                (String) receipt.get("proof_path")
+        );
 
         checkRemainingBalance(
                 orderId,
@@ -1209,10 +1906,15 @@ public class WholesalePaymentService {
                 """
                 UPDATE public.wholesale_payment_records
 
-                SET declared_amount = COALESCE(declared_amount, amount),
+                SET declared_amount =
+                        COALESCE(declared_amount, amount),
+
                     amount = ?,
+
                     status = 'CONFIRMED',
+
                     reviewed_by = ?,
+
                     confirmed_at = NOW()
 
                 WHERE id = ?
@@ -1225,18 +1927,28 @@ public class WholesalePaymentService {
         );
 
         if (changed != 1) {
+
             throw error(
                     HttpStatus.CONFLICT,
                     "Bank transfer status changed; reload receipt"
             );
         }
+
+        // IMPORTANT:
+        //
+        // Do not call recordWholesaleCashCollection().
+        //
+        // Bank transfers are non-cash payments.
     }
 
     // ==========================================
     // 20. SALES REPRESENTATIVE SUBMITS CHEQUE
     //
-    // Only after delivery.
+    // EXISTING FUNCTIONALITY PRESERVED.
+    //
     // Initial status: PENDING_REVIEW.
+    //
+    // No physical cash is recorded.
     // ==========================================
 
     @Transactional
@@ -1249,6 +1961,7 @@ public class WholesalePaymentService {
     ) {
 
         validateReceiptKey(receiptKey);
+
         validateAmount(chequeAmount);
 
         lockOrder(orderId);
@@ -1267,6 +1980,7 @@ public class WholesalePaymentService {
                         checkoutMethod(orderId)
                 )
         ) {
+
             throw error(
                     HttpStatus.CONFLICT,
                     "Customer did not select cheque payment"
@@ -1281,6 +1995,7 @@ public class WholesalePaymentService {
                         chequeAmount
                 )
         ) {
+
             return;
         }
 
@@ -1289,7 +2004,8 @@ public class WholesalePaymentService {
                 chequeAmount
         );
 
-        String proofName = saveProof(file);
+        String proofName =
+                saveProof(file);
 
         jdbc.update(
                 """
@@ -1305,6 +2021,7 @@ public class WholesalePaymentService {
                     proof_original_name,
                     created_by
                 )
+
                 VALUES (
                     ?, ?, ?,
                     'CHEQUE',
@@ -1368,8 +2085,9 @@ public class WholesalePaymentService {
     // ==========================================
     // 22. ADMIN APPROVES CHEQUE
     //
-    // Approval is NOT bank clearance.
-    // No money is counted as paid yet.
+    // Approval is not bank clearance.
+    //
+    // Existing functionality preserved.
     // ==========================================
 
     @Transactional
@@ -1384,6 +2102,7 @@ public class WholesalePaymentService {
         );
 
         if (receiptId <= 0) {
+
             throw error(
                     HttpStatus.BAD_REQUEST,
                     "Invalid cheque receipt ID"
@@ -1407,6 +2126,7 @@ public class WholesalePaymentService {
         );
 
         if (changed != 1) {
+
             throw error(
                     HttpStatus.CONFLICT,
                     "Cheque cannot be approved " +
@@ -1418,9 +2138,11 @@ public class WholesalePaymentService {
     // ==========================================
     // 23. ADMIN CONFIRMS CHEQUE CLEARED
     //
-    // Only after actual bank clearance.
-    // Only now the confirmed paid amount
-    // and remaining balance change.
+    // Existing cheque clearance preserved.
+    //
+    // Confirmed cheques reduce customer
+    // balances but do not increase physical
+    // cash collections.
     // ==========================================
 
     @Transactional
@@ -1435,6 +2157,7 @@ public class WholesalePaymentService {
         );
 
         if (receiptId <= 0) {
+
             throw error(
                     HttpStatus.BAD_REQUEST,
                     "Invalid cheque receipt ID"
@@ -1444,7 +2167,9 @@ public class WholesalePaymentService {
         List<Long> orderIds = jdbc.query(
                 """
                 SELECT order_id
+
                 FROM public.wholesale_payment_records
+
                 WHERE id = ?
                 """,
                 (rs, rowNum) -> rs.getLong("order_id"),
@@ -1452,13 +2177,15 @@ public class WholesalePaymentService {
         );
 
         if (orderIds.isEmpty()) {
+
             throw error(
                     HttpStatus.NOT_FOUND,
                     "Cheque receipt not found"
             );
         }
 
-        long orderId = orderIds.get(0);
+        long orderId =
+                orderIds.get(0);
 
         lockOrder(orderId);
 
@@ -1469,14 +2196,18 @@ public class WholesalePaymentService {
                             method,
                             status,
                             amount
+
                         FROM public.wholesale_payment_records
+
                         WHERE id = ?
+
                         FOR UPDATE
                         """,
                         receiptId
                 );
 
         if (records.isEmpty()) {
+
             throw error(
                     HttpStatus.NOT_FOUND,
                     "Cheque receipt not found"
@@ -1491,6 +2222,7 @@ public class WholesalePaymentService {
                         cheque.get("method")
                 )
         ) {
+
             throw error(
                     HttpStatus.CONFLICT,
                     "Receipt is not a cheque"
@@ -1502,11 +2234,15 @@ public class WholesalePaymentService {
         );
 
         if ("CONFIRMED".equals(status)) {
-            // Already cleared. Never count it twice.
+
+            // Already cleared.
+            // Never count it twice.
+
             return;
         }
 
         if (!"APPROVED".equals(status)) {
+
             throw error(
                     HttpStatus.CONFLICT,
                     "Admin must approve the cheque " +
@@ -1527,7 +2263,9 @@ public class WholesalePaymentService {
                 UPDATE public.wholesale_payment_records
 
                 SET status = 'CONFIRMED',
+
                     confirmed_at = NOW(),
+
                     reviewed_by = ?
 
                 WHERE id = ?
@@ -1539,22 +2277,27 @@ public class WholesalePaymentService {
         );
 
         if (changed != 1) {
+
             throw error(
                     HttpStatus.CONFLICT,
                     "Cheque clearance could not be saved"
             );
         }
+
+        // IMPORTANT:
+        //
+        // Do not insert into sales_cash_collections.
+        //
+        // Confirmed cheque payments are non-cash.
     }
 
     // ==========================================
     // 24. PAYMENT SUMMARY FOR SALES
     //
-    // Access is allowed only for the Sales
-    // Representative's currently selected vehicle.
+    // Existing vehicle authorization preserved.
     //
-    // Before delivery, the summary still shows
-    // checkout method and planned amounts.
-    // Payment actions remain restricted elsewhere.
+    // Bank transfer proof remains hidden
+    // from Sales Manager users.
     // ==========================================
 
     @Transactional(readOnly = true)
@@ -1577,22 +2320,54 @@ public class WholesalePaymentService {
                 vehicleId
         );
 
-        Map<String, Object> summary = paymentSummary(orderId);
-        Object records = summary.get("receipts");
+        Map<String, Object> summary =
+                paymentSummary(orderId);
+
+        Object records =
+                summary.get("receipts");
+
         if (records instanceof List<?> list) {
-            List<Map<String, Object>> safeReceipts = new ArrayList<>();
+
+            List<Map<String, Object>> safeReceipts =
+                    new ArrayList<>();
+
             for (Object item : list) {
+
                 if (item instanceof Map<?, ?> row) {
-                    Map<String, Object> copy = new LinkedHashMap<>();
-                    row.forEach((key, value) -> copy.put(String.valueOf(key), value));
-                    if ("BANK_TRANSFER".equals(copy.get("method"))) {
-                        copy.put("hasProof", false);
+
+                    Map<String, Object> copy =
+                            new LinkedHashMap<>();
+
+                    row.forEach(
+                            (key, value) ->
+                                    copy.put(
+                                            String.valueOf(key),
+                                            value
+                                    )
+                    );
+
+                    if (
+                            "BANK_TRANSFER".equals(
+                                    copy.get("method")
+                            )
+                    ) {
+
+                        copy.put(
+                                "hasProof",
+                                false
+                        );
                     }
+
                     safeReceipts.add(copy);
                 }
             }
-            summary.put("receipts", safeReceipts);
+
+            summary.put(
+                    "receipts",
+                    safeReceipts
+            );
         }
+
         return summary;
     }
 
@@ -1616,6 +2391,9 @@ public class WholesalePaymentService {
 
     // ==========================================
     // 26. PRIVATE PROOF DOWNLOAD FOR SALES
+    //
+    // Existing bank transfer restriction
+    // remains unchanged.
     // ==========================================
 
     @Transactional(readOnly = true)
@@ -1625,6 +2403,7 @@ public class WholesalePaymentService {
     ) {
 
         if (receiptId <= 0) {
+
             throw error(
                     HttpStatus.BAD_REQUEST,
                     "Invalid receipt ID"
@@ -1649,6 +2428,7 @@ public class WholesalePaymentService {
                 );
 
         if (records.isEmpty()) {
+
             throw error(
                     HttpStatus.NOT_FOUND,
                     "Payment proof not found"
@@ -1674,6 +2454,7 @@ public class WholesalePaymentService {
                         .longValue();
 
         if (vehicleId != currentVehicleId) {
+
             throw error(
                     HttpStatus.FORBIDDEN,
                     "Receipt is not assigned to this vehicle"
@@ -1685,9 +2466,16 @@ public class WholesalePaymentService {
                 vehicleId
         );
 
-        if ("BANK_TRANSFER".equals(record.get("method"))) {
-            throw error(HttpStatus.FORBIDDEN,
-                    "Only Admin can review bank transfer slips");
+        if (
+                "BANK_TRANSFER".equals(
+                        record.get("method")
+                )
+        ) {
+
+            throw error(
+                    HttpStatus.FORBIDDEN,
+                    "Only Admin can review bank transfer slips"
+            );
         }
 
         return checkedProofPath(
@@ -1708,6 +2496,7 @@ public class WholesalePaymentService {
         userId(adminEmail, "ADMIN");
 
         if (receiptId <= 0) {
+
             throw error(
                     HttpStatus.BAD_REQUEST,
                     "Invalid receipt ID"
@@ -1717,7 +2506,9 @@ public class WholesalePaymentService {
         List<String> paths = jdbc.query(
                 """
                 SELECT proof_path
+
                 FROM public.wholesale_payment_records
+
                 WHERE id = ?
                   AND proof_path IS NOT NULL
                 """,
@@ -1727,95 +2518,233 @@ public class WholesalePaymentService {
         );
 
         if (paths.isEmpty()) {
+
             throw error(
                     HttpStatus.NOT_FOUND,
                     "Payment proof not found"
             );
         }
 
-        return checkedProofPath(paths.get(0));
+        return checkedProofPath(
+                paths.get(0)
+        );
     }
 
     // ==========================================
     // ADMIN BANK TRANSFER REVIEW
+    //
+    // Existing Admin functionality preserved.
     // ==========================================
 
     @Transactional(readOnly = true)
-    public List<Map<String, Object>> getBankTransfers(String adminEmail) {
+    public List<Map<String, Object>> getBankTransfers(
+            String adminEmail
+    ) {
+
         userId(adminEmail, "ADMIN");
-        return jdbc.queryForList("""
-                SELECT id, order_id AS "orderId", vehicle_id AS "vehicleId",
-                       amount, declared_amount AS "declaredAmount",
-                       status, created_at AS "createdAt",
-                       confirmed_at AS "confirmedAt", reviewed_by AS "reviewedBy",
-                       proof_original_name AS "proofOriginalName",
-                       (proof_path IS NOT NULL) AS "hasProof",
-                       CASE WHEN status = 'CONFIRMED' THEN amount END AS "verifiedAmount",
-                       to_jsonb(wholesale_payment_records)->>'rejection_reason'
-                           AS "rejectionReason"
+
+        return jdbc.queryForList(
+                """
+                SELECT
+                    id,
+
+                    order_id AS "orderId",
+
+                    vehicle_id AS "vehicleId",
+
+                    amount,
+
+                    declared_amount AS "declaredAmount",
+
+                    status,
+
+                    created_at AS "createdAt",
+
+                    confirmed_at AS "confirmedAt",
+
+                    reviewed_by AS "reviewedBy",
+
+                    proof_original_name AS "proofOriginalName",
+
+                    (
+                        proof_path IS NOT NULL
+                    ) AS "hasProof",
+
+                    CASE
+                        WHEN status = 'CONFIRMED'
+                        THEN amount
+                    END AS "verifiedAmount",
+
+                    to_jsonb(wholesale_payment_records)
+                        ->>'rejection_reason'
+                        AS "rejectionReason"
+
                 FROM public.wholesale_payment_records
+
                 WHERE method = 'BANK_TRANSFER'
-                ORDER BY CASE WHEN status = 'PENDING_REVIEW' THEN 0 ELSE 1 END,
-                         created_at DESC, id DESC
-                """);
+
+                ORDER BY
+                    CASE
+                        WHEN status = 'PENDING_REVIEW'
+                        THEN 0
+                        ELSE 1
+                    END,
+
+                    created_at DESC,
+
+                    id DESC
+                """
+        );
     }
 
     @Transactional(readOnly = true)
-    public Path proofForAdminBankTransfer(String adminEmail, long receiptId) {
+    public Path proofForAdminBankTransfer(
+            String adminEmail,
+            long receiptId
+    ) {
+
         userId(adminEmail, "ADMIN");
+
         if (receiptId <= 0) {
-            throw error(HttpStatus.BAD_REQUEST, "Invalid receipt ID");
+
+            throw error(
+                    HttpStatus.BAD_REQUEST,
+                    "Invalid receipt ID"
+            );
         }
-        List<String> paths = jdbc.query("""
-                SELECT proof_path FROM public.wholesale_payment_records
-                WHERE id = ? AND method = 'BANK_TRANSFER'
-                  AND proof_path IS NOT NULL
-                """, (rs, rowNum) -> rs.getString("proof_path"), receiptId);
+
+        List<String> paths =
+                jdbc.query(
+                        """
+                        SELECT proof_path
+
+                        FROM public.wholesale_payment_records
+
+                        WHERE id = ?
+                          AND method = 'BANK_TRANSFER'
+                          AND proof_path IS NOT NULL
+                        """,
+                        (rs, rowNum) ->
+                                rs.getString("proof_path"),
+                        receiptId
+                );
+
         if (paths.isEmpty()) {
-            throw error(HttpStatus.NOT_FOUND, "Bank transfer proof not found");
+
+            throw error(
+                    HttpStatus.NOT_FOUND,
+                    "Bank transfer proof not found"
+            );
         }
-        return checkedProofPath(paths.get(0));
+
+        return checkedProofPath(
+                paths.get(0)
+        );
     }
 
     @Transactional
-    public void approveBankTransfer(String adminEmail, long receiptId,
-                                    BigDecimal verifiedAmount) {
-        verifyBankTransfer(adminEmail, receiptId, verifiedAmount);
+    public void approveBankTransfer(
+            String adminEmail,
+            long receiptId,
+            BigDecimal verifiedAmount
+    ) {
+
+        verifyBankTransfer(
+                adminEmail,
+                receiptId,
+                verifiedAmount
+        );
     }
 
     @Transactional
-    public void rejectBankTransfer(String adminEmail, long receiptId, String reason) {
-        long adminId = userId(adminEmail, "ADMIN");
-        if (receiptId <= 0 || reason == null || reason.isBlank()
-                || reason.trim().length() > 500) {
-            throw error(HttpStatus.BAD_REQUEST,
-                    "Provide a valid receipt ID and rejection reason (1-500 characters)");
+    public void rejectBankTransfer(
+            String adminEmail,
+            long receiptId,
+            String reason
+    ) {
+
+        long adminId =
+                userId(adminEmail, "ADMIN");
+
+        if (
+                receiptId <= 0 ||
+                reason == null ||
+                reason.isBlank() ||
+                reason.trim().length() > 500
+        ) {
+
+            throw error(
+                    HttpStatus.BAD_REQUEST,
+                    "Provide a valid receipt ID and " +
+                    "rejection reason (1-500 characters)"
+            );
         }
-        List<Long> orders = jdbc.query("""
-                SELECT order_id FROM public.wholesale_payment_records
-                WHERE id = ? AND method = 'BANK_TRANSFER'
-                """, (rs, rowNum) -> rs.getLong("order_id"), receiptId);
+
+        List<Long> orders =
+                jdbc.query(
+                        """
+                        SELECT order_id
+
+                        FROM public.wholesale_payment_records
+
+                        WHERE id = ?
+                          AND method = 'BANK_TRANSFER'
+                        """,
+                        (rs, rowNum) ->
+                                rs.getLong("order_id"),
+                        receiptId
+                );
+
         if (orders.isEmpty()) {
-            throw error(HttpStatus.NOT_FOUND, "Bank transfer receipt not found");
+
+            throw error(
+                    HttpStatus.NOT_FOUND,
+                    "Bank transfer receipt not found"
+            );
         }
-        lockOrder(orders.get(0));
-        int changed = jdbc.update("""
+
+        lockOrder(
+                orders.get(0)
+        );
+
+        int changed = jdbc.update(
+                """
                 UPDATE public.wholesale_payment_records
-                SET status = 'REJECTED', reviewed_by = ?, rejection_reason = ?
-                WHERE id = ? AND method = 'BANK_TRANSFER' AND status = 'PENDING_REVIEW'
-                """, adminId, reason.trim(), receiptId);
+
+                SET status = 'REJECTED',
+
+                    reviewed_by = ?,
+
+                    rejection_reason = ?
+
+                WHERE id = ?
+                  AND method = 'BANK_TRANSFER'
+                  AND status = 'PENDING_REVIEW'
+                """,
+                adminId,
+                reason.trim(),
+                receiptId
+        );
+
         if (changed != 1) {
-            throw error(HttpStatus.CONFLICT, "Bank receipt is not awaiting review");
+
+            throw error(
+                    HttpStatus.CONFLICT,
+                    "Bank receipt is not awaiting review"
+            );
         }
     }
 
     // ==========================================
     // 28. VALIDATE PRIVATE FILE PATH
     //
-    // The database stores only generated filenames.
+    // Existing private payment proof
+    // security preserved.
     // ==========================================
 
-    private Path checkedProofPath(String storedName) {
+    private Path checkedProofPath(
+            String storedName
+    ) {
 
         if (
                 storedName == null ||
@@ -1823,6 +2752,7 @@ public class WholesalePaymentService {
                         "[0-9a-fA-F-]{36}\\.(jpg|png|pdf)"
                 )
         ) {
+
             throw error(
                     HttpStatus.NOT_FOUND,
                     "Invalid payment proof filename"
@@ -1835,11 +2765,13 @@ public class WholesalePaymentService {
 
         if (
                 !file.startsWith(proofDirectory) ||
+
                 !Files.isRegularFile(
                         file,
                         LinkOption.NOFOLLOW_LINKS
                 )
         ) {
+
             throw error(
                     HttpStatus.NOT_FOUND,
                     "Payment proof file unavailable"
@@ -1849,40 +2781,72 @@ public class WholesalePaymentService {
         return file;
     }
 
+    // ==========================================
+    // 29. GET ALL CHEQUE PAYMENTS FOR ADMIN
+    //
+    // Existing method and response
+    // fields preserved.
+    // ==========================================
 
-@Transactional(readOnly = true)
-public List<Map<String, Object>> getChequePayments(
-        String adminEmail
-) {
-    // Only enabled Admin accounts can list cheques.
-    userId(adminEmail, "ADMIN");
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> getChequePayments(
+            String adminEmail
+    ) {
 
-    return jdbc.queryForList(
-            """
-            SELECT
-                id,
-                order_id AS "orderId",
-                vehicle_id AS "vehicleId",
-                amount,
-                status,
-                created_at AS "createdAt",
-                confirmed_at AS "confirmedAt",
-                reviewed_by AS "reviewedBy",
-                proof_original_name AS "proofOriginalName",
-                (proof_path IS NOT NULL) AS "hasProof",
-                rejection_reason AS "rejectionReason"
-            FROM public.wholesale_payment_records
-            WHERE method = 'CHEQUE'
-            ORDER BY
-                CASE
-                    WHEN status = 'PENDING_REVIEW' THEN 0
-                    WHEN status = 'APPROVED' THEN 1
-                    ELSE 2
-                END,
-                created_at DESC,
-                id DESC
-            """
-    );
-}
+        userId(
+                adminEmail,
+                "ADMIN"
+        );
 
+        return jdbc.queryForList(
+                """
+                SELECT
+                    id,
+
+                    order_id AS "orderId",
+
+                    vehicle_id AS "vehicleId",
+
+                    amount,
+
+                    status,
+
+                    created_at AS "createdAt",
+
+                    confirmed_at AS "confirmedAt",
+
+                    reviewed_by AS "reviewedBy",
+
+                    proof_original_name AS "proofOriginalName",
+
+                    (
+                        proof_path IS NOT NULL
+                    ) AS "hasProof",
+
+                    rejection_reason AS "rejectionReason"
+
+                FROM public.wholesale_payment_records
+
+                WHERE method = 'CHEQUE'
+
+                ORDER BY
+
+                    CASE
+
+                        WHEN status = 'PENDING_REVIEW'
+                            THEN 0
+
+                        WHEN status = 'APPROVED'
+                            THEN 1
+
+                        ELSE 2
+
+                    END,
+
+                    created_at DESC,
+
+                    id DESC
+                """
+        );
+    }
 }

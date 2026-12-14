@@ -19,8 +19,8 @@ public class OutletShiftController {
         this.service = service;
     }
 
-    // Check whether the manager is working.
-
+    // Check whether the outlet manager is currently working.
+    // Used when loading the Outlet Manager dashboard.
     @GetMapping("/active")
     public Map<String, Object> active(
             Principal principal
@@ -29,7 +29,7 @@ public class OutletShiftController {
     }
 
     // Start a new work shift.
-
+    // The shift information can be used for the Employee Attendance Register.
     @PostMapping("/start")
     public Map<String, Object> start(
             Principal principal
@@ -38,7 +38,7 @@ public class OutletShiftController {
     }
 
     // End the current work shift.
-
+    // Updates the active shift when the manager ends their work.
     @PostMapping("/end")
     public Map<String, Object> end(
             Principal principal
@@ -46,8 +46,7 @@ public class OutletShiftController {
         return service.endShift(principal.getName());
     }
 
-    // Get previous shifts.
-
+    // Get previous shifts of the logged-in outlet manager.
     @GetMapping("/history")
     public List<Map<String, Object>> history(
             Principal principal

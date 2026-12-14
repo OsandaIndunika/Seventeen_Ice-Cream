@@ -1,4 +1,3 @@
-
 package com.seventeen.project.service;
 
 import org.springframework.http.HttpStatus;
@@ -119,6 +118,8 @@ public class DeliveryOrderService {
     //
     // Called when a driver starts their shift
     // or shares their current location.
+    //
+    // Existing functionality preserved.
     // ==========================================
 
     @Transactional
@@ -217,10 +218,13 @@ public class DeliveryOrderService {
     // Do not automatically assign orders.
     //
     // The DeliveryClaimService handles:
-    // - Viewing unclaimed orders
-    // - Claiming orders
-    // - Marking orders on the way
-    // - Marking orders delivered
+    //
+    // - Viewing unclaimed orders.
+    // - Claiming orders.
+    // - Marking orders on the way.
+    // - Marking orders delivered.
+    //
+    // Existing functionality preserved.
     // ==========================================
 
     @Deprecated
@@ -235,6 +239,7 @@ public class DeliveryOrderService {
 
         // Automatic assignment is disabled.
         // The delivery person must claim the order.
+
         return false;
     }
 
@@ -242,6 +247,30 @@ public class DeliveryOrderService {
     // GET ORDERS ASSIGNED TO DRIVER'S VEHICLE
     //
     // Uses the latest assignment per order.
+    //
+    // Existing vehicle restrictions and
+    // delivery person authorization preserved.
+    //
+    // UPDATED:
+    //
+    // Ordered product details include
+    // the actual product size from:
+    //
+    // public.wholesale_products
+    //
+    // Examples:
+    //
+    // 500ml-tub     -> 500ml
+    // 1l-tub        -> 1 Litre
+    // 2l-tub        -> 2 Litres
+    // 4l-bag        -> 4 Litres
+    // ice-cream-cup -> 80ml
+    // ice-packet    -> 1 packet
+    // popsicle      -> 1 piece
+    // yoghurt-drink -> 1 bottle
+    //
+    // Existing order items and historical
+    // prices remain unchanged.
     // ==========================================
 
     @Transactional(readOnly = true)
@@ -323,6 +352,36 @@ public class DeliveryOrderService {
                         driverId
                 );
 
+        // ======================================
+        // LOAD ORDERED PRODUCTS
+        //
+        // Retrieve the original order item
+        // records for every authorized order.
+        //
+        // UPDATED:
+        //
+        // Product sizes are returned using:
+        //
+        // size
+        // productSize
+        //
+        // Both fields contain the same
+        // database value.
+        //
+        // Existing "size" field is preserved
+        // for backward compatibility.
+        //
+        // Product capacity is retrieved from
+        // wholesale_products using product_id.
+        //
+        // Quantity, unit price and subtotal
+        // are retrieved from the saved
+        // wholesale_order_items record.
+        //
+        // No current catalogue price is used
+        // to recalculate historical orders.
+        // ======================================
+
         for (Map<String, Object> order : orders) {
 
             long orderId =
@@ -333,16 +392,23 @@ public class DeliveryOrderService {
                     jdbc.queryForList(
                             """
                             SELECT
+
                                 i.id,
+
                                 i.product_id AS "productId",
 
                                 p.name AS "productName",
+
                                 p.size AS "size",
 
+                                p.size AS "productSize",
+
                                 i.flavour AS "flavour",
+
                                 i.quantity AS "quantity",
 
                                 i.unit_price AS "unitPrice",
+
                                 i.subtotal AS "subtotal"
 
                             FROM public.wholesale_order_items i
@@ -354,8 +420,15 @@ public class DeliveryOrderService {
 
                             ORDER BY i.id
                             """,
+
                             orderId
                     );
+
+            // Attach the complete saved product
+            // information to the order response.
+            //
+            // Existing response structure
+            // remains unchanged.
 
             order.put("items", items);
         }
@@ -365,6 +438,11 @@ public class DeliveryOrderService {
 
     // ==========================================
     // MAP DATABASE ORDER TO FRONTEND RESPONSE
+    //
+    // Existing mapping remains unchanged.
+    //
+    // Product size information is included
+    // separately inside the items array.
     // ==========================================
 
     private Map<String, Object> mapDeliveryOrder(
@@ -450,7 +528,8 @@ public class DeliveryOrderService {
         order.put("firstName", firstName);
         order.put("lastName", lastName);
 
-        order.put("customerName",
+        order.put(
+                "customerName",
                 buildCustomerName(
                         firstName,
                         lastName
@@ -670,8 +749,12 @@ public class DeliveryOrderService {
     // MARK ORDER DELIVERED
     //
     // Delegate to DeliveryClaimService.
+    //
     // This prevents two services from applying
     // different delivery status rules.
+    //
+    // Existing delivery completion and
+    // inventory deduction remain unchanged.
     // ==========================================
 
     @Transactional

@@ -1,4 +1,3 @@
-
 package com.seventeen.project.service;
 
 import org.slf4j.Logger;
@@ -37,6 +36,8 @@ public class DeliveryClaimService {
 
     // ============================================
     // CONSTRUCTOR
+    //
+    // Existing dependencies preserved.
     // ============================================
 
     public DeliveryClaimService(
@@ -44,6 +45,7 @@ public class DeliveryClaimService {
             DeliveryVehicleService vehicleService,
             VehicleDeliveryStockService stockService
     ) {
+
         this.jdbc = jdbc;
         this.vehicleService = vehicleService;
         this.stockService = stockService;
@@ -52,7 +54,9 @@ public class DeliveryClaimService {
     // ============================================
     // DELIVERY ORDER RESPONSE
     //
-    // Matches existing Delivery Dashboard JSON.
+    // Existing Delivery Dashboard JSON preserved.
+    // Product size information is included
+    // inside each OrderItemView.
     // ============================================
 
     public record DeliveryOrderView(
@@ -104,7 +108,43 @@ public class DeliveryClaimService {
     ) {}
 
     // ============================================
-    // ORDER ITEM RESPONSE
+    // UPDATED: ORDER ITEM RESPONSE
+    //
+    // Existing fields:
+    //
+    // id
+    // productId
+    // productName
+    // flavour
+    // quantity
+    // unitPrice
+    // subtotal
+    //
+    // NEW FIELDS:
+    //
+    // size
+    // productSize
+    //
+    // Both size fields contain the actual
+    // product capacity from:
+    //
+    // public.wholesale_products.size
+    //
+    // Examples:
+    //
+    // 500ml-tub     -> 500ml
+    // 1l-tub        -> 1 Litre
+    // 2l-tub        -> 2 Litres
+    // 4l-bag        -> 4 Litres
+    // ice-cream-cup -> 80ml
+    // ice-packet    -> 1 packet
+    // popsicle      -> 1 piece
+    // yoghurt-drink -> 1 bottle
+    //
+    // Product size is display-only.
+    //
+    // It does not affect stock deduction,
+    // quantity, price or payment calculations.
     // ============================================
 
     public record OrderItemView(
@@ -121,9 +161,69 @@ public class DeliveryClaimService {
 
             BigDecimal unitPrice,
 
-            BigDecimal subtotal
+            BigDecimal subtotal,
 
-    ) {}
+            // NEW: Actual product capacity.
+
+            String size,
+
+            // NEW: Compatibility alias.
+
+            String productSize
+
+    ) {
+
+        // ========================================
+        // BACKWARD-COMPATIBLE CONSTRUCTOR
+        //
+        // Preserve the original seven-argument
+        // constructor for existing code that
+        // may create an OrderItemView.
+        //
+        // Missing size information remains null.
+        // No product capacity is invented.
+        // ========================================
+
+        public OrderItemView(
+
+                Long id,
+
+                String productId,
+
+                String productName,
+
+                String flavour,
+
+                Integer quantity,
+
+                BigDecimal unitPrice,
+
+                BigDecimal subtotal
+
+        ) {
+
+            this(
+
+                    id,
+
+                    productId,
+
+                    productName,
+
+                    flavour,
+
+                    quantity,
+
+                    unitPrice,
+
+                    subtotal,
+
+                    null,
+
+                    null
+            );
+        }
+    }
 
     // ============================================
     // AUTHENTICATED DELIVERY USER
@@ -135,8 +235,10 @@ public class DeliveryClaimService {
 
         if (
                 authentication == null ||
+
                 !authentication.isAuthenticated()
         ) {
+
             throw new ResponseStatusException(
                     HttpStatus.UNAUTHORIZED,
                     "Delivery Person login required"
@@ -146,16 +248,24 @@ public class DeliveryClaimService {
         List<Long> ids = jdbc.query(
                 """
                 SELECT id
+
                 FROM public.app_users
+
                 WHERE LOWER(email) = LOWER(?)
+
                   AND role = 'DELIVERY_PERSON'
+
                   AND enabled = TRUE
                 """,
-                (rs, rowNum) -> rs.getLong("id"),
+
+                (rs, rowNum) ->
+                        rs.getLong("id"),
+
                 authentication.getName()
         );
 
         if (ids.isEmpty()) {
+
             throw new ResponseStatusException(
                     HttpStatus.FORBIDDEN,
                     "Active Delivery Person account required"
@@ -167,6 +277,10 @@ public class DeliveryClaimService {
 
     // ============================================
     // GET SELECTED DELIVERY VEHICLE
+    //
+    // No stock reset or initialization.
+    //
+    // Existing vehicle selection preserved.
     // ============================================
 
     private Long selectedVehicleId(
@@ -176,48 +290,235 @@ public class DeliveryClaimService {
         currentUserId(authentication);
 
         return vehicleService
-                .requireSelectedVehicle(authentication);
+                .requireSelectedVehicle(
+                        authentication
+                );
     }
 
     // ============================================
     // NORMALIZE LEGACY YOGHURT FLAVOURS
     //
-    // Only the single yoghurt-drink product
-    // is normalized.
-    //
-    // Other product flavours are unchanged.
-    //
-    // This is valid only because Original, Plain
-    // and Yoghurt represent the same factory
-    // product in this project.
+    // Existing functionality preserved.
     // ============================================
 
     private String normalizeFlavour(
-        String productId,
-        String flavour
-) {
-    String normalized = flavour == null
-            ? ""
-            : flavour.trim();
+            String productId,
+            String flavour
+    ) {
 
-    if ("yoghurt-drink".equalsIgnoreCase(productId)) {
-        return "Yoghurt";
+        String normalized =
+                flavour == null
+                        ? ""
+                        : flavour.trim();
+
+        if (
+                "yoghurt-drink"
+                        .equalsIgnoreCase(productId)
+        ) {
+
+            return "Yoghurt";
+        }
+
+        return normalized;
     }
 
-    return normalized;
-}
+    // ============================================
+    // COMMON WHOLESALE ORDER LOCK
+    //
+    // Serializes claim, delivery start and
+    // delivery completion operations.
+    //
+    // Uses the same order-level lock as
+    // WholesalePaymentService.
+    // ============================================
+
+    private void lockWholesaleOrder(
+            Long orderId
+    ) {
+
+        validateOrderId(orderId);
+
+        List<Long> orders =
+                jdbc.queryForList(
+                        """
+                        SELECT id
+
+                        FROM public.wholesale_orders
+
+                        WHERE id = ?
+
+                        FOR UPDATE
+                        """,
+
+                        Long.class,
+
+                        orderId
+                );
+
+        if (orders.isEmpty()) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.NOT_FOUND,
+                    "Wholesale order not found"
+            );
+        }
+    }
+
+    // ============================================
+    // LOCK LATEST DELIVERY ASSIGNMENT
+    //
+    // Prevents an older assignment from
+    // being used for delivery completion.
+    // ============================================
+
+    private Map<String, Object> lockLatestAssignment(
+            Long orderId
+    ) {
+
+        List<Map<String, Object>> assignments =
+                jdbc.queryForList(
+                        """
+                        SELECT
+
+                            id,
+
+                            wholesale_order_id,
+
+                            vehicle_id,
+
+                            status,
+
+                            claimed_by_user_id,
+
+                            started_by_user_id,
+
+                            started_at,
+
+                            delivered_by_user_id,
+
+                            delivered_at
+
+                        FROM public.vehicle_delivery_assignments
+
+                        WHERE wholesale_order_id = ?
+
+                        ORDER BY id DESC
+
+                        LIMIT 1
+
+                        FOR UPDATE
+                        """,
+
+                        orderId
+                );
+
+        if (assignments.isEmpty()) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.NOT_FOUND,
+                    "Delivery assignment not found"
+            );
+        }
+
+        return assignments.get(0);
+    }
+
+    // ============================================
+    // VERIFY ASSIGNMENT OWNERSHIP
+    //
+    // Only the delivery person who claimed
+    // the order and selected the assigned
+    // vehicle may update its delivery status.
+    // ============================================
+
+    private void verifyAssignmentOwnership(
+            Map<String, Object> assignment,
+            Long userId,
+            Long vehicleId
+    ) {
+
+        Object assignedVehicleValue =
+                assignment.get("vehicle_id");
+
+        if (!(assignedVehicleValue instanceof Number)) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Delivery assignment has no valid vehicle"
+            );
+        }
+
+        Long assignedVehicleId =
+                ((Number) assignedVehicleValue)
+                        .longValue();
+
+        if (!assignedVehicleId.equals(vehicleId)) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.NOT_FOUND,
+                    "Delivery assignment not found " +
+                    "for the selected vehicle"
+            );
+        }
+
+        Object claimedBy =
+                assignment.get(
+                        "claimed_by_user_id"
+                );
+
+        if (
+                !(claimedBy instanceof Number) ||
+
+                ((Number) claimedBy).longValue()
+                        != userId.longValue()
+        ) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "Only the delivery person who claimed " +
+                    "this order may update its delivery status"
+            );
+        }
+    }
 
     // ============================================
     // GET DASHBOARD ORDERS
     //
     // Returns:
-    // - Waiting orders
-    // - Orders assigned to selected vehicle
-    // - Customer information
-    // - Real order items
-    // - Payment information
     //
-    // Latest vehicle assignment is used.
+    // - Waiting wholesale orders
+    // - Orders assigned to selected vehicle
+    // - Existing customer information
+    // - Saved wholesale product quantities
+    // - Original wholesale prices
+    // - Actual confirmed payment status
+    // - NEW: Product size / capacity
+    //
+    // PAYMENT STATUS CORRECTION:
+    //
+    // wholesale_orders.payment_status may still
+    // contain PENDING for an already paid order.
+    //
+    // Therefore use confirmed payment records:
+    //
+    // public.wholesale_payment_records
+    //
+    // Only CONFIRMED payments reduce the balance.
+    //
+    // CASH          -> Confirmed cash received
+    // BANK_TRANSFER -> Admin verified payment
+    // CHEQUE        -> Admin confirmed clearance
+    //
+    // Pending and approved-only cheques are
+    // not counted as confirmed payments.
+    //
+    // The mirrored sales_cash_collections table
+    // is not summed here because doing so would
+    // count wholesale cash twice.
+    //
+    // Existing order retrieval SQL remains
+    // unchanged. Product size is retrieved
+    // separately inside loadItems().
     // ============================================
 
     @Transactional(readOnly = true)
@@ -314,7 +615,68 @@ public class DeliveryClaimService {
                     ''
                 )::double precision AS shop_longitude,
 
+                totals.final_total,
+
                 COALESCE(
+                    to_jsonb(wo)->>'payment_method',
+                    ''
+                ) AS payment_method,
+
+                CASE
+
+                    WHEN totals.final_total > 0
+
+                         AND payments.confirmed_paid
+                             >= totals.final_total
+
+                        THEN 'PAID'
+
+                    WHEN payments.confirmed_paid > 0
+
+                        THEN 'PARTIALLY_PAID'
+
+                    ELSE 'PENDING'
+
+                END AS payment_status,
+
+                a.claimed_by_user_id,
+
+                a.claimed_at,
+
+                a.started_by_user_id,
+
+                a.started_at,
+
+                a.delivered_by_user_id,
+
+                (
+                    a.delivered_at
+                    AT TIME ZONE 'Asia/Colombo'
+                ) AS delivered_at
+
+            FROM public.wholesale_orders wo
+
+            LEFT JOIN LATERAL (
+
+                SELECT va.*
+
+                FROM public.vehicle_delivery_assignments va
+
+                WHERE va.wholesale_order_id = wo.id
+
+                ORDER BY va.id DESC
+
+                LIMIT 1
+
+            ) a ON TRUE
+
+            LEFT JOIN public.delivery_vehicles dv
+
+                ON dv.id = a.vehicle_id
+
+            CROSS JOIN LATERAL (
+
+                SELECT COALESCE(
 
                     NULLIF(
                         to_jsonb(wo)->>'final_total',
@@ -336,67 +698,73 @@ public class DeliveryClaimService {
                             SUM(oi.subtotal),
                             0
                         )
+
                         FROM public.wholesale_order_items oi
+
                         WHERE oi.order_id = wo.id
                     )
 
-                ) AS final_total,
+                ) AS final_total
 
-                COALESCE(
-                    to_jsonb(wo)->>'payment_method',
-                    ''
-                ) AS payment_method,
+            ) totals
 
-                COALESCE(
-                    to_jsonb(wo)->>'payment_status',
-                    'PENDING'
-                ) AS payment_status,
+            CROSS JOIN LATERAL (
 
-                a.claimed_by_user_id,
+                SELECT
 
-                a.claimed_at,
+                    COALESCE(
+                        SUM(p.amount),
+                        0
+                    ) AS confirmed_paid
 
-                a.started_by_user_id,
+                FROM public.wholesale_payment_records p
 
-                a.started_at,
+                WHERE p.order_id = wo.id
 
-                a.delivered_by_user_id,
+                  AND p.status = 'CONFIRMED'
 
-                a.delivered_at
+                  AND p.method IN (
+                      'CASH',
+                      'BANK_TRANSFER',
+                      'CHEQUE'
+                  )
 
-            FROM public.wholesale_orders wo
-
-            LEFT JOIN LATERAL (
-                SELECT va.*
-                FROM public.vehicle_delivery_assignments va
-                WHERE va.wholesale_order_id = wo.id
-                ORDER BY va.id DESC
-                LIMIT 1
-            ) a ON TRUE
-
-            LEFT JOIN public.delivery_vehicles dv
-                ON dv.id = a.vehicle_id
+            ) payments
 
             WHERE a.id IS NULL
+
                OR a.vehicle_id = ?
 
             ORDER BY
+
                 CASE
+
                     WHEN a.id IS NULL THEN 0
+
                     ELSE 1
+
                 END,
+
                 wo.id DESC
             """;
 
         return jdbc.query(
+
                 sql,
+
                 (rs, rowNum) -> mapOrder(rs),
+
                 vehicleId
         );
     }
 
     // ============================================
     // CONVERT DATABASE RECORD TO JSON RESPONSE
+    //
+    // Existing response structure preserved.
+    //
+    // loadItems(orderId) now includes actual
+    // product size for every wholesale item.
     // ============================================
 
     private DeliveryOrderView mapOrder(
@@ -487,13 +855,39 @@ public class DeliveryClaimService {
     }
 
     // ============================================
-    // LOAD ACTUAL ORDER ITEMS
+    // UPDATED: LOAD ACTUAL WHOLESALE ORDER ITEMS
     //
-    // Important fix:
-    // Uses wholesale_order_items.flavour
-    // and normalizes legacy yoghurt labels.
+    // MAIN CHANGE FOR PRODUCT SIZE REQUIREMENT
     //
-    // Does not modify quantities or prices.
+    // Database relationship:
+    //
+    // wholesale_order_items.product_id
+    //
+    //              |
+    //              v
+    //
+    // wholesale_products.id
+    //
+    // The product size is obtained from:
+    //
+    // wholesale_products.size
+    //
+    // Original saved quantities, prices
+    // and subtotals preserved.
+    //
+    // Current wholesale catalogue prices
+    // are not used for historical orders.
+    //
+    // The existing LEFT JOIN is retained
+    // so historical order items are not
+    // excluded if their catalogue entry
+    // is unavailable.
+    //
+    // Missing product sizes remain null.
+    //
+    // Product size information is returned
+    // for WAITING, PROCESSING, ON_THE_WAY
+    // and DELIVERED orders.
     // ============================================
 
     private List<OrderItemView> loadItems(
@@ -513,6 +907,8 @@ public class DeliveryClaimService {
                         oi.product_id
                     ) AS product_name,
 
+                    p.size AS product_size,
+
                     oi.flavour,
 
                     oi.quantity,
@@ -524,6 +920,7 @@ public class DeliveryClaimService {
                 FROM public.wholesale_order_items oi
 
                 LEFT JOIN public.wholesale_products p
+
                     ON p.id = oi.product_id
 
                 WHERE oi.order_id = ?
@@ -533,10 +930,18 @@ public class DeliveryClaimService {
 
                 (rs, rowNum) -> {
 
+                    // ====================================
+                    // EXISTING: PRODUCT IDENTIFIER
+                    // ====================================
+
                     String productId =
                             rs.getString(
                                     "product_id"
                             );
+
+                    // ====================================
+                    // EXISTING: NORMALIZE PRODUCT FLAVOUR
+                    // ====================================
 
                     String flavour =
                             normalizeFlavour(
@@ -545,6 +950,54 @@ public class DeliveryClaimService {
                                             "flavour"
                                     )
                             );
+
+                    // ====================================
+                    // NEW: READ ACTUAL PRODUCT SIZE
+                    //
+                    // Examples:
+                    //
+                    // 1 Litre
+                    // 2 Litres
+                    // 4 Litres
+                    // 500ml
+                    // 80ml
+                    //
+                    // Do not infer a size from the
+                    // product name or wholesale price.
+                    // ====================================
+
+                    String productSize =
+                            rs.getString(
+                                    "product_size"
+                            );
+
+                    if (productSize != null) {
+
+                        productSize =
+                                productSize.trim();
+
+                        if (productSize.isEmpty()) {
+
+                            productSize = null;
+                        }
+                    }
+
+                    // ====================================
+                    // UPDATED: RETURN ORDER ITEM
+                    //
+                    // Existing fields remain unchanged.
+                    //
+                    // Both size and productSize contain
+                    // the same actual database value.
+                    //
+                    // The React frontend can use:
+                    //
+                    // item.size
+                    //
+                    // or:
+                    //
+                    // item.productSize
+                    // ====================================
 
                     return new OrderItemView(
 
@@ -566,7 +1019,15 @@ public class DeliveryClaimService {
 
                             rs.getBigDecimal(
                                     "subtotal"
-                            )
+                            ),
+
+                            // NEW: size
+
+                            productSize,
+
+                            // NEW: productSize
+
+                            productSize
                     );
                 },
 
@@ -575,15 +1036,12 @@ public class DeliveryClaimService {
     }
 
     // ============================================
-    // LEGACY DATABASE CORRECTION
+    // LEGACY YOGHURT DATABASE CORRECTION
     //
-    // Before deducting stock, normalize only
-    // eligible yoghurt order items.
+    // Existing functionality preserved.
     //
-    // This UPDATE participates in the same
-    // transaction as the stock deduction.
-    //
-    // A failure rolls it back.
+    // All changes participate in the same
+    // delivery completion transaction.
     // ============================================
 
     private void normalizeLegacyYoghurtItems(
@@ -605,6 +1063,7 @@ public class DeliveryClaimService {
                       'plain'
                   )
                 """,
+
                 orderId
         );
 
@@ -620,12 +1079,277 @@ public class DeliveryClaimService {
     }
 
     // ============================================
+    // VALIDATE ORDER ITEMS BEFORE STOCK DEDUCTION
+    //
+    // No inventory changes are made here.
+    // ============================================
+
+    private void validateDeliveryStockItems(
+
+            Long orderId,
+
+            List<Map<String, Object>> orderItems
+
+    ) {
+
+        if (
+                orderItems == null ||
+
+                orderItems.isEmpty()
+        ) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Order has no products to deliver"
+            );
+        }
+
+        for (Map<String, Object> item : orderItems) {
+
+            // ------------------------------------
+            // VALIDATE PRODUCT ID
+            // ------------------------------------
+
+            Object productValue =
+                    item.get("product_id");
+
+            if (
+                    productValue == null ||
+
+                    productValue.toString()
+                            .isBlank()
+            ) {
+
+                throw new ResponseStatusException(
+                        HttpStatus.CONFLICT,
+                        "Order contains an invalid product ID"
+                );
+            }
+
+            String productId =
+                    productValue.toString();
+
+            // ------------------------------------
+            // VALIDATE PRODUCT FLAVOUR
+            // ------------------------------------
+
+            Object flavourValue =
+                    item.get("flavour");
+
+            if (
+                    flavourValue == null ||
+
+                    flavourValue.toString()
+                            .isBlank()
+            ) {
+
+                throw new ResponseStatusException(
+                        HttpStatus.CONFLICT,
+
+                        "Missing delivery flavour for product "
+                                + productId
+                );
+            }
+
+            String flavour =
+                    flavourValue.toString();
+
+            // ------------------------------------
+            // VALIDATE DELIVERY QUANTITY
+            // ------------------------------------
+
+            Object quantityValue =
+                    item.get("quantity");
+
+            if (quantityValue == null) {
+
+                throw new ResponseStatusException(
+                        HttpStatus.CONFLICT,
+
+                        "Missing delivery quantity for product "
+                                + productId
+                                + " / "
+                                + flavour
+                );
+            }
+
+            int quantity;
+
+            try {
+
+                quantity = new BigDecimal(
+
+                        quantityValue.toString()
+
+                ).intValueExact();
+
+            } catch (
+                    NumberFormatException |
+                    ArithmeticException ex
+            ) {
+
+                throw new ResponseStatusException(
+                        HttpStatus.CONFLICT,
+
+                        "Invalid delivery quantity for product "
+                                + productId
+                                + " / "
+                                + flavour
+                );
+            }
+
+            if (quantity <= 0) {
+
+                throw new ResponseStatusException(
+                        HttpStatus.CONFLICT,
+
+                        "Delivery quantity must be positive " +
+                        "for product " + productId +
+                        " / " + flavour
+                );
+            }
+        }
+
+        log.debug(
+                "Validated {} stock deduction items " +
+                "for wholesale order {}",
+                orderItems.size(),
+                orderId
+        );
+    }
+
+    // ============================================
+    // VERIFY COMPLETED STOCK DEDUCTION
+    //
+    // Existing deduction ledger:
+    //
+    // public.vehicle_order_stock_deductions
+    //
+    // Exactly one matching deduction record
+    // must exist for a completed delivery.
+    //
+    // Historical missing records must be
+    // reconciled separately.
+    //
+    // Never automatically deduct historical
+    // delivered orders again.
+    // ============================================
+
+    private void verifyCompletedStockDeduction(
+
+            Long orderId,
+
+            Long assignmentId,
+
+            Long vehicleId
+
+    ) {
+
+        Boolean recorded =
+                jdbc.queryForObject(
+                        """
+                        SELECT
+
+                            COUNT(*) = 1
+
+                            AND COUNT(*) FILTER (
+
+                                WHERE assignment_id = ?
+
+                                  AND vehicle_id = ?
+
+                            ) = 1
+
+                        FROM public.vehicle_order_stock_deductions
+
+                        WHERE wholesale_order_id = ?
+                        """,
+
+                        Boolean.class,
+
+                        assignmentId,
+
+                        vehicleId,
+
+                        orderId
+                );
+
+        if (!Boolean.TRUE.equals(recorded)) {
+
+            log.warn(
+                    "Missing, duplicate or inconsistent " +
+                    "stock deduction ledger: " +
+                    "orderId={}, assignmentId={}, vehicleId={}",
+
+                    orderId,
+
+                    assignmentId,
+
+                    vehicleId
+            );
+
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+
+                    "Delivery stock deduction requires reconciliation"
+            );
+        }
+    }
+
+    // ============================================
+    // CHECK FOR EXISTING DEDUCTION
+    //
+    // Prevents an inconsistent order that
+    // already has a stock deduction record
+    // from being processed as a new delivery.
+    //
+    // This method does not change inventory.
+    // ============================================
+
+    private void ensureNoExistingStockDeduction(
+            Long orderId
+    ) {
+
+        Boolean exists =
+                jdbc.queryForObject(
+                        """
+                        SELECT EXISTS (
+
+                            SELECT 1
+
+                            FROM public.vehicle_order_stock_deductions
+
+                            WHERE wholesale_order_id = ?
+                        )
+                        """,
+
+                        Boolean.class,
+
+                        orderId
+                );
+
+        if (Boolean.TRUE.equals(exists)) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+
+                    "A stock deduction already exists " +
+                    "for this incomplete delivery. " +
+                    "Reconcile the order before continuing."
+            );
+        }
+    }
+
+    // ============================================
     // NULLABLE VALUE HELPERS
     // ============================================
 
     private Long nullableLong(
+
             ResultSet rs,
+
             String column
+
     ) throws SQLException {
 
         long value =
@@ -637,8 +1361,11 @@ public class DeliveryClaimService {
     }
 
     private Double nullableDouble(
+
             ResultSet rs,
+
             String column
+
     ) throws SQLException {
 
         double value =
@@ -650,8 +1377,11 @@ public class DeliveryClaimService {
     }
 
     private Instant getInstant(
+
             ResultSet rs,
+
             String column
+
     ) throws SQLException {
 
         Timestamp timestamp =
@@ -663,15 +1393,24 @@ public class DeliveryClaimService {
     }
 
     // ============================================
-    // CLAIM ORDER
+    // CLAIM WHOLESALE ORDER
     //
     // WAITING -> PROCESSING
+    //
+    // Existing manual claiming preserved.
+    //
+    // No physical stock deduction.
+    // No cash collection.
+    // No completed sale recognition.
     // ============================================
 
     @Transactional
     public void claimOrder(
+
             Authentication authentication,
+
             Long orderId
+
     ) {
 
         Long userId =
@@ -682,35 +1421,97 @@ public class DeliveryClaimService {
 
         validateOrderId(orderId);
 
-        // Serialize claims for this order.
-        List<Long> orders = jdbc.query(
-                """
-                SELECT id
-                FROM public.wholesale_orders
-                WHERE id = ?
-                FOR UPDATE
-                """,
+        // ========================================
+        // SERIALIZE CLAIMS FOR THE SAME ORDER
+        // ========================================
 
-                (rs, rowNum) ->
-                        rs.getLong("id"),
+        lockWholesaleOrder(orderId);
 
-                orderId
-        );
+        // ========================================
+        // CHECK EXISTING ASSIGNMENT
+        //
+        // Prevent duplicate assignments,
+        // including previously delivered orders.
+        // ========================================
 
-        if (orders.isEmpty()) {
+        List<Map<String, Object>> existingAssignments =
+                jdbc.queryForList(
+                        """
+                        SELECT
+
+                            id,
+
+                            vehicle_id,
+
+                            status,
+
+                            claimed_by_user_id
+
+                        FROM public.vehicle_delivery_assignments
+
+                        WHERE wholesale_order_id = ?
+
+                        ORDER BY id DESC
+
+                        LIMIT 1
+
+                        FOR UPDATE
+                        """,
+
+                        orderId
+                );
+
+        if (!existingAssignments.isEmpty()) {
+
+            Map<String, Object> existing =
+                    existingAssignments.get(0);
+
+            String existingStatus =
+                    String.valueOf(
+                            existing.get("status")
+                    );
+
+            if (
+                    "DELIVERED".equalsIgnoreCase(
+                            existingStatus
+                    )
+            ) {
+
+                throw new ResponseStatusException(
+                        HttpStatus.CONFLICT,
+
+                        "This wholesale order has " +
+                        "already been delivered"
+                );
+            }
 
             throw new ResponseStatusException(
-                    HttpStatus.NOT_FOUND,
-                    "Wholesale order not found"
+                    HttpStatus.CONFLICT,
+
+                    "This order has already been claimed"
             );
         }
 
-        // Existing business rule:
-        // A submitted wholesale order can be
-        // claimed by one vehicle.
+        // ========================================
+        // Ensure historical deducted orders
+        // cannot be claimed as new orders.
+        // ========================================
+
+        ensureNoExistingStockDeduction(orderId);
+
+        // ========================================
+        // CLAIM ORDER
         //
-        // Add production-readiness validation
-        // here if required by your factory flow.
+        // assigned_at:
+        // TIMESTAMP WITHOUT TIME ZONE
+        //
+        // Store Sri Lankan local time explicitly.
+        //
+        // claimed_at:
+        // TIMESTAMP WITH TIME ZONE
+        //
+        // Store the actual timestamp.
+        // ========================================
 
         try {
 
@@ -719,6 +1520,7 @@ public class DeliveryClaimService {
                     INSERT INTO
                         public.vehicle_delivery_assignments
                     (
+
                         wholesale_order_id,
 
                         vehicle_id,
@@ -733,17 +1535,28 @@ public class DeliveryClaimService {
                     )
 
                     VALUES (
+
                         ?,
+
                         ?,
+
                         'PROCESSING',
-                        NOW(),
+
+                        (
+                            statement_timestamp()
+                            AT TIME ZONE 'Asia/Colombo'
+                        ),
+
                         ?,
-                        NOW()
+
+                        statement_timestamp()
                     )
 
                     ON CONFLICT (
                         wholesale_order_id
-                    ) DO NOTHING
+                    )
+
+                    DO NOTHING
                     """,
 
                     orderId,
@@ -757,6 +1570,7 @@ public class DeliveryClaimService {
 
                 throw new ResponseStatusException(
                         HttpStatus.CONFLICT,
+
                         "This order has already been claimed"
                 );
             }
@@ -764,8 +1578,11 @@ public class DeliveryClaimService {
             log.info(
                     "Order {} claimed by delivery user {} " +
                     "for vehicle {}",
+
                     orderId,
+
                     userId,
+
                     vehicleId
             );
 
@@ -773,7 +1590,9 @@ public class DeliveryClaimService {
 
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
+
                     "Order already claimed",
+
                     ex
             );
         }
@@ -783,12 +1602,20 @@ public class DeliveryClaimService {
     // MARK ON THE WAY
     //
     // PROCESSING -> ON_THE_WAY
+    //
+    // No physical stock deduction.
+    // No financial transaction.
+    //
+    // Only updates the latest assignment.
     // ============================================
 
     @Transactional
     public void markOnTheWay(
+
             Authentication authentication,
+
             Long orderId
+
     ) {
 
         Long userId =
@@ -799,119 +1626,27 @@ public class DeliveryClaimService {
 
         validateOrderId(orderId);
 
-        int updated = jdbc.update(
-                """
-                UPDATE public.vehicle_delivery_assignments
+        // ========================================
+        // LOCK WHOLESALE ORDER
+        // ========================================
 
-                SET
-                    status = 'ON_THE_WAY',
+        lockWholesaleOrder(orderId);
 
-                    started_by_user_id = ?,
+        // ========================================
+        // LOCK LATEST ASSIGNMENT
+        // ========================================
 
-                    started_at = NOW()
+        Map<String, Object> assignment =
+                lockLatestAssignment(orderId);
 
-                WHERE wholesale_order_id = ?
+        verifyAssignmentOwnership(
 
-                  AND vehicle_id = ?
-
-                  AND claimed_by_user_id = ?
-
-                  AND status = 'PROCESSING'
-                """,
+                assignment,
 
                 userId,
 
-                orderId,
-
-                vehicleId,
-
-                userId
-        );
-
-        if (updated != 1) {
-
-            throw new ResponseStatusException(
-                    HttpStatus.CONFLICT,
-                    "Order is not processing on " +
-                    "your selected vehicle"
-            );
-        }
-
-        log.info(
-                "Order {} is ON_THE_WAY " +
-                "with vehicle {}",
-                orderId,
                 vehicleId
         );
-    }
-
-    // ============================================
-    // MARK DELIVERED
-    //
-    // CRITICAL TRANSACTION:
-    //
-    // 1. Check selected vehicle
-    // 2. Lock delivery assignment
-    // 3. Check delivery status
-    // 4. Normalize legacy yoghurt item
-    // 5. Deduct physical lorry stock once
-    // 6. Mark assignment DELIVERED
-    //
-    // Any exception rolls everything back.
-    //
-    // Cash collection is NOT recorded here.
-    // ============================================
-
-    @Transactional
-    public void markDelivered(
-            Authentication authentication,
-            Long orderId
-    ) {
-
-        Long userId =
-                currentUserId(authentication);
-
-        Long vehicleId =
-                selectedVehicleId(authentication);
-
-        validateOrderId(orderId);
-
-        // Lock this assignment so two simultaneous
-        // delivery requests cannot process it twice.
-        List<Map<String, Object>> assignments =
-                jdbc.queryForList(
-                        """
-                        SELECT
-                            id,
-                            wholesale_order_id,
-                            vehicle_id,
-                            status,
-                            claimed_by_user_id
-
-                        FROM public.vehicle_delivery_assignments
-
-                        WHERE wholesale_order_id = ?
-                          AND vehicle_id = ?
-
-                        FOR UPDATE
-                        """,
-
-                        orderId,
-
-                        vehicleId
-                );
-
-        if (assignments.isEmpty()) {
-
-            throw new ResponseStatusException(
-                    HttpStatus.NOT_FOUND,
-                    "Delivery assignment not found " +
-                    "for the selected vehicle"
-            );
-        }
-
-        Map<String, Object> assignment =
-                assignments.get(0);
 
         Long assignmentId =
                 ((Number) assignment.get("id"))
@@ -924,102 +1659,51 @@ public class DeliveryClaimService {
                         Locale.ROOT
                 );
 
-        Object claimedBy =
-                assignment.get(
-                        "claimed_by_user_id"
-                );
+        // ========================================
+        // IDEMPOTENT START RETRY
+        //
+        // Preserve original start timestamp.
+        // ========================================
 
-        if (
-                claimedBy == null ||
-                ((Number) claimedBy).longValue()
-                        != userId.longValue()
-        ) {
+        if ("ON_THE_WAY".equals(status)) {
 
-            throw new ResponseStatusException(
-                    HttpStatus.FORBIDDEN,
-                    "Only the delivery person who " +
-                    "claimed this order may mark it delivered"
-            );
-        }
+            Object startedBy =
+                    assignment.get("started_by_user_id");
 
-        // Safe repeated request:
-        // The original transaction already completed.
-        if ("DELIVERED".equals(status)) {
+            if (
+                    startedBy instanceof Number &&
 
-            log.info(
-                    "Order {} is already DELIVERED",
-                    orderId
-            );
+                    ((Number) startedBy).longValue()
+                            == userId.longValue() &&
 
-            return;
-        }
+                    assignment.get("started_at") != null
+            ) {
 
-        if (
-                !"ON_THE_WAY".equals(status) &&
-                !"IN_TRANSIT".equals(status)
-        ) {
+                return;
+            }
 
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
-                    "Order must be ON_THE_WAY " +
-                    "before delivery completion"
+
+                    "Existing delivery start information " +
+                    "requires reconciliation"
             );
         }
 
-        // Synchronize legacy yoghurt item names
-        // with the approved lorry-stock flavour.
-        normalizeLegacyYoghurtItems(orderId);
-
-        // Log the exact order items about to be
-        // used for physical stock deduction.
-        List<Map<String, Object>> orderItems =
-                jdbc.queryForList(
-                        """
-                        SELECT
-                            product_id,
-                            flavour,
-                            quantity
-                        FROM public.wholesale_order_items
-                        WHERE order_id = ?
-                        ORDER BY id
-                        """,
-                        orderId
-                );
-
-        if (orderItems.isEmpty()) {
+        if (!"PROCESSING".equals(status)) {
 
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
-                    "Order has no products to deliver"
+
+                    "Order is not processing on " +
+                    "your selected vehicle"
             );
         }
 
-        log.info(
-                "MARK DELIVERED orderId={} " +
-                "vehicleId={} items={}",
-                orderId,
-                vehicleId,
-                orderItems
-        );
-
         // ========================================
-        // PHYSICAL STOCK DEDUCTION
+        // UPDATE DELIVERY STATUS
         //
-        // The existing service must handle:
-        // - Actual assigned vehicle
-        // - Order item quantities
-        // - Sufficient unreserved stock
-        // - Exactly-once deduction ledger
-        // - Atomic rollback on failure
-        // ========================================
-
-        stockService.deductOnce(assignmentId);
-
-        // ========================================
-        // MARK ORDER AS DELIVERED
-        //
-        // Runs within the same transaction
-        // as the stock deduction.
+        // started_at is TIMESTAMP WITH TIME ZONE.
         // ========================================
 
         int updated = jdbc.update(
@@ -1027,11 +1711,12 @@ public class DeliveryClaimService {
                 UPDATE public.vehicle_delivery_assignments
 
                 SET
-                    status = 'DELIVERED',
 
-                    delivered_by_user_id = ?,
+                    status = 'ON_THE_WAY',
 
-                    delivered_at = NOW()
+                    started_by_user_id = ?,
+
+                    started_at = clock_timestamp()
 
                 WHERE id = ?
 
@@ -1039,9 +1724,438 @@ public class DeliveryClaimService {
 
                   AND vehicle_id = ?
 
+                  AND claimed_by_user_id = ?
+
+                  AND status = 'PROCESSING'
+                """,
+
+                userId,
+
+                assignmentId,
+
+                orderId,
+
+                vehicleId,
+
+                userId
+        );
+
+        if (updated != 1) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+
+                    "Order is not processing on " +
+                    "your selected vehicle"
+            );
+        }
+
+        log.info(
+                "Order {} is ON_THE_WAY with vehicle {}",
+
+                orderId,
+
+                vehicleId
+        );
+    }
+
+    // ============================================
+    // MARK DELIVERED
+    //
+    // ON_THE_WAY / IN_TRANSIT -> DELIVERED
+    //
+    // CRITICAL STOCK TRANSACTION
+    //
+    // Existing inventory tables:
+    //
+    // public.vehicle_stock
+    // public.vehicle_batch_stock
+    // public.product_batches
+    // public.vehicle_order_stock_deductions
+    //
+    // VehicleDeliveryStockService remains
+    // the single stock deduction entry point.
+    //
+    // ADMIN SALES MONITORING:
+    //
+    // A wholesale order becomes eligible for
+    // completed sales reporting only when
+    // its delivery status becomes DELIVERED.
+    //
+    // The original saved final_total is used
+    // as the completed wholesale sale value.
+    //
+    // The actual delivered_at timestamp is
+    // used as the completed sale timestamp.
+    //
+    // Cash collection remains a separate
+    // operation after physical cash receipt.
+    //
+    // NEW PRODUCT SIZE INFORMATION:
+    //
+    // Product size is display-only and is
+    // not used in delivery stock deductions.
+    //
+    // Existing stock deduction continues to
+    // use product_id, flavour and quantity.
+    // ============================================
+
+    @Transactional
+    public void markDelivered(
+
+            Authentication authentication,
+
+            Long orderId
+
+    ) {
+
+        Long userId =
+                currentUserId(authentication);
+
+        Long vehicleId =
+                selectedVehicleId(authentication);
+
+        validateOrderId(orderId);
+
+        // ========================================
+        // 1. LOCK WHOLESALE ORDER
+        // ========================================
+
+        lockWholesaleOrder(orderId);
+
+        // ========================================
+        // 2. LOCK LATEST DELIVERY ASSIGNMENT
+        // ========================================
+
+        Map<String, Object> assignment =
+                lockLatestAssignment(orderId);
+
+        Long assignmentId =
+                ((Number) assignment.get("id"))
+                        .longValue();
+
+        // ========================================
+        // 3. VERIFY VEHICLE AND DELIVERY OWNER
+        // ========================================
+
+        verifyAssignmentOwnership(
+
+                assignment,
+
+                userId,
+
+                vehicleId
+        );
+
+        String status =
+                String.valueOf(
+                        assignment.get("status")
+                ).trim().toUpperCase(
+                        Locale.ROOT
+                );
+
+        // ========================================
+        // 4. PREVENT DUPLICATE STOCK DEDUCTIONS
+        //
+        // An already-delivered order must not
+        // reduce physical stock again.
+        //
+        // Original delivered_at is preserved.
+        //
+        // No new completed-sale event is created.
+        // ========================================
+
+        if ("DELIVERED".equals(status)) {
+
+            verifyCompletedStockDeduction(
+
+                    orderId,
+
+                    assignmentId,
+
+                    vehicleId
+            );
+
+            if (
+                    assignment.get("delivered_at") == null
+            ) {
+
+                throw new ResponseStatusException(
+                        HttpStatus.CONFLICT,
+
+                        "Delivered order is missing its " +
+                        "original completion timestamp"
+                );
+            }
+
+            log.info(
+                    "Order {} is already DELIVERED. " +
+                    "Stock deduction record verified. " +
+                    "Duplicate deduction skipped.",
+
+                    orderId
+            );
+
+            return;
+        }
+
+        // ========================================
+        // 5. VALIDATE CURRENT DELIVERY STATUS
+        // ========================================
+
+        if (
+                !"ON_THE_WAY".equals(status) &&
+
+                !"IN_TRANSIT".equals(status)
+        ) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+
+                    "Order must be ON_THE_WAY " +
+                    "before delivery completion"
+            );
+        }
+
+        // ========================================
+        // 6. VALIDATE DELIVERY COMPLETION STATE
+        //
+        // Do not overwrite an existing historical
+        // delivery completion timestamp.
+        // ========================================
+
+        if (
+                assignment.get("delivered_at") != null
+        ) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+
+                    "Incomplete delivery already contains " +
+                    "a completion timestamp. " +
+                    "Reconcile the order before continuing."
+            );
+        }
+
+        // ========================================
+        // 7. CHECK STOCK DEDUCTION LEDGER
+        //
+        // No existing deduction should be
+        // present for a new delivery completion.
+        // ========================================
+
+        ensureNoExistingStockDeduction(orderId);
+
+        // ========================================
+        // 8. NORMALIZE LEGACY YOGHURT ITEMS
+        //
+        // Existing functionality preserved.
+        // ========================================
+
+        normalizeLegacyYoghurtItems(orderId);
+
+        // ========================================
+        // 9. LOAD ACTUAL SAVED WHOLESALE ITEMS
+        //
+        // No frontend-supplied quantities used.
+        //
+        // Product size is not required because
+        // product_id already identifies the
+        // exact product size / variant.
+        // ========================================
+
+        List<Map<String, Object>> orderItems =
+                jdbc.queryForList(
+                        """
+                        SELECT
+
+                            product_id,
+
+                            flavour,
+
+                            quantity
+
+                        FROM public.wholesale_order_items
+
+                        WHERE order_id = ?
+
+                        ORDER BY id
+
+                        FOR UPDATE
+                        """,
+
+                        orderId
+                );
+
+        // ========================================
+        // 10. VALIDATE DELIVERY STOCK ITEMS
+        // ========================================
+
+        validateDeliveryStockItems(
+
+                orderId,
+
+                orderItems
+        );
+
+        // ========================================
+        // 11. VALIDATE ORIGINAL SAVED ORDER TOTAL
+        //
+        // Admin Sales Monitoring must use the
+        // original order total, not current prices.
+        //
+        // No payment amount is calculated here.
+        // ========================================
+
+        BigDecimal originalOrderTotal =
+                jdbc.queryForObject(
+                        """
+                        SELECT COALESCE(
+                            final_total,
+                            total_amount
+                        )
+
+                        FROM public.wholesale_orders
+
+                        WHERE id = ?
+                        """,
+
+                        BigDecimal.class,
+
+                        orderId
+                );
+
+        if (
+                originalOrderTotal == null ||
+
+                originalOrderTotal.signum() <= 0
+        ) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+
+                    "Wholesale order has an invalid " +
+                    "saved total amount"
+            );
+        }
+
+        log.info(
+                "MARK DELIVERED orderId={} " +
+                "vehicleId={} items={}",
+
+                orderId,
+
+                vehicleId,
+
+                orderItems
+        );
+
+        // ========================================
+        // 12. DEDUCT PHYSICAL VEHICLE STOCK
+        //
+        // SINGLE STOCK DEDUCTION ENTRY POINT
+        //
+        // VehicleDeliveryStockService handles:
+        //
+        // - Actual vehicle validation.
+        // - Aggregate stock locking.
+        // - Batch stock locking.
+        // - Available stock validation.
+        // - Reserved quantity protection.
+        // - Production batch deduction.
+        // - Aggregate quantity deduction.
+        // - Stock reconciliation.
+        // - Exactly-once deduction ledger.
+        //
+        // Do not deduct inventory again here.
+        //
+        // Factory coolroom stock is not
+        // deducted during wholesale delivery.
+        //
+        // Both services must participate in
+        // the same database transaction.
+        // ========================================
+
+        stockService.deductOnce(assignmentId);
+
+        // ========================================
+        // 13. VERIFY STOCK DEDUCTION LEDGER
+        //
+        // If verification fails, roll back the
+        // stock deduction and delivery operation.
+        // ========================================
+
+        verifyCompletedStockDeduction(
+
+                orderId,
+
+                assignmentId,
+
+                vehicleId
+        );
+
+        // ========================================
+        // 14. MARK ORDER AS DELIVERED
+        //
+        // IMPORTANT DATABASE TYPE:
+        //
+        // delivered_at =
+        // TIMESTAMP WITHOUT TIME ZONE
+        //
+        // Therefore explicitly save the actual
+        // completion time in Asia/Colombo.
+        //
+        // clock_timestamp() is evaluated at the
+        // time this update is performed.
+        //
+        // It does not use the original transaction
+        // start time.
+        //
+        // The original order created_at is
+        // not modified.
+        //
+        // The original wholesale order total
+        // is not modified.
+        //
+        // The payment status is not modified.
+        //
+        // Only the delivery assignment changes.
+        // ========================================
+
+        int updated = jdbc.update(
+                """
+                UPDATE public.vehicle_delivery_assignments
+
+                SET
+
+                    status = 'DELIVERED',
+
+                    delivered_by_user_id = ?,
+
+                    delivered_at = (
+
+                        clock_timestamp()
+
+                        AT TIME ZONE 'Asia/Colombo'
+
+                    )
+
+                WHERE id = ?
+
+                  AND wholesale_order_id = ?
+
+                  AND vehicle_id = ?
+
+                  AND claimed_by_user_id = ?
+
+                  AND delivered_at IS NULL
+
                   AND status IN (
+
                       'ON_THE_WAY',
+
                       'IN_TRANSIT'
+
                   )
                 """,
 
@@ -1051,25 +2165,103 @@ public class DeliveryClaimService {
 
                 orderId,
 
-                vehicleId
+                vehicleId,
+
+                userId
         );
 
         if (updated != 1) {
 
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
+
                     "Unable to mark the order delivered"
             );
         }
 
+        // ========================================
+        // 15. ADMIN SALES MONITORING INTEGRATION
+        //
+        // No additional sale is inserted into:
+        //
+        // public.sales_bills
+        //
+        // No additional cash collection is
+        // inserted into:
+        //
+        // public.sales_cash_collections
+        //
+        // No payment receipt is inserted into:
+        //
+        // public.wholesale_payment_records
+        //
+        // Completed wholesale sales should be
+        // retrieved using:
+        //
+        // public.wholesale_orders
+        //
+        // JOIN latest vehicle_delivery_assignments
+        //
+        // WHERE delivery status = DELIVERED
+        //
+        // AND delivered_at IS NOT NULL
+        //
+        // Each wholesale order must be counted
+        // only once in the reporting views.
+        //
+        // Completed sale amount:
+        //
+        // COALESCE(final_total, total_amount)
+        //
+        // Completed sale date:
+        //
+        // delivered_at::date
+        //
+        // Cash collection date remains:
+        //
+        // sales_cash_collections.collected_at
+        //
+        // converted to Asia/Colombo.
+        //
+        // Delivery does not mean payment.
+        // ========================================
+
+        // ========================================
+        // 16. FACTORY MANAGER INVENTORY INTEGRATION
+        //
+        // Existing inventory functionality
+        // preserved.
+        //
+        // Factory Manager retrieves the new
+        // aggregate and batch quantities after
+        // transaction commit.
+        //
+        // No daily stock reset.
+        //
+        // No additional stock initialization.
+        //
+        // Existing reserved quantities protected
+        // by VehicleDeliveryStockService.
+        // ========================================
+
         log.info(
-                "DELIVERY COMPLETED: " +
+                "DELIVERY COMPLETION PROCESSED: " +
+
                 "orderId={}, assignmentId={}, " +
-                "vehicleId={}, userId={}",
+
+                "vehicleId={}, userId={}, " +
+
+                "completedSaleAmount={}",
+
                 orderId,
+
                 assignmentId,
+
                 vehicleId,
-                userId
+
+                userId,
+
+                originalOrderTotal
         );
     }
 
@@ -1083,11 +2275,13 @@ public class DeliveryClaimService {
 
         if (
                 orderId == null ||
+
                 orderId <= 0
         ) {
 
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
+
                     "Invalid wholesale order ID"
             );
         }

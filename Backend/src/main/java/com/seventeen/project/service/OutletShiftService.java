@@ -173,6 +173,7 @@ public class OutletShiftService {
 
     @Transactional(readOnly = true)
     public Map<String, Object> currentShift(String email) {
+
         return findActiveShift(managerId(email));
     }
 
@@ -186,11 +187,11 @@ public class OutletShiftService {
 
         long managerId = managerId(email);
 
-        // Prevent two browser tabs from creating
-        // two active shifts for the same manager.
+        // Prevent concurrent shift operations
+        // for the same manager.
         lockManager(managerId);
 
-        // Repeated Start Shift clicks will return
+        // Repeated Start Shift clicks return
         // the existing active shift.
         Map<String, Object> existing =
                 findActiveShift(managerId);
@@ -199,8 +200,10 @@ public class OutletShiftService {
             return existing;
         }
 
+        // Find the outlet assigned to this manager.
         long outletId = assignedOutlet(managerId);
 
+        // Create a new shift record.
         Long shiftId = jdbc.queryForObject(
                 """
                 INSERT INTO public.outlet_manager_shifts (
@@ -231,6 +234,7 @@ public class OutletShiftService {
             throw conflict("Unable to start shift");
         }
 
+        // Return the newly started shift.
         return findActiveShift(managerId);
     }
 
@@ -244,8 +248,10 @@ public class OutletShiftService {
 
         long managerId = managerId(email);
 
+        // Lock the manager account.
         lockManager(managerId);
 
+        // Lock the active shift.
         List<Long> activeIds = jdbc.queryForList(
                 """
                 SELECT id
@@ -265,6 +271,7 @@ public class OutletShiftService {
             throw conflict("No active shift to end");
         }
 
+        // End the active shift and calculate duration.
         return jdbc.queryForMap(
                 """
                 UPDATE public.outlet_manager_shifts

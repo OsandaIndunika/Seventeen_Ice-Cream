@@ -1,4 +1,3 @@
-
 package com.seventeen.project.controller;
 
 import com.seventeen.project.dto.WholesaleShopProfileRequest;
@@ -22,20 +21,14 @@ public class WholesaleShopProfileController {
 
     private final WholesaleShopProfileService profileService;
 
-    // ==========================================
     // CONSTRUCTOR
-    // ==========================================
-
     public WholesaleShopProfileController(
             WholesaleShopProfileService profileService
     ) {
         this.profileService = profileService;
     }
 
-    // ==========================================
     // VALIDATE AUTHENTICATION
-    // ==========================================
-
     private String authenticatedEmail(
             Authentication authentication
     ) {
@@ -58,10 +51,7 @@ public class WholesaleShopProfileController {
         return authentication.getName();
     }
 
-    // ==========================================
     // GET CUSTOMER PROFILE
-    // ==========================================
-
     @GetMapping
     @PreAuthorize("hasRole('WHOLESALE')")
     public ResponseEntity<WholesaleShopProfileResponse>
@@ -74,10 +64,7 @@ public class WholesaleShopProfileController {
         );
     }
 
-    // ==========================================
     // SAVE / UPDATE CUSTOMER PROFILE
-    // ==========================================
-
     @PutMapping
     @PreAuthorize("hasRole('WHOLESALE')")
     public ResponseEntity<WholesaleShopProfileResponse>

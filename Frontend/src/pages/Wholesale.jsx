@@ -37,7 +37,7 @@ export default function Wholesale() {
         </h1>
         <p className="mx-auto mt-6 max-w-2xl text-sm leading-8 text-[#806b65]">
           Planning to stock your shop or arrange ice cream for a
-          special occasion? Explore wholesale ordering with FrostyDelights.
+          special occasion? Explore wholesale ordering with Seventeen.
         </p>
       </section>
 

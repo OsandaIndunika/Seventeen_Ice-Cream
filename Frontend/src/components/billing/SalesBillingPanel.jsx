@@ -35,6 +35,12 @@ import DirectChequePayment from
   "./DirectChequePayment";
 
 // ==========================================
+// PRICE REFRESH CONFIGURATION
+// ==========================================
+
+const PRICE_REFRESH_INTERVAL = 10000;
+
+// ==========================================
 // STYLES
 // ==========================================
 
@@ -97,6 +103,247 @@ async function notifySafely(callback, bill) {
       error
     );
   }
+}
+
+// ==========================================
+// NEW: WHOLESALE PRICE HELPERS
+//
+// Current prices are retrieved through:
+//
+// salesBillingApi.getProducts()
+//
+// The backend obtains these prices from:
+//
+// public.wholesale_price_catalog
+//
+// Only unsaved bill items are repriced.
+//
+// Saved invoices are NEVER repriced.
+// ==========================================
+
+function normalizeValue(value) {
+  return String(value ?? "")
+    .trim()
+    .toLowerCase();
+}
+
+function validWholesalePrice(value) {
+  if (
+    value === null ||
+    value === undefined ||
+    typeof value === "boolean" ||
+    typeof value === "object" ||
+    String(value).trim() === ""
+  ) {
+    return false;
+  }
+
+  const amount = Number(value);
+
+  if (
+    !Number.isFinite(amount) ||
+    amount <= 0 ||
+    amount > 99999999.99
+  ) {
+    return false;
+  }
+
+  const cents = Math.round(amount * 100);
+
+  return (
+    Number.isSafeInteger(cents) &&
+    Math.abs(amount - cents / 100) < 0.0000001
+  );
+}
+
+function priceToCents(value) {
+  return Math.round(Number(value) * 100);
+}
+
+function calculateLineTotal(price, quantity) {
+  if (!validWholesalePrice(price)) {
+    return null;
+  }
+
+  const count = Number(quantity);
+
+  if (
+    !Number.isSafeInteger(count) ||
+    count <= 0
+  ) {
+    return null;
+  }
+
+  const totalCents =
+    priceToCents(price) * count;
+
+  return Number.isSafeInteger(totalCents)
+    ? totalCents / 100
+    : null;
+}
+
+// ==========================================
+// VALIDATE CURRENT BILLABLE PRODUCTS
+// ==========================================
+
+function validateBillableProducts(result) {
+  if (!Array.isArray(result)) {
+    throw new Error(
+      "Invalid billable products response."
+    );
+  }
+
+  const stockIds = new Set();
+
+  for (const product of result) {
+    if (
+      !product ||
+      product.stockId == null ||
+      !normalizeValue(product.productId) ||
+      !normalizeValue(product.flavour)
+    ) {
+      throw new Error(
+        "Invalid lorry product information."
+      );
+    }
+
+    const stockId =
+      String(product.stockId);
+
+    if (stockIds.has(stockId)) {
+      throw new Error(
+        "Duplicate billable product record. " +
+        "Check the wholesale price catalogue."
+      );
+    }
+
+    stockIds.add(stockId);
+  }
+
+  return result;
+}
+
+// ==========================================
+// FIND CURRENT PRICE FOR UNSAVED BILL ITEM
+//
+// Match using:
+// - Exact lorry stock ID
+// - Original product ID
+// - Selected flavour
+//
+// Never use a different flavour's price.
+// Never use an outdated price as fallback.
+// ==========================================
+
+function findCurrentProduct(item, products) {
+  const matches = products.filter(
+    (product) =>
+      String(product.stockId) ===
+        String(item.stockId) &&
+      normalizeValue(product.productId) ===
+        normalizeValue(item.productId) &&
+      normalizeValue(product.flavour) ===
+        normalizeValue(item.flavour)
+  );
+
+  if (matches.length !== 1) {
+    return null;
+  }
+
+  const product = matches[0];
+
+  if (!validWholesalePrice(product.unitPrice)) {
+    return null;
+  }
+
+  return product;
+}
+
+// ==========================================
+// REFRESH UNSAVED BILL PRICES
+//
+// The original draft data remains intact.
+//
+// Production batches, quantities, stock IDs
+// and product details are preserved.
+// ==========================================
+
+function repriceDraftItems(items, products) {
+  return items.map((item) => {
+    const currentProduct =
+      findCurrentProduct(item, products);
+
+    const currentPrice = currentProduct
+      ? Number(currentProduct.unitPrice)
+      : null;
+
+    const lineTotal =
+      calculateLineTotal(
+        currentPrice,
+        item.quantity
+      );
+
+    return {
+      ...item,
+
+      unitPrice: currentPrice,
+
+      lineTotal,
+
+      priceAvailable:
+        currentPrice !== null &&
+        lineTotal !== null,
+    };
+  });
+}
+
+function calculateDraftTotal(items) {
+  let totalCents = 0;
+
+  for (const item of items) {
+    const lineTotal = calculateLineTotal(
+      item.unitPrice,
+      item.quantity
+    );
+
+    if (lineTotal === null) {
+      return null;
+    }
+
+    totalCents += priceToCents(lineTotal);
+
+    if (!Number.isSafeInteger(totalCents)) {
+      return null;
+    }
+  }
+
+  return totalCents / 100;
+}
+
+// ==========================================
+// DETECT PRICE CHANGES
+//
+// Compare individual prices, not only
+// the overall invoice total.
+// ==========================================
+
+function draftPricesChanged(previous, latest) {
+  if (previous.length !== latest.length) {
+    return true;
+  }
+
+  return latest.some((item, index) => {
+    const oldItem = previous[index];
+
+    return (
+      String(item.vehicleBatchStockId) !==
+        String(oldItem.vehicleBatchStockId) ||
+      !validWholesalePrice(oldItem.unitPrice) ||
+      !validWholesalePrice(item.unitPrice) ||
+      priceToCents(item.unitPrice) !==
+        priceToCents(oldItem.unitPrice)
+    );
+  });
 }
 
 // ==========================================
@@ -293,17 +540,9 @@ function savedBatchNumber(item) {
 }
 
 // ==========================================
-// UPDATED BATCH AVAILABILITY
-//
-// Only available stock is checked.
+// EXISTING BATCH AVAILABILITY
 //
 // No batch approval-status dependency.
-//
-// The backend must still verify:
-// - Correct active lorry
-// - Correct product and flavour
-// - Existing batch stock ID
-// - Sufficient available quantity
 // ==========================================
 
 function batchCanBeSold(batch) {
@@ -358,9 +597,12 @@ function requirePersistedBillBatches(bill) {
 // ==========================================
 // BUILD SALES INVOICE PDF
 //
-// EXISTING FUNCTIONALITY UNCHANGED
+// ORIGINAL PDF DESIGN COMPLETELY PRESERVED.
 //
-// Includes saved batch numbers.
+// Prices come from the saved invoice.
+//
+// Do not retrieve current catalogue prices
+// when generating a previously saved bill.
 // ==========================================
 
 function buildInvoicePDF(bill) {
@@ -825,14 +1067,14 @@ export default function SalesBillingPanel({
 }) {
 
   // ========================================
-  // STATE
+  // EXISTING STATES
   // ========================================
 
   const [products, setProducts] =
     useState([]);
 
   const [loading, setLoading] =
-    useState(false);
+    useState(true);
 
   const [saving, setSaving] =
     useState(false);
@@ -894,7 +1136,23 @@ export default function SalesBillingPanel({
     useState("");
 
   // ========================================
-  // IDEMPOTENCY KEYS
+  // NEW: WHOLESALE PRICE STATES
+  // ========================================
+
+  const [pricesVerified, setPricesVerified] =
+    useState(false);
+
+  const [priceError, setPriceError] =
+    useState("");
+
+  const [pricesRefreshing, setPricesRefreshing] =
+    useState(false);
+
+  const [priceNotice, setPriceNotice] =
+    useState("");
+
+  // ========================================
+  // EXISTING IDEMPOTENCY KEYS
   // ========================================
 
   const billKeyRef = useRef(
@@ -908,50 +1166,213 @@ export default function SalesBillingPanel({
   const pdfBusyRef = useRef(false);
 
   // ========================================
+  // NEW: PRICE REQUEST REFERENCES
+  // ========================================
+
+  const mountedRef = useRef(false);
+
+  const productRequestRef = useRef(null);
+
+  const savingRef = useRef(false);
+
+  const savedBillRef = useRef(false);
+
+  // Preserve an attempted submission if
+  // the server response is uncertain.
+
+  const pendingBillPayloadRef = useRef(null);
+
+  // ========================================
   // LOAD AVAILABLE LORRY PRODUCTS
+  //
+  // UPDATED:
+  //
+  // Retrieves current Admin-controlled
+  // wholesale prices.
+  //
+  // Background refresh does not clear
+  // customer details, quantities, selected
+  // products or production batches.
+  //
+  // Saved invoices remain untouched.
   // ========================================
 
   const loadProducts = useCallback(
-    async () => {
-      setLoading(true);
-      setError("");
+    ({ background = false } = {}) => {
 
-      try {
-        const result =
-          await salesBillingApi.getProducts();
-
-        if (!Array.isArray(result)) {
-          throw new Error(
-            "Invalid billable products response."
-          );
-        }
-
-        setProducts(result);
-
-      } catch (err) {
-        setError(
-          err.message ||
-          "Unable to load products."
-        );
-
-      } finally {
-        setLoading(false);
+      if (
+        !mountedRef.current ||
+        savedBillRef.current
+      ) {
+        return Promise.resolve(null);
       }
+
+      if (productRequestRef.current) {
+        return productRequestRef.current.promise;
+      }
+
+      const request = {
+        promise: null,
+      };
+
+      productRequestRef.current = request;
+
+      if (!background) {
+        setLoading(true);
+      }
+
+      setPricesRefreshing(true);
+
+      const runRequest = async () => {
+        try {
+          const result =
+            await salesBillingApi.getProducts();
+
+          const validated =
+            validateBillableProducts(result);
+
+          if (
+            !mountedRef.current ||
+            productRequestRef.current !== request ||
+            savedBillRef.current
+          ) {
+            return null;
+          }
+
+          setProducts(validated);
+
+          setPricesVerified(true);
+
+          setPriceError("");
+
+          return validated;
+
+        } catch (err) {
+
+          if (
+            mountedRef.current &&
+            productRequestRef.current === request &&
+            !savedBillRef.current
+          ) {
+            setPricesVerified(false);
+
+            setPriceError(
+              err?.message ||
+              "Unable to verify current wholesale prices."
+            );
+          }
+
+          return null;
+
+        } finally {
+
+          if (
+            productRequestRef.current === request
+          ) {
+            productRequestRef.current = null;
+
+            if (mountedRef.current) {
+              setLoading(false);
+
+              setPricesRefreshing(false);
+            }
+          }
+        }
+      };
+
+      request.promise = runRequest();
+
+      return request.promise;
     },
     []
   );
 
+  // ========================================
+  // INITIAL PRICE LOADING
+  // ========================================
+
   useEffect(() => {
+    mountedRef.current = true;
+
     loadProducts();
+
+    return () => {
+      mountedRef.current = false;
+
+      productRequestRef.current = null;
+    };
+
   }, [loadProducts]);
+
+  // ========================================
+  // NEW: AUTOMATIC WHOLESALE PRICE REFRESH
+  //
+  // Refresh every 10 seconds while the
+  // unsaved bill is open.
+  //
+  // Refresh when browser receives focus.
+  //
+  // Refresh when returning to the tab.
+  //
+  // Stop refreshing after invoice creation.
+  // ========================================
+
+  useEffect(() => {
+
+    if (createdBill) {
+      return;
+    }
+
+    function refreshIfVisible() {
+      if (
+        document.visibilityState === "visible" &&
+        !savingRef.current &&
+        !savedBillRef.current &&
+        !pendingBillPayloadRef.current
+      ) {
+        loadProducts({
+          background: true,
+        });
+      }
+    }
+
+    const interval = window.setInterval(
+      refreshIfVisible,
+      PRICE_REFRESH_INTERVAL
+    );
+
+    window.addEventListener(
+      "focus",
+      refreshIfVisible
+    );
+
+    document.addEventListener(
+      "visibilitychange",
+      refreshIfVisible
+    );
+
+    return () => {
+      window.clearInterval(interval);
+
+      window.removeEventListener(
+        "focus",
+        refreshIfVisible
+      );
+
+      document.removeEventListener(
+        "visibilitychange",
+        refreshIfVisible
+      );
+    };
+
+  }, [createdBill, loadProducts]);
 
   // ========================================
   // LOAD BATCH INVENTORY
   //
-  // Loads all registered batches belonging
-  // to the selected active lorry.
+  // EXISTING FUNCTIONALITY UNCHANGED
   //
-  // No quality-status information required.
+  // No quality-status dependency.
   // ========================================
 
   useEffect(() => {
@@ -1058,6 +1479,8 @@ export default function SalesBillingPanel({
 
   // ========================================
   // SELECTED PRODUCT
+  //
+  // Automatically uses latest product data.
   // ========================================
 
   const selectedProduct = products.find(
@@ -1066,10 +1489,15 @@ export default function SalesBillingPanel({
       String(selectedStockId)
   );
 
+  const selectedPriceAvailable =
+    pricesVerified &&
+    !priceError &&
+    validWholesalePrice(
+      selectedProduct?.unitPrice
+    );
+
   // ========================================
   // SELECTED PRODUCT'S BATCHES
-  //
-  // Match by exact aggregate stock ID.
   // ========================================
 
   const selectedBatchProduct =
@@ -1086,14 +1514,7 @@ export default function SalesBillingPanel({
     : [];
 
   // ========================================
-  // UPDATED:
-  // AVAILABLE BATCHES
-  //
-  // Only quantities determine whether a
-  // batch appears in the selectable list.
-  //
-  // Batches with zero stock remain visible
-  // as disabled options.
+  // EXISTING AVAILABLE BATCHES
   // ========================================
 
   const availableBatches =
@@ -1136,23 +1557,146 @@ export default function SalesBillingPanel({
       : 0;
 
   // ========================================
-  // CALCULATE BILL TOTAL
+  // NEW: CURRENT UNSAVED BILL PRICES
+  //
+  // Recalculate only draft items using the
+  // latest wholesale price catalogue.
+  //
+  // Do NOT apply these prices to createdBill.
+  // ========================================
+
+  const pricedItems = useMemo(() => {
+    return repriceDraftItems(
+      items,
+      pricesVerified && !priceError
+        ? products
+        : []
+    );
+
+  }, [
+    items,
+    products,
+    pricesVerified,
+    priceError,
+  ]);
+
+  const unavailablePriceItems =
+    pricedItems.filter(
+      (item) => !item.priceAvailable
+    );
+
+  const allDraftPricesAvailable =
+    pricesVerified &&
+    !priceError &&
+    unavailablePriceItems.length === 0;
+
+  // ========================================
+  // CALCULATE CURRENT BILL TOTAL
   // ========================================
 
   const grandTotal = useMemo(
-    () =>
-      items.reduce(
-        (total, item) =>
-          total +
-          Number(item.unitPrice) *
-          Number(item.quantity),
-        0
-      ),
-    [items]
+    () => {
+      if (pricedItems.length === 0) {
+        return 0;
+      }
+
+      if (!allDraftPricesAvailable) {
+        return null;
+      }
+
+      return calculateDraftTotal(
+        pricedItems
+      );
+    },
+    [
+      pricedItems,
+      allDraftPricesAvailable,
+    ]
   );
 
   // ========================================
+  // DETECT ADMIN PRICE CHANGES
+  //
+  // Update only the existing unsaved bill.
+  //
+  // No new invoice columns or PDF changes.
+  // ========================================
+
+  useEffect(() => {
+    if (
+      createdBill ||
+      savingRef.current ||
+      pendingBillPayloadRef.current ||
+      !pricesVerified ||
+      priceError ||
+      items.length === 0
+    ) {
+      return;
+    }
+
+    const latestItems =
+      repriceDraftItems(
+        items,
+        products
+      );
+
+    const hasChanged =
+      latestItems.some((item, index) => {
+        return (
+          item.priceAvailable &&
+          validWholesalePrice(
+            items[index].unitPrice
+          ) &&
+          priceToCents(item.unitPrice) !==
+            priceToCents(
+              items[index].unitPrice
+            )
+        );
+      });
+
+    if (!hasChanged) {
+      return;
+    }
+
+    setItems((previous) =>
+      previous.map((item) => {
+        const currentProduct =
+          findCurrentProduct(
+            item,
+            products
+          );
+
+        if (!currentProduct) {
+          return item;
+        }
+
+        return {
+          ...item,
+          unitPrice: Number(
+            currentProduct.unitPrice
+          ),
+        };
+      })
+    );
+
+    setPriceNotice(
+      "Wholesale prices have been updated by Admin. " +
+      "The selected products and grand total now " +
+      "use the latest available selling prices."
+    );
+
+  }, [
+    products,
+    items,
+    pricesVerified,
+    priceError,
+    createdBill,
+  ]);
+
+  // ========================================
   // CREDIT AND PAYMENT INFORMATION
+  //
+  // EXISTING SAVED BILL LOGIC UNCHANGED
   // ========================================
 
   const isCreditBill =
@@ -1179,19 +1723,38 @@ export default function SalesBillingPanel({
   // ========================================
   // ADD PRODUCT TO DRAFT
   //
-  // UPDATED:
+  // Existing batch and stock validation
+  // preserved.
   //
-  // Only available batch quantity is checked.
-  //
-  // Existing duplicate-batch merging and
-  // aggregate lorry validation are retained.
+  // New items use current wholesale prices.
   // ========================================
 
   function addItem(event) {
     event.preventDefault();
 
+    if (
+      savingRef.current ||
+      pendingBillPayloadRef.current
+    ) {
+      return;
+    }
+
     setError("");
     setSuccess("");
+
+    if (
+      !pricesVerified ||
+      priceError ||
+      pricesRefreshing ||
+      !selectedPriceAvailable
+    ) {
+      setError(
+        "Current wholesale price is unavailable. " +
+        "Refresh prices before adding products."
+      );
+
+      return;
+    }
 
     const count = Number(quantity);
 
@@ -1209,11 +1772,9 @@ export default function SalesBillingPanel({
       return;
     }
 
-    // ========================================
-    // VERIFY BATCH AVAILABILITY
-    //
-    // There is no batch approval check.
-    // ========================================
+    // ======================================
+    // EXISTING BATCH VALIDATION
+    // ======================================
 
     if (!batchCanBeSold(selectedBatch)) {
       setError(
@@ -1233,9 +1794,9 @@ export default function SalesBillingPanel({
       return;
     }
 
-    // ========================================
-    // CHECK TOTAL PRODUCT AVAILABILITY
-    // ========================================
+    // ======================================
+    // EXISTING AGGREGATE STOCK VALIDATION
+    // ======================================
 
     const aggregateDraft =
       items
@@ -1262,14 +1823,20 @@ export default function SalesBillingPanel({
       return;
     }
 
-    // ========================================
+    // ======================================
     // ADD OR UPDATE SELECTED BATCH LINE
-    // ========================================
+    //
+    // Both existing and new draft lines use
+    // current Admin-controlled unit prices.
+    // ======================================
 
     const batchId =
       Number(
         selectedBatch.vehicleBatchStockId
       );
+
+    const currentUnitPrice =
+      Number(selectedProduct.unitPrice);
 
     const existing = items.find(
       (item) =>
@@ -1284,8 +1851,12 @@ export default function SalesBillingPanel({
           batchId
             ? {
                 ...item,
+
                 quantity:
                   Number(item.quantity) + count,
+
+                unitPrice:
+                  currentUnitPrice,
               }
             : item
         )
@@ -1320,7 +1891,7 @@ export default function SalesBillingPanel({
             count,
 
           unitPrice:
-            Number(selectedProduct.unitPrice),
+            currentUnitPrice,
         },
       ]);
     }
@@ -1331,18 +1902,35 @@ export default function SalesBillingPanel({
   // ========================================
   // CREATE AND SAVE BILL
   //
-  // EXISTING FUNCTIONALITY UNCHANGED
+  // UPDATED:
   //
-  // The backend is responsible for
-  // atomically deducting aggregate stock
-  // and the selected batch stock.
+  // 1. Retrieve current wholesale prices.
+  // 2. Verify every selected product price.
+  // 3. Recalculate the unsaved bill.
+  // 4. If prices changed, show new total.
+  // 5. Save using the existing API payload.
+  //
+  // Backend still controls the final price
+  // and performs atomic stock deductions.
+  //
+  // Saved invoice and PDF structure remain
+  // exactly the same.
   // ========================================
 
   async function createBill() {
+    if (savingRef.current || saving) {
+      return;
+    }
+
+    const retryPayload =
+      pendingBillPayloadRef.current;
+
     if (
-      saving ||
-      !customerName.trim() ||
-      items.length === 0
+      !retryPayload &&
+      (
+        !customerName.trim() ||
+        items.length === 0
+      )
     ) {
       setError(
         "Enter the customer name and add products."
@@ -1351,6 +1939,25 @@ export default function SalesBillingPanel({
       return;
     }
 
+    if (
+      !retryPayload &&
+      (
+        loading ||
+        pricesRefreshing ||
+        !allDraftPricesAvailable ||
+        grandTotal === null
+      )
+    ) {
+      setError(
+        "Current wholesale prices must be " +
+        "verified before creating a bill."
+      );
+
+      return;
+    }
+
+    savingRef.current = true;
+
     setSaving(true);
     setError("");
     setSuccess("");
@@ -1358,8 +1965,126 @@ export default function SalesBillingPanel({
     let bill;
 
     try {
-      bill =
-        await salesBillingApi.createBill({
+
+      let payload = retryPayload;
+
+      // ====================================
+      // VERIFY PRICES BEFORE A NEW BILL
+      //
+      // Retrying an uncertain request must
+      // reuse its original receipt key and
+      // original request payload.
+      // ====================================
+
+      if (!payload) {
+
+        const displayedItems =
+          pricedItems.map((item) => ({
+            ...item,
+          }));
+
+        const latestProducts =
+          await loadProducts({
+            background: true,
+          });
+
+        if (
+          !mountedRef.current ||
+          savedBillRef.current
+        ) {
+          return;
+        }
+
+        if (!latestProducts) {
+          throw new Error(
+            "Unable to verify the latest wholesale " +
+            "prices. Refresh prices and try again."
+          );
+        }
+
+        const latestItems =
+          repriceDraftItems(
+            items,
+            latestProducts
+          );
+
+        if (
+          latestItems.some(
+            (item) => !item.priceAvailable
+          )
+        ) {
+          throw new Error(
+            "One or more selected products no longer " +
+            "have an available wholesale price."
+          );
+        }
+
+        const latestTotal =
+          calculateDraftTotal(
+            latestItems
+          );
+
+        if (latestTotal === null) {
+          throw new Error(
+            "Invalid invoice total."
+          );
+        }
+
+        // ==================================
+        // PRICE CHANGED DURING VERIFICATION
+        //
+        // Update the existing draft and allow
+        // the Sales Manager to review it.
+        //
+        // No stock deduction occurs here.
+        // ==================================
+
+        if (
+          draftPricesChanged(
+            displayedItems,
+            latestItems
+          )
+        ) {
+
+          setItems((previous) =>
+            previous.map((item) => {
+              const currentProduct =
+                findCurrentProduct(
+                  item,
+                  latestProducts
+                );
+
+              return currentProduct
+                ? {
+                    ...item,
+                    unitPrice: Number(
+                      currentProduct.unitPrice
+                    ),
+                  }
+                : item;
+            })
+          );
+
+          setPriceNotice(
+            "Admin has updated the wholesale prices. " +
+            `The new grand total is ${money(latestTotal)}. ` +
+            "Review the updated amount and select " +
+            "Create and Save Bill again."
+          );
+
+          return;
+        }
+
+        // ==================================
+        // EXISTING BACKEND REQUEST PAYLOAD
+        //
+        // No unitPrice or total is submitted.
+        //
+        // Spring Boot reads the actual current
+        // wholesale prices from PostgreSQL.
+        // ==================================
+
+        payload = {
           receiptKey:
             billKeyRef.current,
 
@@ -1371,7 +2096,7 @@ export default function SalesBillingPanel({
 
           paymentMethod,
 
-          items: items.map((item) => ({
+          items: latestItems.map((item) => ({
             productId:
               item.productId,
 
@@ -1384,54 +2109,122 @@ export default function SalesBillingPanel({
             vehicleBatchStockId:
               item.vehicleBatchStockId,
           })),
-        });
+        };
+
+        pendingBillPayloadRef.current =
+          payload;
+      }
+
+      // ====================================
+      // EXISTING BILL CREATION API
+      // ====================================
+
+      bill =
+        await salesBillingApi.createBill(
+          payload
+        );
+
+      if (!bill || bill.id == null) {
+        throw new Error(
+          "The server did not return a saved invoice ID. " +
+          "Check existing invoices before retrying."
+        );
+      }
+
+      // ====================================
+      // BILL SUCCESSFULLY SAVED
+      //
+      // From this point, current wholesale
+      // catalogue prices cannot change it.
+      // ====================================
+
+      savedBillRef.current = true;
+
+      pendingBillPayloadRef.current = null;
+
+      setCreatedBill(bill);
+
+      setPriceNotice("");
+      setPriceError("");
+
+      if (
+        !Array.isArray(bill?.items) ||
+        bill.items.some(
+          (row) => !savedBatchNumber(row)
+        )
+      ) {
+        console.warn(
+          "Saved bill response lacks batch-number snapshots. " +
+          "Check SalesBillingService."
+        );
+      }
+
+      billKeyRef.current =
+        crypto.randomUUID();
+
+      setSuccess(
+        `Invoice INV-${bill.id} created successfully.` +
+        (
+          bill.paymentMethod === "CREDIT" &&
+          Number(bill.remainingBalance) > 0
+            ? (
+                " The unpaid balance is " +
+                "recorded as credit."
+              )
+            : ""
+        )
+      );
 
     } catch (err) {
-      setError(
-        err.message ||
-        "Unable to save the bill."
+
+      const status = Number(
+        err?.status ??
+        err?.response?.status
       );
 
-      setSaving(false);
+      // A confirmed validation or authorization
+      // rejection allows the draft to be edited.
+      //
+      // Network failures and uncertain server
+      // errors retain the original receipt key
+      // and payload to avoid duplicate sales.
+
+      if (
+        [400, 401, 403, 404, 409, 422].includes(
+          status
+        )
+      ) {
+        pendingBillPayloadRef.current = null;
+      }
+
+      setError(
+        (
+          err?.message ||
+          "Unable to save the bill."
+        ) +
+        (
+          pendingBillPayloadRef.current
+            ? (
+                " The submission result is uncertain. " +
+                "Check existing invoices and retry " +
+                "the same request without changing it."
+              )
+            : ""
+        )
+      );
 
       return;
+
+    } finally {
+
+      savingRef.current = false;
+
+      setSaving(false);
     }
 
-    setCreatedBill(bill);
-
-    // A successful bill is committed.
-    // Do not retry solely because some
-    // response fields are missing.
-
-    if (
-      !Array.isArray(bill?.items) ||
-      bill.items.some(
-        (row) => !savedBatchNumber(row)
-      )
-    ) {
-      console.warn(
-        "Saved bill response lacks batch-number snapshots. " +
-        "Check SalesBillingService."
-      );
-    }
-
-    billKeyRef.current =
-      crypto.randomUUID();
-
-    setSuccess(
-      `Invoice INV-${bill.id} created successfully.` +
-      (
-        bill.paymentMethod === "CREDIT" &&
-        Number(bill.remainingBalance) > 0
-          ? (
-              " The unpaid balance is " +
-              "recorded as credit."
-            )
-          : ""
-      )
-    );
-
-    setSaving(false);
+    // ======================================
+    // EXISTING DASHBOARD CALLBACKS
+    // ======================================
 
     await notifySafely(
       onBillCreated,
@@ -1561,9 +2354,12 @@ export default function SalesBillingPanel({
   }
 
   // ========================================
-  // GET LATEST INVOICE
+  // GET LATEST SAVED INVOICE
   //
   // EXISTING FUNCTIONALITY UNCHANGED
+  //
+  // Retrieves stored invoice prices.
+  // Does NOT retrieve new catalogue prices.
   // ========================================
 
   const getLatestInvoice = useCallback(
@@ -1693,9 +2489,6 @@ export default function SalesBillingPanel({
 
   // ========================================
   // PAYMENT EVIDENCE CALLBACK
-  //
-  // Uploading evidence never counts as
-  // confirmed payment.
   // ========================================
 
   const handlePaymentEvidenceSubmitted =
@@ -1725,6 +2518,8 @@ export default function SalesBillingPanel({
 
   // ========================================
   // DOWNLOAD LATEST INVOICE PDF
+  //
+  // EXISTING FUNCTIONALITY UNCHANGED
   // ========================================
 
   async function downloadPDF() {
@@ -1775,6 +2570,8 @@ export default function SalesBillingPanel({
 
   // ========================================
   // SHARE LATEST INVOICE PDF
+  //
+  // EXISTING FUNCTIONALITY UNCHANGED
   // ========================================
 
   async function sharePDF() {
@@ -1861,10 +2658,18 @@ export default function SalesBillingPanel({
   // ========================================
   // CREATE ANOTHER BILL
   //
-  // EXISTING FUNCTIONALITY UNCHANGED
+  // Existing functionality preserved.
+  //
+  // Load latest wholesale prices for the
+  // next customer invoice.
   // ========================================
 
   function startNewBill() {
+
+    savedBillRef.current = false;
+
+    pendingBillPayloadRef.current = null;
+
     setCreatedBill(null);
 
     setCustomerName("");
@@ -1882,6 +2687,12 @@ export default function SalesBillingPanel({
     setError("");
     setSuccess("");
 
+    setPriceNotice("");
+    setPriceError("");
+
+    setProducts([]);
+    setPricesVerified(false);
+
     billKeyRef.current =
       crypto.randomUUID();
 
@@ -1894,6 +2705,19 @@ export default function SalesBillingPanel({
       (value) => value + 1
     );
   }
+
+  // ========================================
+  // DRAFT CONTROL STATE
+  //
+  // Prevent draft changes while verifying
+  // prices or saving an invoice.
+  // ========================================
+
+  const hasPendingSubmission =
+    Boolean(pendingBillPayloadRef.current);
+
+  const draftLocked =
+    saving || hasPendingSubmission;
 
   // ========================================
   // MAIN RENDER
@@ -1916,17 +2740,35 @@ export default function SalesBillingPanel({
           <button
             type="button"
             onClick={() => {
+              if (draftLocked) return;
+
+              setPriceNotice("");
+
               loadProducts();
 
               setBatchRefresh(
                 (value) => value + 1
               );
             }}
-            disabled={loading}
-            className="flex items-center gap-2 text-sm font-bold text-[#3654FF]"
+            disabled={
+              loading ||
+              pricesRefreshing ||
+              draftLocked
+            }
+            className="flex items-center gap-2 text-sm font-bold text-[#3654FF] disabled:opacity-50"
           >
-            <RefreshCw size={16} />
-            Refresh Prices
+            <RefreshCw
+              size={16}
+              className={
+                pricesRefreshing
+                  ? "animate-spin"
+                  : ""
+              }
+            />
+
+            {pricesRefreshing
+              ? "Refreshing Prices..."
+              : "Refresh Prices"}
           </button>
         )}
 
@@ -1986,11 +2828,58 @@ export default function SalesBillingPanel({
       {!createdBill ? (
         <>
 
+          {/* EXISTING PRICE INFORMATION */}
+
           <div className="mt-5 rounded-xl bg-blue-50 p-4 text-sm text-blue-700">
             Product prices are loaded from the
             Admin-controlled wholesale catalog
             and cannot be edited here.
           </div>
+
+          {/* NEW: PRICE REFRESH ERROR */}
+
+          {priceError && (
+            <div
+              role="alert"
+              className="mt-4 flex items-start gap-2 rounded-xl bg-red-50 p-4 text-sm text-red-700"
+            >
+              <AlertCircle
+                size={19}
+                className="shrink-0"
+              />
+
+              <div>
+                <p className="font-semibold">
+                  Unable to verify wholesale prices
+                </p>
+
+                <p className="mt-1">
+                  {priceError}
+                </p>
+
+                <p className="mt-1 text-xs">
+                  Refresh prices before creating
+                  a new bill.
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* NEW: ADMIN PRICE UPDATE MESSAGE */}
+
+          {priceNotice && (
+            <div
+              role="status"
+              className="mt-4 flex items-start gap-2 rounded-xl bg-amber-50 p-4 text-sm text-amber-800"
+            >
+              <RefreshCw
+                size={18}
+                className="shrink-0"
+              />
+
+              {priceNotice}
+            </div>
+          )}
 
           {/* CUSTOMER INFORMATION */}
 
@@ -2008,6 +2897,7 @@ export default function SalesBillingPanel({
                     event.target.value
                   )
                 }
+                disabled={draftLocked}
                 className={inputClass}
                 placeholder="Enter customer name"
                 maxLength={200}
@@ -2026,6 +2916,7 @@ export default function SalesBillingPanel({
                     event.target.value
                   )
                 }
+                disabled={draftLocked}
                 className={inputClass}
                 placeholder="07XXXXXXXX"
                 maxLength={30}
@@ -2051,7 +2942,11 @@ export default function SalesBillingPanel({
               </label>
 
               <select
-                value={selectedStockId}
+                value={
+                  selectedProduct
+                    ? selectedStockId
+                    : ""
+                }
                 onChange={(event) => {
                   setSelectedStockId(
                     event.target.value
@@ -2060,7 +2955,10 @@ export default function SalesBillingPanel({
                   setSelectedBatchStockId("");
                 }}
                 className={inputClass}
-                disabled={loading}
+                disabled={
+                  loading ||
+                  draftLocked
+                }
               >
                 <option value="">
                   {loading
@@ -2072,10 +2970,25 @@ export default function SalesBillingPanel({
                   <option
                     key={product.stockId}
                     value={product.stockId}
+                    disabled={
+                      !pricesVerified ||
+                      Boolean(priceError) ||
+                      !validWholesalePrice(
+                        product.unitPrice
+                      )
+                    }
                   >
                     {productName(product)}
                     {" — "}
-                    {money(product.unitPrice)}
+
+                    {pricesVerified &&
+                    !priceError &&
+                    validWholesalePrice(
+                      product.unitPrice
+                    )
+                      ? money(product.unitPrice)
+                      : "Price unavailable"}
+
                     {" — "}
                     {product.availableQuantity} available
                   </option>
@@ -2084,17 +2997,7 @@ export default function SalesBillingPanel({
             </div>
 
             {/* ================================== */}
-            {/* PRODUCTION BATCH SELECTION */}
-            {/*
-              UPDATED:
-
-              - No batch approval status.
-              - Any registered batch with
-                available stock can be selected.
-              - Zero-stock batches are disabled.
-              - Batch quantities account for
-                products already in the draft.
-            */}
+            {/* EXISTING PRODUCTION BATCH SELECTION */}
             {/* ================================== */}
 
             <div>
@@ -2117,7 +3020,8 @@ export default function SalesBillingPanel({
                 disabled={
                   !selectedProduct ||
                   batchLoading ||
-                  Boolean(batchError)
+                  Boolean(batchError) ||
+                  draftLocked
                 }
                 required
               >
@@ -2242,8 +3146,12 @@ export default function SalesBillingPanel({
                   readOnly
                   value={
                     selectedProduct
-                      ? money(
-                          selectedProduct.unitPrice
+                      ? (
+                          selectedPriceAvailable
+                            ? money(
+                                selectedProduct.unitPrice
+                              )
+                            : "Price unavailable"
                         )
                       : ""
                   }
@@ -2275,6 +3183,7 @@ export default function SalesBillingPanel({
                       event.target.value
                     )
                   }
+                  disabled={draftLocked}
                   className={inputClass}
                 />
               </div>
@@ -2288,11 +3197,19 @@ export default function SalesBillingPanel({
                   readOnly
                   value={
                     selectedProduct
-                      ? money(
-                          Number(
-                            selectedProduct.unitPrice
-                          ) *
-                          Number(quantity || 0)
+                      ? (
+                          selectedPriceAvailable &&
+                          calculateLineTotal(
+                            selectedProduct.unitPrice,
+                            quantity
+                          ) !== null
+                            ? money(
+                                calculateLineTotal(
+                                  selectedProduct.unitPrice,
+                                  quantity
+                                )
+                              )
+                            : "Unavailable"
                         )
                       : ""
                   }
@@ -2313,7 +3230,12 @@ export default function SalesBillingPanel({
                 !selectedProduct ||
                 !selectedBatch ||
                 selectedBatchRemaining <= 0 ||
-                batchLoading
+                batchLoading ||
+                Boolean(batchError) ||
+                loading ||
+                pricesRefreshing ||
+                !selectedPriceAvailable ||
+                draftLocked
               }
               className={primaryButtonClass}
             >
@@ -2363,7 +3285,9 @@ export default function SalesBillingPanel({
 
               <tbody>
 
-                {items.map((item) => (
+                {/* CURRENT WHOLESALE PRICES */}
+
+                {pricedItems.map((item) => (
                   <tr
                     key={
                       item.vehicleBatchStockId
@@ -2383,20 +3307,37 @@ export default function SalesBillingPanel({
                     </td>
 
                     <td className="p-3 text-right">
-                      {money(item.unitPrice)}
+                      {item.priceAvailable
+                        ? money(item.unitPrice)
+                        : (
+                            <span className="text-xs text-red-600">
+                              Unavailable
+                            </span>
+                          )}
                     </td>
 
                     <td className="p-3 text-right">
-                      {money(
-                        item.unitPrice *
-                        item.quantity
-                      )}
+                      {item.priceAvailable
+                        ? money(item.lineTotal)
+                        : (
+                            <span className="text-xs text-red-600">
+                              Unavailable
+                            </span>
+                          )}
                     </td>
 
                     <td className="p-3 text-right">
                       <button
                         type="button"
-                        onClick={() =>
+                        disabled={draftLocked}
+                        onClick={() => {
+                          if (
+                            savingRef.current ||
+                            pendingBillPayloadRef.current
+                          ) {
+                            return;
+                          }
+
                           setItems(
                             (previous) =>
                               previous.filter(
@@ -2404,9 +3345,9 @@ export default function SalesBillingPanel({
                                   row.vehicleBatchStockId !==
                                   item.vehicleBatchStockId
                               )
-                          )
-                        }
-                        className="text-red-500"
+                          );
+                        }}
+                        className="text-red-500 disabled:opacity-50"
                         aria-label="Remove product"
                       >
                         <Trash2 size={17} />
@@ -2432,6 +3373,19 @@ export default function SalesBillingPanel({
 
           </div>
 
+          {/* MISSING CURRENT PRICES */}
+
+          {!loading &&
+            pricesVerified &&
+            unavailablePriceItems.length > 0 && (
+              <p className="mt-3 text-sm text-red-600">
+                Some selected products no longer have
+                available prices or lorry stock records.
+                Refresh prices or remove those items
+                before creating a bill.
+              </p>
+            )}
+
           {/* GRAND TOTAL */}
 
           <div className="mt-5 flex items-center justify-between rounded-xl bg-slate-50 p-5">
@@ -2441,13 +3395,15 @@ export default function SalesBillingPanel({
             </span>
 
             <span className="text-2xl font-bold text-[#3654FF]">
-              {money(grandTotal)}
+              {grandTotal === null
+                ? "Unavailable"
+                : money(grandTotal)}
             </span>
 
           </div>
 
           {/* ================================== */}
-          {/* PAYMENT METHOD */}
+          {/* EXISTING PAYMENT METHOD */}
           {/* ================================== */}
 
           <h3 className="mb-4 mt-7 font-bold text-[#17265B]">
@@ -2465,6 +3421,7 @@ export default function SalesBillingPanel({
               <button
                 key={value}
                 type="button"
+                disabled={draftLocked}
                 onClick={() =>
                   setPaymentMethod(value)
                 }
@@ -2487,7 +3444,7 @@ export default function SalesBillingPanel({
           </div>
 
           {/* ================================== */}
-          {/* CREDIT INFORMATION */}
+          {/* EXISTING CREDIT INFORMATION */}
           {/* ================================== */}
 
           {paymentMethod === "CREDIT" && (
@@ -2517,7 +3474,7 @@ export default function SalesBillingPanel({
           )}
 
           {/* ================================== */}
-          {/* BANK TRANSFER INFORMATION */}
+          {/* EXISTING BANK TRANSFER INFORMATION */}
           {/* ================================== */}
 
           {paymentMethod === "BANK_TRANSFER" && (
@@ -2539,7 +3496,7 @@ export default function SalesBillingPanel({
           )}
 
           {/* ================================== */}
-          {/* CHEQUE INFORMATION */}
+          {/* EXISTING CHEQUE INFORMATION */}
           {/* ================================== */}
 
           {paymentMethod === "CHEQUE" && (
@@ -2567,8 +3524,17 @@ export default function SalesBillingPanel({
             onClick={createBill}
             disabled={
               saving ||
-              !items.length ||
-              !customerName.trim()
+              (
+                !hasPendingSubmission &&
+                (
+                  loading ||
+                  pricesRefreshing ||
+                  !items.length ||
+                  !customerName.trim() ||
+                  !allDraftPricesAvailable ||
+                  grandTotal === null
+                )
+              )
             }
             className={
               primaryButtonClass +
@@ -2579,7 +3545,9 @@ export default function SalesBillingPanel({
 
             {saving
               ? "Creating Bill..."
-              : "Create and Save Bill"}
+              : hasPendingSubmission
+                ? "Retry Bill Submission"
+                : "Create and Save Bill"}
           </button>
 
           <p className="mt-3 text-xs text-slate-500">
@@ -2595,6 +3563,7 @@ export default function SalesBillingPanel({
 
           {/* ================================== */}
           {/* SAVED BILL DETAILS */}
+          {/* ORIGINAL DESIGN UNCHANGED */}
           {/* ================================== */}
 
           <div className="mt-6 rounded-xl border border-green-200 bg-green-50 p-5">
@@ -2703,6 +3672,14 @@ export default function SalesBillingPanel({
 
           {/* ================================== */}
           {/* SAVED INVOICE BATCH DETAILS */}
+          {/*
+            ORIGINAL INVOICE DESIGN PRESERVED.
+
+            Use only prices saved in createdBill.
+
+            Never use pricedItems or current
+            wholesale catalogue prices here.
+          */}
           {/* ================================== */}
 
           <div className="mt-5 overflow-x-auto rounded-xl border border-slate-200">
@@ -2792,7 +3769,7 @@ export default function SalesBillingPanel({
           </div>
 
           {/* ================================== */}
-          {/* SALES BILLING CREDIT */}
+          {/* EXISTING SALES BILLING CREDIT */}
           {/* ================================== */}
 
           {isCreditBill && (
@@ -2960,7 +3937,7 @@ export default function SalesBillingPanel({
           )}
 
           {/* ================================== */}
-          {/* BANK TRANSFER PAYMENT */}
+          {/* EXISTING BANK TRANSFER PAYMENT */}
           {/* ================================== */}
 
           {createdBill.paymentMethod ===
@@ -2980,7 +3957,7 @@ export default function SalesBillingPanel({
           )}
 
           {/* ================================== */}
-          {/* CHEQUE PAYMENT */}
+          {/* EXISTING CHEQUE PAYMENT */}
           {/* ================================== */}
 
           {createdBill.paymentMethod ===
@@ -3000,7 +3977,7 @@ export default function SalesBillingPanel({
           )}
 
           {/* ================================== */}
-          {/* PDF ACTIONS */}
+          {/* EXISTING PDF ACTIONS */}
           {/* ================================== */}
 
           <div className="mt-6 grid gap-3 sm:grid-cols-2">
