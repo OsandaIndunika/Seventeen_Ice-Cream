@@ -1,0 +1,38 @@
+# macOS
+.DS_Store
+
+# React dependencies and build files
+node_modules/
+dist/
+.vite/
+
+# Spring Boot generated files
+target/
+*.class
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Local backend configuration
+application-local.properties
+application-local.yml
+application-local.yaml
+
+# Logs
+*.log
+
+# Database backups
+*.backup
+*.dump
+
+# IDE configurations
+.idea/
+.settings/
+
+# Temporary folders
+Frontend_Temporary/
+
+# Git backups
+.git-backup-*/

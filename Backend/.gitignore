@@ -1,0 +1,136 @@
+
+HELP.md
+target/
+.mvn/wrapper/maven-wrapper.jar
+!**/src/main/**/target/
+!**/src/test/**/target/
+
+### STS ###
+.apt_generated
+.classpath
+.factorypath
+.project
+.settings
+.springBeans
+.sts4-cache
+
+### IntelliJ IDEA ###
+.idea
+*.iws
+*.iml
+*.ipr
+
+### NetBeans ###
+/nbproject/private/
+/nbbuild/
+/dist/
+/nbdist/
+/.nb-gradle/
+build/
+!**/src/main/**/build/
+!**/src/test/**/build/
+
+### VS Code ###
+.vscode/
+
+# =====================================================
+# NEW: AI PRODUCT SORTING MANAGEMENT
+# =====================================================
+
+### Environment Variables and Secret Keys ###
+
+.env
+.env.*
+!.env.example
+!.env.template
+
+# Python AI sorting service credentials
+ai-sorting-service/.env
+
+# =====================================================
+# PYTHON VIRTUAL ENVIRONMENTS
+# =====================================================
+
+.venv/
+venv/
+env/
+
+ai-sorting-service/.venv/
+ai-sorting-service/venv/
+
+# =====================================================
+# PYTHON CACHE AND GENERATED FILES
+# =====================================================
+
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+
+# =====================================================
+# TRAINED YOLO AI MODEL FILES
+#
+# Model weights are stored locally.
+# Do not upload large model files to GitHub.
+# =====================================================
+
+ai-sorting-service/models/*.pt
+ai-sorting-service/models/*.pth
+ai-sorting-service/models/*.onnx
+ai-sorting-service/models/*.torchscript
+ai-sorting-service/models/*.tflite
+ai-sorting-service/models/*.engine
+ai-sorting-service/models/*.zip
+
+# =====================================================
+# YOLO GENERATED OUTPUTS
+# =====================================================
+
+ai-sorting-service/runs/
+ai-sorting-service/outputs/
+ai-sorting-service/captures/
+ai-sorting-service/logs/
+ai-sorting-service/test-image.jpg
+
+# =====================================================
+# ESP32 CAMERA AND SERVO CONTROLLER SECRETS
+#
+# Protect WiFi passwords and device authentication
+# keys stored in separate header files.
+# =====================================================
+
+hardware/**/secrets.h
+hardware/**/arduino_secrets.h
+hardware/**/credentials.h
+
+# =====================================================
+# ARDUINO GENERATED BUILD FILES
+# =====================================================
+
+hardware/**/build/
+hardware/**/.pio/
+hardware/**/*.bin
+hardware/**/*.elf
+hardware/**/*.hex
+hardware/**/*.map
+
+# =====================================================
+# MACOS GENERATED SYSTEM FILES
+# =====================================================
+
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+
+# Private customer payment proofs
+/private-payment-proofs/
+
+# Local environment secrets
+.env
+.env.*
+!.env.example
