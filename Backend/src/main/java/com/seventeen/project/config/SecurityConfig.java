@@ -47,6 +47,18 @@ public class SecurityConfig {
     //
     // UPDATED:
     //
+    // Spring Boot Actuator health endpoints
+    // support unauthenticated health monitoring.
+    //
+    // Required for future microservices,
+    // API Gateway monitoring and Docker
+    // container health checks.
+    //
+    // Only the three explicitly authorized
+    // health endpoints are publicly accessible.
+    //
+    // All other Actuator endpoints are denied.
+    //
     // Shared manual shop locations are available
     // to all authorized DELIVERY_PERSON accounts,
     // regardless of the selected delivery vehicle.
@@ -151,6 +163,86 @@ public class SecurityConfig {
                     "/**"
                 )
                 .permitAll()
+
+                // ==========================================
+                // NEW: MICROSERVICES HEALTH MONITORING
+                //
+                // Spring Boot Actuator endpoints.
+                //
+                // Allow health monitoring without requiring
+                // a JWT token or an authenticated user.
+                //
+                // Supported endpoints:
+                //
+                // GET /actuator/health
+                //
+                // Overall application health, including
+                // configured database health indicators.
+                //
+                // GET /actuator/health/liveness
+                //
+                // Checks whether the application process
+                // is alive.
+                //
+                // GET /actuator/health/readiness
+                //
+                // Checks whether the application is ready
+                // to receive requests, including database
+                // connectivity when configured.
+                //
+                // Supports:
+                //
+                // - Local PostgreSQL.
+                // - Supabase PostgreSQL.
+                // - Future API Gateway monitoring.
+                // - Docker container health checks.
+                // - Future microservices monitoring.
+                //
+                // No business endpoint permissions
+                // are modified.
+                //
+                // Must remain before the general
+                // /actuator/** deny rule.
+                // ==========================================
+
+                .requestMatchers(
+                    HttpMethod.GET,
+                    "/actuator/health",
+                    "/actuator/health/liveness",
+                    "/actuator/health/readiness"
+                )
+                .permitAll()
+
+                // ==========================================
+                // NEW: PROTECT OTHER ACTUATOR ENDPOINTS
+                //
+                // Do not expose internal application
+                // configuration or sensitive information.
+                //
+                // Examples:
+                //
+                // /actuator/env
+                // /actuator/beans
+                // /actuator/configprops
+                // /actuator/metrics
+                // /actuator/mappings
+                // /actuator/loggers
+                // /actuator/heapdump
+                // /actuator/threaddump
+                // /actuator/shutdown
+                //
+                // Only the three GET health endpoints
+                // authorized above remain accessible.
+                //
+                // Existing global OPTIONS and ERROR
+                // dispatch permissions remain unchanged.
+                // ==========================================
+
+                .requestMatchers(
+                    "/actuator",
+                    "/actuator/**"
+                )
+                .denyAll()
 
                 // ==============================
                 // PUBLIC AUTHENTICATION ENDPOINTS
