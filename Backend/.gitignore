@@ -1,4 +1,3 @@
-
 HELP.md
 target/
 .mvn/wrapper/maven-wrapper.jar
@@ -34,18 +33,186 @@ build/
 .vscode/
 
 # =====================================================
-# NEW: AI PRODUCT SORTING MANAGEMENT
+# ENVIRONMENT VARIABLES AND SECRET KEYS
 # =====================================================
-
-### Environment Variables and Secret Keys ###
 
 .env
 .env.*
 !.env.example
 !.env.template
 
+# Local environment configuration
+*.env.local
+
 # Python AI sorting service credentials
 ai-sorting-service/.env
+
+# AI chatbot service credentials
+chatbot-service/.env
+chatbot-service/.env.*
+
+# API Gateway credentials
+api-gateway/.env
+api-gateway/.env.*
+
+# Allow safe environment variable templates
+!**/.env.example
+!**/.env.template
+
+# =====================================================
+# SPRING BOOT LOCAL SECRET CONFIGURATIONS
+#
+# Shared application configuration files containing
+# environment variable placeholders can be committed.
+# =====================================================
+
+application-secrets.properties
+application-secrets.yml
+application-secrets.yaml
+
+application-private.properties
+application-private.yml
+application-private.yaml
+
+# Preserve the shared database profile configurations
+!**/src/main/resources/application.properties
+!**/src/main/resources/application-local.properties
+!**/src/main/resources/application-cloud.properties
+
+# =====================================================
+# SUPABASE POSTGRESQL DATABASE BACKUPS
+#
+# Database backups may contain employee information,
+# passwords hashes, salaries, customer information,
+# payment records and other confidential data.
+# =====================================================
+
+*.backup
+*.dump
+*.pgdump
+*.bak
+
+*.backup.gz
+*.dump.gz
+*.sql.gz
+
+database-backups/
+database-dumps/
+db-backups/
+Seventeen_Database_Backup/
+
+# Database migration verification files
+restore_list.txt
+supabase_restore_list.txt
+local_counts.txt
+supabase_counts.txt
+
+# Preserve SQL database migration source files.
+# Do not globally ignore *.sql because future Flyway
+# database migrations must be tracked by Git.
+
+# =====================================================
+# SSL CERTIFICATES AND PRIVATE KEYS
+#
+# Keep locally downloaded database certificates and
+# private connection credentials outside GitHub.
+# =====================================================
+
+*.crt
+*.cer
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.truststore
+
+certificates/
+certs/
+ssl/
+
+# =====================================================
+# PRIVATE CUSTOMER PAYMENT PROOFS
+#
+# Protect uploaded bank slips, cheque images and
+# other customer payment-related documents.
+# =====================================================
+
+/private-payment-proofs/
+private-payment-proofs/
+
+# =====================================================
+# REACT / VITE FRONTEND
+# =====================================================
+
+node_modules/
+dist/
+dist-ssr/
+.vite/
+.cache/
+coverage/
+
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# =====================================================
+# MICROSERVICES GENERATED FILES
+#
+# Applies to independently deployed Spring Boot
+# applications and future backend microservices.
+# =====================================================
+
+**/target/
+**/.gradle/
+
+!**/src/main/**/target/
+!**/src/test/**/target/
+
+*.class
+*.log
+*.log.*
+
+logs/
+tmp/
+temp/
+
+# JVM crash and diagnostic files
+hs_err_pid*
+replay_pid*
+*.hprof
+
+# =====================================================
+# DOCKER LOCAL CONFIGURATION AND DATA
+#
+# Dockerfiles and shared Docker Compose configurations
+# must remain available in the GitHub repository.
+# =====================================================
+
+docker-compose.override.yml
+docker-compose.override.yaml
+compose.override.yml
+compose.override.yaml
+
+docker-compose.local.yml
+docker-compose.local.yaml
+compose.local.yml
+compose.local.yaml
+
+.docker/
+docker-data/
+docker-volumes/
+postgres-data/
+postgres_data/
+rabbitmq-data/
+redis-data/
+
+# =====================================================
+# AI PRODUCT SORTING MANAGEMENT
+# =====================================================
 
 # =====================================================
 # PYTHON VIRTUAL ENVIRONMENTS
@@ -97,6 +264,19 @@ ai-sorting-service/logs/
 ai-sorting-service/test-image.jpg
 
 # =====================================================
+# AI CHATBOT SERVICE GENERATED FILES
+#
+# Protect locally generated conversation exports,
+# debugging information and temporary AI outputs.
+# =====================================================
+
+chatbot-service/logs/
+chatbot-service/outputs/
+chatbot-service/temp/
+chatbot-service/cache/
+chatbot-service/conversation-exports/
+
+# =====================================================
 # ESP32 CAMERA AND SERVO CONTROLLER SECRETS
 #
 # Protect WiFi passwords and device authentication
@@ -127,10 +307,16 @@ hardware/**/*.map
 .LSOverride
 ._*
 
-# Private customer payment proofs
-/private-payment-proofs/
+# =====================================================
+# WINDOWS GENERATED SYSTEM FILES
+# =====================================================
 
-# Local environment secrets
-.env
-.env.*
-!.env.example
+Thumbs.db
+Desktop.ini
+
+# =====================================================
+# LOCAL PROJECT BACKUPS
+# =====================================================
+
+.git-backup-*/
+Frontend_Temporary/
