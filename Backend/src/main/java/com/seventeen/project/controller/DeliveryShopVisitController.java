@@ -18,7 +18,19 @@ public class DeliveryShopVisitController {
 
     private final JdbcTemplate jdbc;
 
-    public DeliveryShopVisitController(JdbcTemplate jdbc) {
+    // ==========================================
+    // CONSTRUCTOR
+    //
+    // Existing database dependency preserved.
+    //
+    // No additional vehicle tracking service,
+    // repository or routing service is required.
+    // ==========================================
+
+    public DeliveryShopVisitController(
+            JdbcTemplate jdbc
+    ) {
+
         this.jdbc = jdbc;
     }
 
@@ -26,17 +38,45 @@ public class DeliveryShopVisitController {
     // REQUEST DTO
     //
     // Existing request fields preserved.
+    //
+    // GPS coordinates in this request represent
+    // the selected customer shop location.
+    //
+    // They do NOT represent continuous delivery
+    // vehicle movement.
+    //
+    // The delivery person's actual moving
+    // vehicle location is handled independently
+    // through:
+    //
+    // POST /api/delivery/vehicles/location
+    //
+    // DeliveryVehicleController.java
+    //
+    // DeliveryVehicleService.java
+    //
+    // Existing shop registration functionality
+    // remains unchanged.
     // ==========================================
 
     public record ShopVisitRequest(
+
             String shopName,
+
             String shopAddress,
+
             String contactPerson,
+
             String phone,
+
             Double latitude,
+
             Double longitude,
+
             String vehicleNumber,
+
             String visitNotes
+
     ) {}
 
     // ==========================================
@@ -50,15 +90,29 @@ public class DeliveryShopVisitController {
     //
     // Sharing saved shop locations does not
     // remove authentication requirements.
+    //
+    // Both existing delivery vehicles can
+    // display the same authorized shop locations
+    // alongside their individual live GPS
+    // vehicle markers.
+    //
+    // Existing role permissions are unchanged.
     // ==========================================
 
-    private long deliveryPersonId(Principal principal) {
+    private long deliveryPersonId(
+            Principal principal
+    ) {
 
-        if (principal == null ||
-            principal.getName() == null) {
+        if (
+                principal == null ||
+
+                principal.getName() == null
+        ) {
 
             throw new ResponseStatusException(
+
                     HttpStatus.UNAUTHORIZED,
+
                     "Please sign in again"
             );
         }
@@ -66,18 +120,27 @@ public class DeliveryShopVisitController {
         List<Long> ids = jdbc.queryForList(
                 """
                 SELECT id
+
                 FROM public.app_users
+
                 WHERE LOWER(email) = LOWER(?)
+
                   AND role = 'DELIVERY_PERSON'
+
                   AND enabled = TRUE
                 """,
+
                 Long.class,
+
                 principal.getName()
         );
 
         if (ids.size() != 1) {
+
             throw new ResponseStatusException(
+
                     HttpStatus.FORBIDDEN,
+
                     "Active delivery person account required"
             );
         }
@@ -89,48 +152,45 @@ public class DeliveryShopVisitController {
     // VALIDATION HELPERS
     //
     // Existing validation preserved.
+    //
+    // Shop registration requires valid text
+    // information independently from whether
+    // the vehicle's live GPS tracking is active.
     // ==========================================
 
     private String requiredText(
+
             String value,
+
             String field,
+
             int maxLength
+
     ) {
 
-        if (value == null || value.isBlank()) {
+        if (
+                value == null ||
+
+                value.isBlank()
+        ) {
+
             throw new ResponseStatusException(
+
                     HttpStatus.BAD_REQUEST,
+
                     field + " is required"
             );
         }
 
-        String result = value.trim();
+        String result =
+                value.trim();
 
         if (result.length() > maxLength) {
+
             throw new ResponseStatusException(
+
                     HttpStatus.BAD_REQUEST,
-                    field + " is too long"
-            );
-        }
 
-        return result;
-    }
-
-    private String optionalText(
-            String value,
-            String field,
-            int maxLength
-    ) {
-
-        if (value == null || value.isBlank()) {
-            return null;
-        }
-
-        String result = value.trim();
-
-        if (result.length() > maxLength) {
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_REQUEST,
                     field + " is too long"
             );
         }
@@ -139,7 +199,51 @@ public class DeliveryShopVisitController {
     }
 
     // ==========================================
-    // UPDATED: GET ALL SHARED SAVED SHOPS
+    // OPTIONAL TEXT VALIDATION
+    //
+    // Existing optional registration fields
+    // and maximum lengths remain unchanged.
+    // ==========================================
+
+    private String optionalText(
+
+            String value,
+
+            String field,
+
+            int maxLength
+
+    ) {
+
+        if (
+                value == null ||
+
+                value.isBlank()
+        ) {
+
+            return null;
+        }
+
+        String result =
+                value.trim();
+
+        if (result.length() > maxLength) {
+
+            throw new ResponseStatusException(
+
+                    HttpStatus.BAD_REQUEST,
+
+                    field + " is too long"
+            );
+        }
+
+        return result;
+    }
+
+    // ==========================================
+    // GET ALL SHARED SAVED SHOPS
+    //
+    // EXISTING ENDPOINT:
     //
     // GET /api/delivery/shop-visits
     //
@@ -148,7 +252,7 @@ public class DeliveryShopVisitController {
     // Only shops registered by the currently
     // signed-in delivery person were returned.
     //
-    // Updated functionality:
+    // Existing updated functionality:
     //
     // All previously registered manual shop
     // visits are shared between authorized
@@ -161,12 +265,15 @@ public class DeliveryShopVisitController {
     // Supported vehicles:
     //
     // LA-2398
+    //
     // LA-2099
     //
     // No filtering by:
     //
     // 1. Original delivery person user ID.
+    //
     // 2. Original delivery vehicle number.
+    //
     // 3. Currently selected delivery vehicle.
     //
     // Authentication remains mandatory.
@@ -179,16 +286,105 @@ public class DeliveryShopVisitController {
     // available even if the original delivery
     // person's account is later disabled.
     //
-    // This is a read-only operation.
+    // ==========================================
+    // DELIVERY PERSON LIVE VEHICLE MAP
+    // ==========================================
+    //
+    // Frontend component:
+    //
+    // DeliveryShopVisits.jsx
+    //
+    // Supporting live map components:
+    //
+    // LiveDeliveryVehicleMarker.jsx
+    //
+    // DeliveryVehicleTrail.jsx
+    //
+    // DeliveryMapControls.jsx
+    //
+    // Existing saved shops are displayed
+    // alongside the current delivery vehicle.
+    //
+    // MAP MARKERS:
+    //
+    // Blue marker:
+    //
+    // Permanently saved shop location.
+    //
+    // Orange marker:
+    //
+    // Unsaved shop registration location.
+    //
+    // Green truck marker:
+    //
+    // Current selected delivery vehicle location.
+    //
+    // Green travelled line:
+    //
+    // Observed vehicle movement between
+    // received GPS coordinates.
+    //
+    // Optional planned road route:
+    //
+    // Calculated separately using a routing
+    // service and the selected shop coordinates.
+    //
+    // ==========================================
+    // SEPARATE GPS SOURCES
+    // ==========================================
+    //
+    // SAVED SHOP LOCATIONS:
+    //
+    // public.delivery_person_shop_visits
+    //
+    // These are retrieved by this controller.
+    //
+    // LIVE VEHICLE LOCATIONS:
+    //
+    // public.delivery_vehicles
+    //
+    // These are updated through the existing
+    // DeliveryVehicleService.
+    //
+    // The delivery person's local live GPS
+    // state can be displayed immediately on
+    // the existing map without retrieving
+    // vehicle coordinates through this API.
+    //
+    // No additional vehicle location query
+    // is required when retrieving saved shops.
+    //
+    // ==========================================
+    // SHARED SHOP DESTINATIONS
+    // ==========================================
+    //
+    // Previously saved shop coordinates can
+    // be used as destinations for either
+    // existing delivery vehicle.
+    //
+    // Selecting a saved shop as a destination
+    // does not modify the saved shop record.
+    //
+    // Vehicle movement does not change the
+    // coordinates of existing shop markers.
+    //
+    // ==========================================
+    // READ-ONLY OPERATION
+    // ==========================================
     //
     // No wholesale orders, stock quantities,
     // vehicle selections or saved shop
     // records are modified.
+    //
+    // Existing live GPS history and latest
+    // vehicle positions are not modified.
     // ==========================================
 
     @GetMapping
     public ResponseEntity<List<Map<String, Object>>>
-    getShopVisits(Principal principal) {
+    getShopVisits(
+            Principal principal
+    ) {
 
         // ======================================
         // VERIFY AUTHENTICATED DELIVERY PERSON
@@ -206,12 +402,12 @@ public class DeliveryShopVisitController {
         // ======================================
         // RETRIEVE ALL SHARED SHOP VISITS
         //
-        // Removed:
+        // Removed previous filtering:
         //
         // WHERE delivery_person_user_id = ?
         //
         // All saved manual shop locations are
-        // now returned to authorized delivery
+        // returned to authorized delivery
         // persons.
         //
         // LEFT JOIN retrieves the original
@@ -221,6 +417,12 @@ public class DeliveryShopVisitController {
         //
         // Existing camelCase response fields
         // remain compatible with the frontend.
+        //
+        // The original latitude and longitude
+        // represent the saved shop location.
+        //
+        // They must not be replaced with the
+        // latest delivery vehicle coordinates.
         // ======================================
 
         List<Map<String, Object>> shops =
@@ -272,6 +474,27 @@ public class DeliveryShopVisitController {
         //
         // Every refresh retrieves current
         // saved shop records from PostgreSQL.
+        //
+        // The saved shop response remains
+        // an array of shop records.
+        //
+        // Do not wrap the existing response
+        // with additional vehicle GPS data.
+        //
+        // This preserves compatibility with:
+        //
+        // normalizeShopResponse()
+        //
+        // loadShops()
+        //
+        // savedShopsWithGps
+        //
+        // SavedShopMapBounds
+        //
+        // Existing saved shop markers.
+        //
+        // The live vehicle marker is rendered
+        // independently using frontend GPS state.
         // ======================================
 
         return ResponseEntity.ok()
@@ -283,6 +506,8 @@ public class DeliveryShopVisitController {
 
     // ==========================================
     // SAVE MANUAL SHOP VISIT
+    //
+    // EXISTING ENDPOINT:
     //
     // POST /api/delivery/shop-visits
     //
@@ -302,30 +527,104 @@ public class DeliveryShopVisitController {
     // visible to other authorized delivery
     // persons when they refresh their maps.
     //
+    // ==========================================
+    // SHOP LOCATION REGISTRATION
+    // ==========================================
+    //
+    // The submitted GPS coordinates represent
+    // the intended customer shop location.
+    //
+    // The delivery person explicitly chooses
+    // this point using:
+    //
+    // 1. The Use Current GPS Location button.
+    //
+    // 2. Manual map location selection.
+    //
+    // 3. Existing latitude and longitude
+    //    input fields.
+    //
+    // The frontend's live vehicle tracking
+    // coordinates remain independent.
+    //
+    // Vehicle movement does not automatically
+    // update the new shop registration fields.
+    //
+    // Navigating towards an existing shop does
+    // not automatically create a new shop visit.
+    //
+    // A new shop visit is inserted only when
+    // the delivery person submits the existing
+    // Save Shop Visit operation.
+    //
+    // ==========================================
+    // VEHICLE GPS DATA PRESERVATION
+    // ==========================================
+    //
+    // Saving a customer shop does NOT:
+    //
+    // - Change the vehicle's current GPS.
+    //
+    // - Change the vehicle's last GPS update.
+    //
+    // - Change the vehicle's availability.
+    //
+    // - Start or stop vehicle tracking.
+    //
+    // - Clear the travelled vehicle path.
+    //
+    // - Create a route history record.
+    //
+    // - Select another delivery vehicle.
+    //
+    // ==========================================
+    // EXISTING BUSINESS FUNCTIONALITY
+    // ==========================================
+    //
     // No wholesale order is created.
-    // No stock is modified.
+    //
+    // No physical vehicle stock is modified.
+    //
+    // No production batch quantity is modified.
+    //
+    // No customer payment is created.
+    //
+    // No delivery assignment is modified.
+    //
+    // Existing purchase history remains
+    // independent from manual shop registration.
     // ==========================================
 
     @PostMapping
     public ResponseEntity<Map<String, Object>>
     saveShopVisit(
+
             Principal principal,
+
             @RequestBody ShopVisitRequest request
+
     ) {
 
         // ======================================
         // IDENTIFY ORIGINAL DELIVERY PERSON
+        //
+        // Existing authenticated user resolution
+        // remains unchanged.
         // ======================================
 
-        long personId = deliveryPersonId(principal);
+        long personId =
+                deliveryPersonId(principal);
 
         // ======================================
         // VALIDATE REQUEST
         // ======================================
 
         if (request == null) {
+
             throw new ResponseStatusException(
+
                     HttpStatus.BAD_REQUEST,
+
                     "Shop details are required"
             );
         }
@@ -335,8 +634,11 @@ public class DeliveryShopVisitController {
         // ======================================
 
         String shopName = requiredText(
+
                 request.shopName(),
+
                 "Shop name",
+
                 150
         );
 
@@ -345,8 +647,11 @@ public class DeliveryShopVisitController {
         // ======================================
 
         String shopAddress = requiredText(
+
                 request.shopAddress(),
+
                 "Shop address",
+
                 2000
         );
 
@@ -355,8 +660,11 @@ public class DeliveryShopVisitController {
         // ======================================
 
         String contactPerson = optionalText(
+
                 request.contactPerson(),
+
                 "Contact person",
+
                 150
         );
 
@@ -365,8 +673,11 @@ public class DeliveryShopVisitController {
         // ======================================
 
         String phone = optionalText(
+
                 request.phone(),
+
                 "Phone",
+
                 30
         );
 
@@ -375,11 +686,24 @@ public class DeliveryShopVisitController {
         //
         // Existing vehicle registration
         // functionality preserved.
+        //
+        // The submitted vehicle number is
+        // recorded for historical shop visit
+        // information.
+        //
+        // It is not used to update the active
+        // delivery vehicle's live GPS location.
+        //
+        // Existing selected vehicle handling
+        // remains inside DeliveryVehicleService.
         // ======================================
 
         String vehicleNumber = optionalText(
+
                 request.vehicleNumber(),
+
                 "Vehicle number",
+
                 30
         );
 
@@ -388,32 +712,69 @@ public class DeliveryShopVisitController {
         // ======================================
 
         String notes = optionalText(
+
                 request.visitNotes(),
+
                 "Visit notes",
+
                 2000
         );
 
         // ======================================
-        // VALIDATE GPS COORDINATES
+        // VALIDATE SELECTED SHOP GPS COORDINATES
+        //
+        // These values originate from the
+        // shop registration request.
+        //
+        // Do not retrieve the latest vehicle
+        // location and use it as a substitute.
+        //
+        // A saved shop location remains fixed
+        // even while the delivery vehicle
+        // continues moving.
+        //
+        // Existing coordinate validation:
+        //
+        // Latitude:
+        //
+        // -90 to +90.
+        //
+        // Longitude:
+        //
+        // -180 to +180.
+        //
+        // Null, infinite and NaN values are
+        // rejected.
         // ======================================
 
-        Double latitude = request.latitude();
+        Double latitude =
+                request.latitude();
 
-        Double longitude = request.longitude();
+        Double longitude =
+                request.longitude();
 
         if (
                 latitude == null ||
+
                 longitude == null ||
+
                 !Double.isFinite(latitude) ||
+
                 !Double.isFinite(longitude) ||
+
                 latitude < -90 ||
+
                 latitude > 90 ||
+
                 longitude < -180 ||
+
                 longitude > 180
         ) {
 
             throw new ResponseStatusException(
+
                     HttpStatus.BAD_REQUEST,
+
                     "Select a valid shop GPS location"
             );
         }
@@ -432,6 +793,16 @@ public class DeliveryShopVisitController {
         // Shared visibility does not change
         // the ownership or registration
         // information of existing records.
+        //
+        // The original selected shop latitude
+        // and longitude are stored exactly
+        // as accepted by the existing validation.
+        //
+        // No delivery vehicle coordinates
+        // are modified by this INSERT.
+        //
+        // No new GPS tracking record is
+        // created by this operation.
         // ======================================
 
         Long id = jdbc.queryForObject(
@@ -450,15 +821,25 @@ public class DeliveryShopVisitController {
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 RETURNING id
                 """,
+
                 Long.class,
+
                 personId,
+
                 shopName,
+
                 shopAddress,
+
                 contactPerson,
+
                 phone,
+
                 latitude,
+
                 longitude,
+
                 vehicleNumber,
+
                 notes
         );
 
@@ -467,13 +848,30 @@ public class DeliveryShopVisitController {
         //
         // Existing HTTP status and response
         // structure preserved.
+        //
+        // HTTP 201 CREATED.
+        //
+        // The frontend can reload the existing
+        // saved shop records after registration.
+        //
+        // The newly saved shop will appear
+        // as a blue saved shop marker.
+        //
+        // Live vehicle tracking continues
+        // independently from shop registration.
+        //
+        // No duplicate GPS watcher or vehicle
+        // location request is created here.
         // ======================================
 
         return ResponseEntity
                 .status(HttpStatus.CREATED)
                 .body(Map.of(
+
                         "id", id,
-                        "message", "Shop visit saved successfully"
+
+                        "message",
+                        "Shop visit saved successfully"
                 ));
     }
 }

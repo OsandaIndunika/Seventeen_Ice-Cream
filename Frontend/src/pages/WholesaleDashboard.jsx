@@ -1,4 +1,3 @@
-
 import {
   useCallback,
   useEffect,
@@ -31,9 +30,22 @@ import {
 
 import { useCart } from "../context/CartContext";
 
-import WholesaleShopProfile from "../components/WholesaleShopProfile";
+import WholesaleShopProfile from
+  "../components/WholesaleShopProfile";
+
 import WholesaleOrderPayment from
   "../components/WholesaleOrderPayment";
+
+// =====================================================
+// NEW: WHOLESALE INVOICE INTEGRATION
+// =====================================================
+
+import WholesaleInvoices from
+  "../components/wholesale/WholesaleInvoices";
+
+import {
+  getWholesaleInvoiceSummary,
+} from "../services/wholesaleInvoiceApi";
 
 // =====================================================
 // CONFIGURATION
@@ -106,10 +118,12 @@ function getErrorMessage(data, status) {
 async function fetchJson(url, token, signal) {
   const response = await fetch(url, {
     method: "GET",
+
     headers: {
       Authorization: `Bearer ${token}`,
       Accept: "application/json",
     },
+
     signal,
   });
 
@@ -293,14 +307,81 @@ function orderTime(order) {
 }
 
 // =====================================================
+// NEW: INVOICE SUMMARY HELPERS
+//
+// Do not substitute unavailable financial values
+// with zero.
+//
+// All values are supplied by the Spring Boot
+// invoice summary endpoint.
+// =====================================================
+
+function invoiceSummaryNumber(value) {
+  if (
+    value === null ||
+    value === undefined ||
+    value === "" ||
+    (
+      typeof value === "string" &&
+      !value.trim()
+    )
+  ) {
+    return null;
+  }
+
+  if (
+    typeof value !== "number" &&
+    typeof value !== "string"
+  ) {
+    return null;
+  }
+
+  const parsed = Number(value);
+
+  return Number.isFinite(parsed)
+    ? parsed
+    : null;
+}
+
+function invoiceSummaryMoney(value) {
+  const amount =
+    invoiceSummaryNumber(value);
+
+  if (amount === null) {
+    return "Unavailable";
+  }
+
+  return money(amount);
+}
+
+function invoiceSummaryCount(value) {
+  const count =
+    invoiceSummaryNumber(value);
+
+  if (
+    count === null ||
+    count < 0 ||
+    !Number.isInteger(count)
+  ) {
+    return null;
+  }
+
+  return count;
+}
+
+// =====================================================
 // NAVIGATION
 // =====================================================
 
 const navigation = [
   { id: "home", label: "Home", icon: Home },
+
   { id: "cart", label: "My Cart", icon: ShoppingCart },
+
   { id: "orders", label: "My Orders", icon: Package },
+
   { id: "invoices", label: "Invoices", icon: ReceiptText },
+
   { id: "profile", label: "Shop Profile", icon: Store },
 ];
 
@@ -407,6 +488,7 @@ function DashboardSidebar({
           className="flex w-full items-center gap-3 rounded-xl px-4 py-3 text-sm font-semibold text-red-600 hover:bg-red-50"
         >
           <LogOut size={19} />
+
           Logout
         </button>
       </div>
@@ -543,6 +625,7 @@ function ProductRows({
               {remaining > 0 && (
                 <p className="mt-2 flex items-center gap-1 text-xs text-amber-600">
                   <AlertCircle size={13} />
+
                   Add {remaining} more units.
                 </p>
               )}
@@ -638,6 +721,7 @@ function CartSnapshot({
         <div className="mt-4 rounded-xl bg-amber-50 p-4">
           <p className="flex items-center gap-2 text-xs font-bold text-amber-700">
             <AlertCircle size={16} />
+
             Minimum Quantity Warning
           </p>
 
@@ -672,113 +756,596 @@ function CartSnapshot({
 }
 
 // =====================================================
-// BANK TRANSFER APPROVAL STATUS (CUSTOMER READ-ONLY)
+// NEW: HOME INVOICE SNAPSHOT
+//
+// Replaces the previous invoice placeholder.
+//
+// Displays:
+// - Actual invoice count.
+// - Total invoiced amount.
+// - Actual confirmed payments.
+// - Outstanding balance.
+//
+// The information comes from:
+// GET /api/wholesale/invoices/summary
+//
+// No independent frontend financial calculation.
+// No sample invoice balance calculation.
+// =====================================================
+
+function InvoiceSnapshot({
+  summary,
+  loading,
+  error,
+  onRefresh,
+  onViewInvoices,
+}) {
+  const invoiceCount =
+    invoiceSummaryCount(
+      summary?.totalInvoices
+    );
+
+  const hasSummary =
+    summary !== null &&
+    summary !== undefined;
+
+  const overpaidAmount =
+    invoiceSummaryNumber(
+      summary?.totalOverpaidAmount
+    );
+
+  return (
+    <section
+      className="
+        rounded-2xl border border-slate-200
+        bg-white p-5 shadow-sm
+      "
+      aria-busy={loading}
+    >
+      {/* HEADER */}
+
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <ReceiptText
+            size={20}
+            className="text-[#3654FF]"
+          />
+
+          <h3 className="text-lg font-bold text-[#17265B]">
+            Invoices
+          </h3>
+        </div>
+
+        <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">
+          {loading && !hasSummary
+            ? "Loading..."
+            : invoiceCount === null
+              ? "Unavailable"
+              : `${invoiceCount} loaded`}
+        </span>
+      </div>
+
+      {/* INITIAL LOADING */}
+
+      {loading && !hasSummary && (
+        <div className="mt-5 flex items-center justify-center gap-2 rounded-xl bg-slate-50 p-4 text-xs text-slate-500">
+          <RefreshCw
+            size={16}
+            className="animate-spin text-[#3654FF]"
+          />
+
+          Loading invoice summary...
+        </div>
+      )}
+
+      {/* ERROR HANDLING */}
+
+      {error && (
+        <div
+          role="alert"
+          className="mt-4 rounded-xl border border-red-100 bg-red-50 p-3"
+        >
+          <div className="flex items-start gap-2">
+            <AlertCircle
+              size={16}
+              className="mt-0.5 shrink-0 text-red-600"
+            />
+
+            <p className="text-xs leading-relaxed text-red-700">
+              {error}
+            </p>
+          </div>
+
+          {hasSummary && (
+            <p className="mt-2 text-xs text-red-600">
+              Previously retrieved invoice information
+              is displayed and may be outdated.
+            </p>
+          )}
+
+          <button
+            type="button"
+            disabled={loading}
+            onClick={onRefresh}
+            className="
+              mt-3 inline-flex items-center gap-1
+              text-xs font-semibold text-red-700
+              hover:underline disabled:opacity-50
+            "
+          >
+            <RefreshCw
+              size={13}
+              className={
+                loading
+                  ? "animate-spin"
+                  : ""
+              }
+            />
+
+            Try Again
+          </button>
+        </div>
+      )}
+
+      {/* ACTUAL FINANCIAL SUMMARY */}
+
+      {hasSummary && (
+        <>
+          <div className="mt-5 space-y-3">
+            <div className="rounded-xl bg-slate-50 p-3">
+              <p className="text-xs font-medium text-slate-500">
+                Total Invoiced Amount
+              </p>
+
+              <p className="mt-1 break-words text-sm font-bold text-[#17265B]">
+                {invoiceSummaryMoney(
+                  summary.totalInvoicedAmount
+                )}
+              </p>
+            </div>
+
+            <div className="rounded-xl bg-green-50 p-3">
+              <p className="text-xs font-medium text-green-700">
+                Confirmed Payments
+              </p>
+
+              <p className="mt-1 break-words text-sm font-bold text-green-800">
+                {invoiceSummaryMoney(
+                  summary.totalPaidAmount
+                )}
+              </p>
+            </div>
+
+            <div className="rounded-xl bg-amber-50 p-3">
+              <p className="text-xs font-medium text-amber-700">
+                Outstanding Balance
+              </p>
+
+              <p className="mt-1 break-words text-sm font-bold text-amber-800">
+                {invoiceSummaryMoney(
+                  summary.totalOutstandingBalance
+                )}
+              </p>
+            </div>
+
+            {/* SHOW OVERPAYMENT ONLY WHEN PRESENT */}
+
+            {overpaidAmount !== null &&
+              overpaidAmount > 0 && (
+                <div className="rounded-xl bg-red-50 p-3">
+                  <p className="text-xs font-medium text-red-700">
+                    Overpaid Amount
+                  </p>
+
+                  <p className="mt-1 break-words text-sm font-bold text-red-800">
+                    {invoiceSummaryMoney(
+                      summary.totalOverpaidAmount
+                    )}
+                  </p>
+                </div>
+              )}
+          </div>
+
+          {invoiceCount === 0 && (
+            <p className="mt-4 text-xs leading-relaxed text-slate-500">
+              No wholesale purchase invoices are
+              currently available.
+            </p>
+          )}
+        </>
+      )}
+
+      {/* UNAVAILABLE SUMMARY */}
+
+      {!loading &&
+        !error &&
+        !hasSummary && (
+          <p className="mt-4 text-sm text-slate-500">
+            Invoice summary information is unavailable.
+          </p>
+        )}
+
+      {/* VIEW INVOICE HISTORY */}
+
+      <button
+        type="button"
+        onClick={onViewInvoices}
+        className="
+          mt-5 flex w-full items-center
+          justify-center gap-2 rounded-xl
+          bg-[#EAF0FF] py-3 text-sm font-semibold
+          text-[#3654FF] transition hover:bg-blue-100
+        "
+      >
+        <ReceiptText size={17} />
+
+        View Invoices
+
+        <ArrowRight size={16} />
+      </button>
+
+      {/* MANUAL SUMMARY REFRESH */}
+
+      {hasSummary && (
+        <button
+          type="button"
+          onClick={onRefresh}
+          disabled={loading}
+          className="
+            mt-3 flex w-full items-center
+            justify-center gap-2 rounded-lg
+            px-3 py-2 text-xs font-medium
+            text-slate-500 hover:bg-slate-50
+            disabled:cursor-not-allowed
+            disabled:opacity-50
+          "
+        >
+          <RefreshCw
+            size={13}
+            className={
+              loading
+                ? "animate-spin"
+                : ""
+            }
+          />
+
+          {loading
+            ? "Refreshing..."
+            : "Refresh Summary"}
+        </button>
+      )}
+    </section>
+  );
+}
+
+// =====================================================
+// BANK TRANSFER APPROVAL STATUS
+// CUSTOMER READ-ONLY
+//
+// Existing bank transfer functionality preserved.
 // =====================================================
 
 function isBankTransfer(value) {
   return ["BANK", "BANK_TRANSFER"].includes(
-    String(value ?? "").trim().toUpperCase().replace(/[\s-]+/g, "_")
+    String(value ?? "")
+      .trim()
+      .toUpperCase()
+      .replace(/[\s-]+/g, "_")
   );
 }
 
 function paymentMoney(value) {
-  return value == null || value === "" || !Number.isFinite(Number(value))
-    ? "Unavailable" : money(value);
+  return value == null ||
+    value === "" ||
+    !Number.isFinite(Number(value))
+    ? "Unavailable"
+    : money(value);
 }
 
-function BankApprovalStatus({ orderId, refreshVersion, detailed = false }) {
-  const [summary, setSummary] = useState(null);
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(true);
+function BankApprovalStatus({
+  orderId,
+  refreshVersion,
+  detailed = false,
+}) {
+  const [summary, setSummary] =
+    useState(null);
+
+  const [error, setError] =
+    useState("");
+
+  const [loading, setLoading] =
+    useState(true);
 
   useEffect(() => {
     let cancelled = false;
+
     let running = false;
+
     let controller;
 
     async function load() {
       if (cancelled || running) return;
+
       running = true;
+
       setLoading(true);
+
       controller = new AbortController();
-      const timeout = window.setTimeout(() => controller.abort(), 12000);
+
+      const timeout = window.setTimeout(
+        () => controller.abort(),
+        12000
+      );
+
       try {
-        const token = getToken(getStoredAuth());
-        if (!token) throw new Error("Please log in again.");
+        const token =
+          getToken(getStoredAuth());
+
+        if (!token) {
+          throw new Error(
+            "Please log in again."
+          );
+        }
+
         const data = await fetchJson(
           `${API_URL}/api/wholesale/payments/orders/${encodeURIComponent(orderId)}`,
           token,
           controller.signal
         );
-        if (!data || typeof data !== "object" || Array.isArray(data)) {
-          throw new Error("Invalid payment summary response.");
+
+        if (
+          !data ||
+          typeof data !== "object" ||
+          Array.isArray(data)
+        ) {
+          throw new Error(
+            "Invalid payment summary response."
+          );
         }
+
         if (!cancelled) {
           setSummary(data);
+
           setError("");
         }
       } catch (err) {
         if (!cancelled) {
-          setError(err.name === "AbortError" ? "Payment status request timed out." : err.message || "Unable to load payment status.");
+          setError(
+            err.name === "AbortError"
+              ? "Payment status request timed out."
+              : err.message ||
+                  "Unable to load payment status."
+          );
         }
       } finally {
         window.clearTimeout(timeout);
+
         running = false;
-        if (!cancelled) setLoading(false);
+
+        if (!cancelled) {
+          setLoading(false);
+        }
       }
     }
 
     load();
+
     const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") load();
+      if (
+        document.visibilityState === "visible"
+      ) {
+        load();
+      }
     }, 15000);
+
     return () => {
       cancelled = true;
+
       controller?.abort();
+
       window.clearInterval(timer);
     };
-  }, [orderId, refreshVersion]);
+  }, [
+    orderId,
+    refreshVersion,
+  ]);
 
-  const records = summary?.receipts ?? summary?.payments ?? summary?.paymentRecords;
+  const records =
+    summary?.receipts ??
+    summary?.payments ??
+    summary?.paymentRecords;
+
   const receipts = Array.isArray(records)
-    ? records.filter((r) => isBankTransfer(r.method ?? r.paymentMethod))
+    ? records.filter((r) =>
+        isBankTransfer(
+          r.method ?? r.paymentMethod
+        )
+      )
     : [];
-  const statusOf = (r) => String(r.status ?? "").trim().toUpperCase();
-  const approved = receipts.some((r) => ["CONFIRMED", "VERIFIED", "APPROVED"].includes(statusOf(r)));
-  const pending = receipts.some((r) => ["PENDING", "PENDING_REVIEW"].includes(statusOf(r)));
-  const rejected = receipts.some((r) => statusOf(r) === "REJECTED");
-  const fullyPaid = summary?.remainingBalance != null && summary.remainingBalance !== "" && Number(summary.remainingBalance) === 0;
 
-  if (error) return <p role="alert" className="mt-2 text-xs text-red-600">{detailed ? error : "Payment status unavailable"}</p>;
-  if (!summary) return <p className="mt-2 text-xs text-slate-500">{loading ? "Checking payment..." : "Payment status unavailable"}</p>;
+  const statusOf = (r) =>
+    String(r.status ?? "")
+      .trim()
+      .toUpperCase();
+
+  const approved = receipts.some((r) =>
+    [
+      "CONFIRMED",
+      "VERIFIED",
+      "APPROVED",
+    ].includes(statusOf(r))
+  );
+
+  const pending = receipts.some((r) =>
+    [
+      "PENDING",
+      "PENDING_REVIEW",
+    ].includes(statusOf(r))
+  );
+
+  const rejected = receipts.some(
+    (r) => statusOf(r) === "REJECTED"
+  );
+
+  const fullyPaid =
+    summary?.remainingBalance != null &&
+    summary.remainingBalance !== "" &&
+    Number(summary.remainingBalance) === 0;
+
+  if (error) {
+    return (
+      <p
+        role="alert"
+        className="mt-2 text-xs text-red-600"
+      >
+        {detailed
+          ? error
+          : "Payment status unavailable"}
+      </p>
+    );
+  }
+
+  if (!summary) {
+    return (
+      <p className="mt-2 text-xs text-slate-500">
+        {loading
+          ? "Checking payment..."
+          : "Payment status unavailable"}
+      </p>
+    );
+  }
 
   return (
-    <div className={detailed ? "rounded-2xl border border-blue-100 bg-white p-5 shadow-sm" : "mt-2 space-y-1"}>
-      {detailed && <h3 className="mb-3 font-bold text-[#17265B]">Bank Transfer Approval — Order #{orderId}</h3>}
-      {approved && <p className="text-xs font-bold text-green-700">Payment Approved by Admin{fullyPaid ? " — Fully Paid" : ""}</p>}
-      {pending && <p className="text-xs font-semibold text-amber-700">Awaiting Admin Approval</p>}
-      {rejected && <p className="text-xs font-semibold text-red-700">{approved || pending ? "A previous bank slip was rejected" : "Bank Slip Rejected by Admin"}</p>}
-      {!approved && !pending && !rejected && (
-        <p className="text-xs text-slate-500">{Array.isArray(records) && receipts.length === 0 ? "Awaiting bank slip upload" : "Payment not confirmed"}</p>
+    <div
+      className={
+        detailed
+          ? "rounded-2xl border border-blue-100 bg-white p-5 shadow-sm"
+          : "mt-2 space-y-1"
+      }
+    >
+      {detailed && (
+        <h3 className="mb-3 font-bold text-[#17265B]">
+          Bank Transfer Approval — Order #{orderId}
+        </h3>
       )}
+
+      {approved && (
+        <p className="text-xs font-bold text-green-700">
+          Payment Approved by Admin
+          {fullyPaid
+            ? " — Fully Paid"
+            : ""}
+        </p>
+      )}
+
+      {pending && (
+        <p className="text-xs font-semibold text-amber-700">
+          Awaiting Admin Approval
+        </p>
+      )}
+
+      {rejected && (
+        <p className="text-xs font-semibold text-red-700">
+          {approved || pending
+            ? "A previous bank slip was rejected"
+            : "Bank Slip Rejected by Admin"}
+        </p>
+      )}
+
+      {!approved && !pending && !rejected && (
+        <p className="text-xs text-slate-500">
+          {Array.isArray(records) &&
+          receipts.length === 0
+            ? "Awaiting bank slip upload"
+            : "Payment not confirmed"}
+        </p>
+      )}
+
       {detailed && (
         <>
           <div className="mt-4 grid gap-3 sm:grid-cols-2">
-            <div className="rounded-xl bg-slate-50 p-3"><p className="text-xs text-slate-500">Confirmed Paid</p><strong className="text-green-700">{paymentMoney(summary.confirmedPaid)}</strong></div>
-            <div className="rounded-xl bg-slate-50 p-3"><p className="text-xs text-slate-500">Remaining Balance</p><strong>{paymentMoney(summary.remainingBalance)}</strong></div>
+            <div className="rounded-xl bg-slate-50 p-3">
+              <p className="text-xs text-slate-500">
+                Confirmed Paid
+              </p>
+
+              <strong className="text-green-700">
+                {paymentMoney(
+                  summary.confirmedPaid
+                )}
+              </strong>
+            </div>
+
+            <div className="rounded-xl bg-slate-50 p-3">
+              <p className="text-xs text-slate-500">
+                Remaining Balance
+              </p>
+
+              <strong>
+                {paymentMoney(
+                  summary.remainingBalance
+                )}
+              </strong>
+            </div>
           </div>
+
           {receipts.map((receipt, index) => {
             const status = statusOf(receipt);
+
             return (
-              <div key={receipt.id ?? receipt.receiptId ?? index} className="mt-3 border-t pt-3 text-sm">
-                <p>Submitted amount: {paymentMoney(receipt.amount ?? receipt.paymentAmount)}</p>
-                <p>Status: {["CONFIRMED", "VERIFIED", "APPROVED"].includes(status) ? "Approved by Admin" : status.replaceAll("_", " ") || "Unavailable"}</p>
-                {receipt.verifiedAmount != null && <p>Verified amount: {paymentMoney(receipt.verifiedAmount)}</p>}
-                {status === "REJECTED" && receipt.rejectionReason && <p className="text-red-700">Reason: {receipt.rejectionReason}</p>}
+              <div
+                key={
+                  receipt.id ??
+                  receipt.receiptId ??
+                  index
+                }
+                className="mt-3 border-t pt-3 text-sm"
+              >
+                <p>
+                  Submitted amount:{" "}
+                  {paymentMoney(
+                    receipt.amount ??
+                    receipt.paymentAmount
+                  )}
+                </p>
+
+                <p>
+                  Status:{" "}
+                  {[
+                    "CONFIRMED",
+                    "VERIFIED",
+                    "APPROVED",
+                  ].includes(status)
+                    ? "Approved by Admin"
+                    : status.replaceAll("_", " ") ||
+                      "Unavailable"}
+                </p>
+
+                {receipt.verifiedAmount != null && (
+                  <p>
+                    Verified amount:{" "}
+                    {paymentMoney(
+                      receipt.verifiedAmount
+                    )}
+                  </p>
+                )}
+
+                {status === "REJECTED" &&
+                  receipt.rejectionReason && (
+                    <p className="text-red-700">
+                      Reason:{" "}
+                      {receipt.rejectionReason}
+                    </p>
+                  )}
               </div>
             );
           })}
-          <p className="mt-3 text-xs text-slate-500">Only Admin can verify bank transfers. Status refreshes automatically while this page is open.</p>
+
+          <p className="mt-3 text-xs text-slate-500">
+            Only Admin can verify bank transfers.
+            Status refreshes automatically while
+            this page is open.
+          </p>
         </>
       )}
     </div>
@@ -787,6 +1354,9 @@ function BankApprovalStatus({ orderId, refreshVersion, detailed = false }) {
 
 // =====================================================
 // ORDER HISTORY
+//
+// Existing order history and payment handling
+// functionality preserved.
 // =====================================================
 
 function OrdersTable({
@@ -810,7 +1380,9 @@ function OrdersTable({
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h3 className="text-lg font-bold text-[#17265B]">
-            {preview ? "Recent Orders" : "My Orders"}
+            {preview
+              ? "Recent Orders"
+              : "My Orders"}
           </h3>
 
           <p className="mt-1 text-xs text-slate-500">
@@ -837,8 +1409,13 @@ function OrdersTable({
           >
             <RefreshCw
               size={16}
-              className={loading ? "animate-spin" : ""}
+              className={
+                loading
+                  ? "animate-spin"
+                  : ""
+              }
             />
+
             Refresh Orders
           </button>
         </div>
@@ -889,12 +1466,29 @@ function OrdersTable({
           <table className="w-full text-left text-sm">
             <thead className="border-b text-slate-500">
               <tr>
-                <th className="pb-3">Order</th>
-                <th className="pb-3">Date</th>
-                <th className="pb-3">Status</th>
-                <th className="pb-3">Vehicle</th>
-                <th className="pb-3 text-right">Total</th>
-                <th className="pb-3 pl-4">Payment</th>
+                <th className="pb-3">
+                  Order
+                </th>
+
+                <th className="pb-3">
+                  Date
+                </th>
+
+                <th className="pb-3">
+                  Status
+                </th>
+
+                <th className="pb-3">
+                  Vehicle
+                </th>
+
+                <th className="pb-3 text-right">
+                  Total
+                </th>
+
+                <th className="pb-3 pl-4">
+                  Payment
+                </th>
               </tr>
             </thead>
 
@@ -918,7 +1512,9 @@ function OrdersTable({
                         order.status
                       )}`}
                     >
-                      {statusLabel(order.status)}
+                      {statusLabel(
+                        order.status
+                      )}
                     </span>
                   </td>
 
@@ -948,20 +1544,30 @@ function OrdersTable({
                   <td className="py-4 pl-4">
                     <button
                       type="button"
-                      onClick={() => onOpenPayment?.(order)}
+                      onClick={() =>
+                        onOpenPayment?.(order)
+                      }
                       className="whitespace-nowrap rounded-lg border border-blue-200 px-3 py-2 text-xs font-semibold text-[#3654FF] hover:bg-blue-50"
                       aria-label={`View payment details for order ${order.id}`}
                     >
                       View Payment
                     </button>
-                    {order.id != null && isBankTransfer(order.paymentMethod) &&
-                      normalizeStatus(order.status) === "DELIVERED" && (
+
+                    {order.id != null &&
+                      isBankTransfer(
+                        order.paymentMethod
+                      ) &&
+                      normalizeStatus(
+                        order.status
+                      ) === "DELIVERED" && (
                         <BankApprovalStatus
                           key={order.id}
                           orderId={order.id}
-                          refreshVersion={paymentRefreshVersion}
+                          refreshVersion={
+                            paymentRefreshVersion
+                          }
                         />
-                    )}
+                      )}
                   </td>
                 </tr>
               ))}
@@ -1011,7 +1617,8 @@ export default function WholesaleDashboard({
   // DASHBOARD STATE
   // ========================================
 
-  const [page, setPage] = useState("home");
+  const [page, setPage] =
+    useState("home");
 
   const [mobileMenu, setMobileMenu] =
     useState(false);
@@ -1020,13 +1627,15 @@ export default function WholesaleDashboard({
   // SHOP PROFILE STATE
   // ========================================
 
-  const [profile, setProfile] = useState(null);
+  const [profile, setProfile] =
+    useState(null);
 
   // ========================================
   // ORDER STATE
   // ========================================
 
-  const [orders, setOrders] = useState([]);
+  const [orders, setOrders] =
+    useState([]);
 
   const [ordersLoading, setOrdersLoading] =
     useState(true);
@@ -1034,23 +1643,66 @@ export default function WholesaleDashboard({
   const [ordersError, setOrdersError] =
     useState("");
 
-  // Only the payment panel is new; the rest of the dashboard is unchanged.
-  const [selectedPaymentOrderId, setSelectedPaymentOrderId] =
-    useState(null);
+  // ========================================
+  // EXISTING PAYMENT STATE
+  // ========================================
 
-  const [paymentRefreshVersion, setPaymentRefreshVersion] = useState(0);
+  const [
+    selectedPaymentOrderId,
+    setSelectedPaymentOrderId,
+  ] = useState(null);
 
+  const [
+    paymentRefreshVersion,
+    setPaymentRefreshVersion,
+  ] = useState(0);
 
-  const selectedPaymentOrder = orders.find(
-    (order) => String(order.id) === String(selectedPaymentOrderId)
-  ) || null;
+  const selectedPaymentOrder =
+    orders.find(
+      (order) =>
+        String(order.id) ===
+        String(selectedPaymentOrderId)
+    ) || null;
 
-  const loadingOrdersRef = useRef(false);
+  const loadingOrdersRef =
+    useRef(false);
 
-  // This tracks whether the component is mounted.
-  const mountedRef = useRef(false);
+  // Tracks whether the dashboard is mounted.
 
-  const [invoices] = useState([]);
+  const mountedRef =
+    useRef(false);
+
+  // ========================================
+  // NEW: ACTUAL INVOICE SUMMARY STATE
+  //
+  // Replaces:
+  //
+  // const [invoices] = useState([]);
+  //
+  // The Home page only requires the summary.
+  //
+  // Full invoice history and individual
+  // invoice requests are handled independently
+  // by WholesaleInvoices.jsx.
+  // ========================================
+
+  const [
+    invoiceSummary,
+    setInvoiceSummary,
+  ] = useState(null);
+
+  const [
+    invoiceSummaryLoading,
+    setInvoiceSummaryLoading,
+  ] = useState(true);
+
+  const [
+    invoiceSummaryError,
+    setInvoiceSummaryError,
+  ] = useState("");
+
+  const invoiceSummaryControllerRef =
+    useRef(null);
 
   // ========================================
   // COMPONENT LIFECYCLE
@@ -1061,11 +1713,29 @@ export default function WholesaleDashboard({
 
     return () => {
       mountedRef.current = false;
+
+      // Cancel pending invoice summary requests.
+
+      invoiceSummaryControllerRef.current?.abort();
+
+      invoiceSummaryControllerRef.current =
+        null;
     };
   }, []);
 
   // ========================================
   // LOAD CUSTOMER ORDERS
+  //
+  // UPDATED ENDPOINT:
+  //
+  // GET /api/wholesale/orders
+  //
+  // Uses the tested endpoint provided by
+  // WholesaleOrderController.java.
+  //
+  // Existing order normalization, sorting,
+  // loading states and payment handling
+  // remain unchanged.
   // ========================================
 
   const loadOrders = useCallback(async () => {
@@ -1073,14 +1743,18 @@ export default function WholesaleDashboard({
       return;
     }
 
-    const token = getToken(getStoredAuth());
+    const token =
+      getToken(getStoredAuth());
 
     if (!token) {
       setOrders([]);
+
       setOrdersError(
         "Authentication token missing. Please log in again."
       );
+
       setOrdersLoading(false);
+
       return;
     }
 
@@ -1092,7 +1766,7 @@ export default function WholesaleDashboard({
 
     try {
       const data = await fetchJson(
-        `${API_URL}/api/wholesale/orders/my`,
+        `${API_URL}/api/wholesale/orders`,
         token
       );
 
@@ -1105,6 +1779,7 @@ export default function WholesaleDashboard({
 
       if (mountedRef.current) {
         setOrders(normalized);
+
         setOrdersError("");
       }
     } catch (error) {
@@ -1123,10 +1798,142 @@ export default function WholesaleDashboard({
     }
   }, []);
 
-  const handlePaymentUpdated = useCallback(async () => {
-    setPaymentRefreshVersion((version) => version + 1);
-    await loadOrders();
-  }, [loadOrders]);
+  // ========================================
+  // NEW: LOAD WHOLESALE INVOICE SUMMARY
+  //
+  // GET /api/wholesale/invoices/summary
+  //
+  // Uses the previously generated:
+  //
+  // wholesaleInvoiceApi.js
+  //
+  // Prevents outdated requests from
+  // replacing newer invoice summary data.
+  //
+  // No frontend balance calculations.
+  //
+  // Authentication errors clear the saved
+  // private invoice summary.
+  //
+  // Ordinary network errors retain previous
+  // data with an outdated-data warning.
+  // ========================================
+
+  const loadInvoiceSummary =
+    useCallback(async () => {
+      if (!mountedRef.current) {
+        return null;
+      }
+
+      // Cancel a previous summary request.
+
+      invoiceSummaryControllerRef
+        .current
+        ?.abort();
+
+      const controller =
+        new AbortController();
+
+      invoiceSummaryControllerRef.current =
+        controller;
+
+      setInvoiceSummaryLoading(true);
+
+      setInvoiceSummaryError("");
+
+      const isCurrentRequest = () =>
+        mountedRef.current &&
+        !controller.signal.aborted &&
+        invoiceSummaryControllerRef.current ===
+          controller;
+
+      try {
+        const data =
+          await getWholesaleInvoiceSummary({
+            signal: controller.signal,
+          });
+
+        if (!isCurrentRequest()) {
+          return null;
+        }
+
+        setInvoiceSummary(data);
+
+        setInvoiceSummaryError("");
+
+        return data;
+      } catch (error) {
+        if (
+          error?.name === "AbortError" ||
+          !isCurrentRequest()
+        ) {
+          return null;
+        }
+
+        // Remove private summary information
+        // if the login session is no longer
+        // authorized.
+
+        if (
+          error?.status === 401 ||
+          error?.status === 403
+        ) {
+          setInvoiceSummary(null);
+        }
+
+        setInvoiceSummaryError(
+          error?.message ||
+          "Unable to load wholesale invoice summary."
+        );
+
+        return null;
+      } finally {
+        if (
+          mountedRef.current &&
+          invoiceSummaryControllerRef.current ===
+            controller
+        ) {
+          invoiceSummaryControllerRef.current =
+            null;
+
+          setInvoiceSummaryLoading(false);
+        }
+      }
+    }, []);
+
+  // ========================================
+  // PAYMENT UPDATE
+  //
+  // Existing payment refresh behaviour
+  // is preserved.
+  //
+  // NEW:
+  //
+  // Also refresh the actual invoice summary
+  // after a payment operation.
+  //
+  // Pending bank slip uploads do not reduce
+  // the confirmed invoice balance.
+  //
+  // Confirmed payment values are obtained
+  // from Spring Boot.
+  // ========================================
+
+  const handlePaymentUpdated =
+    useCallback(async () => {
+      setPaymentRefreshVersion(
+        (version) => version + 1
+      );
+
+      await Promise.all([
+        loadOrders(),
+
+        loadInvoiceSummary(),
+      ]);
+    }, [
+      loadOrders,
+      loadInvoiceSummary,
+    ]);
 
   // ========================================
   // INITIAL ORDER LOAD
@@ -1144,19 +1951,62 @@ export default function WholesaleDashboard({
     if (page === "orders") {
       loadOrders();
     }
-  }, [page, loadOrders]);
+  }, [
+    page,
+    loadOrders,
+  ]);
 
   // ========================================
-  // AUTO-REFRESH ORDERS
+  // NEW: LOAD INVOICE SUMMARY ON HOME
+  //
+  // Includes the initial Home page load.
+  //
+  // Returning from Invoices, My Orders,
+  // My Cart or Shop Profile refreshes the
+  // Home invoice summary.
+  //
+  // Full invoice history loads separately
+  // when the Invoices tab is opened.
   // ========================================
 
   useEffect(() => {
-    if (page !== "home" && page !== "orders") {
+    if (page !== "home") {
+      return undefined;
+    }
+
+    void loadInvoiceSummary();
+
+    return () => {
+      invoiceSummaryControllerRef
+        .current
+        ?.abort();
+
+      invoiceSummaryControllerRef.current =
+        null;
+    };
+  }, [
+    page,
+    loadInvoiceSummary,
+  ]);
+
+  // ========================================
+  // AUTO-REFRESH ORDERS
+  //
+  // Existing 10-second polling preserved.
+  // ========================================
+
+  useEffect(() => {
+    if (
+      page !== "home" &&
+      page !== "orders"
+    ) {
       return;
     }
 
     const interval = setInterval(() => {
-      if (document.visibilityState === "visible") {
+      if (
+        document.visibilityState === "visible"
+      ) {
         loadOrders();
       }
     }, 10000);
@@ -1164,16 +2014,32 @@ export default function WholesaleDashboard({
     return () => {
       clearInterval(interval);
     };
-  }, [page, loadOrders]);
+  }, [
+    page,
+    loadOrders,
+  ]);
 
   // ========================================
   // REFRESH WHEN BROWSER TAB BECOMES VISIBLE
+  //
+  // Existing order refresh preserved.
+  //
+  // NEW:
+  //
+  // Refresh invoice summary if the customer
+  // is currently viewing Home.
   // ========================================
 
   useEffect(() => {
     function handleVisibilityChange() {
-      if (document.visibilityState === "visible") {
+      if (
+        document.visibilityState === "visible"
+      ) {
         loadOrders();
+
+        if (page === "home") {
+          void loadInvoiceSummary();
+        }
       }
     }
 
@@ -1188,47 +2054,63 @@ export default function WholesaleDashboard({
         handleVisibilityChange
       );
     };
-  }, [loadOrders]);
+  }, [
+    page,
+    loadOrders,
+    loadInvoiceSummary,
+  ]);
 
   // ========================================
   // LOAD SAVED SHOP PROFILE
   // ========================================
 
-  const loadProfile = useCallback(async (signal) => {
-    const token = getToken(getStoredAuth());
+  const loadProfile =
+    useCallback(async (signal) => {
+      const token =
+        getToken(getStoredAuth());
 
-    if (!token) return;
+      if (!token) return;
 
-    try {
-      const data = await fetchJson(
-        `${API_URL}/api/wholesale/profile`,
-        token,
-        signal
-      );
-
-      if (!signal?.aborted && mountedRef.current) {
-        setProfile(data);
-      }
-    } catch (error) {
-      if (
-        error.name !== "AbortError" &&
-        !signal?.aborted
-      ) {
-        // The editable component shows the full error
-        // when the customer opens Shop Profile.
-        console.warn(
-          "Unable to load shop profile:",
-          error.message
+      try {
+        const data = await fetchJson(
+          `${API_URL}/api/wholesale/profile`,
+          token,
+          signal
         );
+
+        if (
+          !signal?.aborted &&
+          mountedRef.current
+        ) {
+          setProfile(data);
+        }
+      } catch (error) {
+        if (
+          error.name !== "AbortError" &&
+          !signal?.aborted
+        ) {
+          // The editable component shows
+          // the full error when the customer
+          // opens Shop Profile.
+
+          console.warn(
+            "Unable to load shop profile:",
+            error.message
+          );
+        }
       }
-    }
-  }, []);
+    }, []);
 
-  // Load saved shop details when the dashboard mounts.
+  // Load saved shop details when the
+  // dashboard mounts.
+
   useEffect(() => {
-    const controller = new AbortController();
+    const controller =
+      new AbortController();
 
-    loadProfile(controller.signal);
+    loadProfile(
+      controller.signal
+    );
 
     return () => controller.abort();
   }, [loadProfile]);
@@ -1241,6 +2123,7 @@ export default function WholesaleDashboard({
     (savedProfile) => {
       // Update the parent immediately.
       // The sidebar changes without a page reload.
+
       setProfile(savedProfile);
     },
     []
@@ -1269,11 +2152,14 @@ export default function WholesaleDashboard({
   // CART VALIDATION
   // ========================================
 
-  const safeCart = Array.isArray(cart) ? cart : [];
+  const safeCart = Array.isArray(cart)
+    ? cart
+    : [];
 
   const incompleteItems = safeCart.filter(
     (item) =>
-      Number(item.quantity) < MINIMUM_QUANTITY
+      Number(item.quantity) <
+      MINIMUM_QUANTITY
   );
 
   const minimumsMet =
@@ -1281,11 +2167,21 @@ export default function WholesaleDashboard({
 
   // ========================================
   // NAVIGATION
+  //
+  // Existing navigation behaviour preserved.
+  //
+  // WholesaleInvoices.jsx is mounted only
+  // when the Invoices tab is selected.
+  //
+  // Its invoice requests are cancelled
+  // by the invoice hook when leaving the tab.
   // ========================================
 
   function navigateTo(nextPage) {
     setPage(nextPage);
+
     setMobileMenu(false);
+
     if (nextPage !== "orders") {
       setSelectedPaymentOrderId(null);
     }
@@ -1293,7 +2189,9 @@ export default function WholesaleDashboard({
 
   function openOrderPayment(order) {
     setSelectedPaymentOrderId(order.id);
+
     setPage("orders");
+
     setMobileMenu(false);
   }
 
@@ -1313,9 +2211,30 @@ export default function WholesaleDashboard({
 
   // ========================================
   // LOGOUT
+  //
+  // Existing logout behaviour preserved.
+  //
+  // NEW:
+  //
+  // Cancel pending invoice summary requests
+  // and clear private invoice information
+  // before logging out.
   // ========================================
 
   function logout() {
+    invoiceSummaryControllerRef
+      .current
+      ?.abort();
+
+    invoiceSummaryControllerRef.current =
+      null;
+
+    setInvoiceSummary(null);
+
+    setInvoiceSummaryError("");
+
+    setInvoiceSummaryLoading(false);
+
     if (typeof onLogout === "function") {
       onLogout();
     } else {
@@ -1333,10 +2252,15 @@ export default function WholesaleDashboard({
 
   const sidebarProps = {
     shopName,
+
     initials,
+
     page,
+
     cartCount,
+
     onNavigate: navigateTo,
+
     onLogout: logout,
   };
 
@@ -1348,13 +2272,19 @@ export default function WholesaleDashboard({
     <div className="min-h-screen bg-[#F6F7F9] text-[#171717]">
       <div className="flex min-h-screen">
 
-        {/* DESKTOP SIDEBAR */}
+        {/* ==================================
+            DESKTOP SIDEBAR
+        ================================== */}
 
         <aside className="hidden w-64 shrink-0 flex-col border-r border-slate-200 bg-white md:flex">
-          <DashboardSidebar {...sidebarProps} />
+          <DashboardSidebar
+            {...sidebarProps}
+          />
         </aside>
 
-        {/* MOBILE SIDEBAR */}
+        {/* ==================================
+            MOBILE SIDEBAR
+        ================================== */}
 
         {mobileMenu && (
           <div className="fixed inset-0 z-50 flex bg-black/40 md:hidden">
@@ -1362,26 +2292,34 @@ export default function WholesaleDashboard({
               <div className="flex justify-end p-3">
                 <button
                   type="button"
-                  onClick={() => setMobileMenu(false)}
+                  onClick={() =>
+                    setMobileMenu(false)
+                  }
                   aria-label="Close menu"
                 >
                   <X size={22} />
                 </button>
               </div>
 
-              <DashboardSidebar {...sidebarProps} />
+              <DashboardSidebar
+                {...sidebarProps}
+              />
             </aside>
 
             <button
               type="button"
               aria-label="Close navigation"
               className="flex-1"
-              onClick={() => setMobileMenu(false)}
+              onClick={() =>
+                setMobileMenu(false)
+              }
             />
           </div>
         )}
 
-        {/* MAIN CONTENT */}
+        {/* ==================================
+            MAIN CONTENT
+        ================================== */}
 
         <main className="min-w-0 flex-1 p-4 sm:p-7">
 
@@ -1391,7 +2329,9 @@ export default function WholesaleDashboard({
             <div className="flex items-center gap-3">
               <button
                 type="button"
-                onClick={() => setMobileMenu(true)}
+                onClick={() =>
+                  setMobileMenu(true)
+                }
                 className="rounded-lg bg-white p-2 md:hidden"
                 aria-label="Open navigation"
               >
@@ -1401,7 +2341,8 @@ export default function WholesaleDashboard({
               <div>
                 <h1 className="text-3xl font-bold tracking-tight text-[#17265B]">
                   {navigation.find(
-                    (item) => item.id === page
+                    (item) =>
+                      item.id === page
                   )?.label || "Home"}
                 </h1>
 
@@ -1422,11 +2363,15 @@ export default function WholesaleDashboard({
 
               <button
                 type="button"
-                onClick={() => navigateTo("profile")}
+                onClick={() =>
+                  navigateTo("profile")
+                }
                 aria-label="Open shop profile"
                 className="flex h-11 w-11 items-center justify-center rounded-full border bg-white text-sm font-bold"
               >
-                {initials || <UserRound size={20} />}
+                {initials || (
+                  <UserRound size={20} />
+                )}
               </button>
             </div>
           </header>
@@ -1471,7 +2416,8 @@ export default function WholesaleDashboard({
                     <StatCard
                       label="My Orders"
                       value={
-                        ordersLoading && orders.length === 0
+                        ordersLoading &&
+                        orders.length === 0
                           ? "..."
                           : orders.length
                       }
@@ -1497,7 +2443,9 @@ export default function WholesaleDashboard({
 
                     <button
                       type="button"
-                      onClick={() => navigateTo("cart")}
+                      onClick={() =>
+                        navigateTo("cart")
+                      }
                       className="text-sm font-semibold text-[#3654FF]"
                     >
                       Manage Cart
@@ -1517,10 +2465,14 @@ export default function WholesaleDashboard({
                   loading={ordersLoading}
                   error={ordersError}
                   preview
-                  onViewAll={() => navigateTo("orders")}
+                  onViewAll={() =>
+                    navigateTo("orders")
+                  }
                   onRefresh={loadOrders}
                   onOpenPayment={openOrderPayment}
-                  paymentRefreshVersion={paymentRefreshVersion}
+                  paymentRefreshVersion={
+                    paymentRefreshVersion
+                  }
                 />
               </div>
 
@@ -1532,41 +2484,38 @@ export default function WholesaleDashboard({
                   cartCount={cartCount}
                   cartTotal={cartTotal}
                   incompleteItems={incompleteItems}
-                  onReviewCart={() => navigateTo("cart")}
+                  onReviewCart={() =>
+                    navigateTo("cart")
+                  }
                 />
 
-                {/* INVOICE SUMMARY */}
+                {/* ==================================
+                    NEW: ACTUAL HOME INVOICE SUMMARY
 
-                <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-lg font-bold text-[#17265B]">
-                      Invoices
-                    </h3>
+                    Replaces the previous placeholder.
 
-                    <span className="rounded-full bg-slate-100 px-3 py-1 text-xs">
-                      {invoices.length} loaded
-                    </span>
-                  </div>
+                    Actual financial information is
+                    retrieved from the authenticated
+                    invoice summary endpoint.
+                ================================== */}
 
-                  <p className="mt-4 text-sm text-slate-500">
-                    Invoice records will appear here after
-                    connecting your Spring Boot invoices API.
-                  </p>
-
-                  <button
-                    type="button"
-                    onClick={() => navigateTo("invoices")}
-                    className="mt-5 w-full rounded-xl bg-slate-100 py-3 text-sm font-semibold hover:bg-slate-200"
-                  >
-                    View Invoices
-                  </button>
-                </section>
+                <InvoiceSnapshot
+                  summary={invoiceSummary}
+                  loading={invoiceSummaryLoading}
+                  error={invoiceSummaryError}
+                  onRefresh={loadInvoiceSummary}
+                  onViewInvoices={() =>
+                    navigateTo("invoices")
+                  }
+                />
               </div>
             </div>
           )}
 
           {/* ====================================
               MY CART
+
+              Existing functionality preserved.
           ==================================== */}
 
           {page === "cart" && (
@@ -1596,6 +2545,7 @@ export default function WholesaleDashboard({
                       className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-red-600 hover:bg-red-50"
                     >
                       <Trash2 size={17} />
+
                       Clear Cart
                     </button>
                   )}
@@ -1612,6 +2562,7 @@ export default function WholesaleDashboard({
                   className="mt-6 inline-flex items-center gap-2 font-semibold text-[#3654FF]"
                 >
                   <Plus size={18} />
+
                   Add More Products
                 </Link>
               </section>
@@ -1629,12 +2580,17 @@ export default function WholesaleDashboard({
                       Product/Flavour Entries
                     </span>
 
-                    <strong>{safeCart.length}</strong>
+                    <strong>
+                      {safeCart.length}
+                    </strong>
                   </div>
 
                   <div className="flex justify-between">
                     <span>Total Units</span>
-                    <strong>{cartCount}</strong>
+
+                    <strong>
+                      {cartCount}
+                    </strong>
                   </div>
 
                   <div className="flex justify-between border-t pt-4 text-lg">
@@ -1652,6 +2608,7 @@ export default function WholesaleDashboard({
                   <div className="mt-5 rounded-xl bg-amber-50 p-4">
                     <p className="flex items-center gap-2 text-sm font-semibold text-amber-700">
                       <AlertCircle size={18} />
+
                       Minimum Quantity Not Met
                     </p>
 
@@ -1663,12 +2620,14 @@ export default function WholesaleDashboard({
                   </div>
                 )}
 
-                {safeCart.length > 0 && minimumsMet && (
-                  <div className="mt-5 flex items-center gap-2 rounded-xl bg-green-50 p-4 text-sm text-green-700">
-                    <CheckCircle2 size={19} />
-                    Wholesale minimum satisfied.
-                  </div>
-                )}
+                {safeCart.length > 0 &&
+                  minimumsMet && (
+                    <div className="mt-5 flex items-center gap-2 rounded-xl bg-green-50 p-4 text-sm text-green-700">
+                      <CheckCircle2 size={19} />
+
+                      Wholesale minimum satisfied.
+                    </div>
+                  )}
 
                 {/* CHECKOUT */}
 
@@ -1678,10 +2637,13 @@ export default function WholesaleDashboard({
                     !safeCart.length ||
                     !minimumsMet
                   }
-                  onClick={() => navigate("/checkout")}
+                  onClick={() =>
+                    navigate("/checkout")
+                  }
                   className="mt-6 flex w-full items-center justify-center gap-2 rounded-xl bg-[#3654FF] px-4 py-4 font-bold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   Continue to Checkout
+
                   <ArrowRight size={18} />
                 </button>
 
@@ -1695,6 +2657,10 @@ export default function WholesaleDashboard({
 
           {/* ====================================
               MY ORDERS
+
+              Existing order history, payment
+              management and bank transfer
+              approval status preserved.
           ==================================== */}
 
           {page === "orders" && (
@@ -1705,25 +2671,39 @@ export default function WholesaleDashboard({
                 error={ordersError}
                 onRefresh={loadOrders}
                 onOpenPayment={openOrderPayment}
-                  paymentRefreshVersion={paymentRefreshVersion}
+                paymentRefreshVersion={
+                  paymentRefreshVersion
+                }
               />
 
+              {/* BANK TRANSFER APPROVAL */}
+
               {selectedPaymentOrder &&
-                isBankTransfer(selectedPaymentOrder.paymentMethod) &&
-                normalizeStatus(selectedPaymentOrder.status) === "DELIVERED" && (
+                isBankTransfer(
+                  selectedPaymentOrder.paymentMethod
+                ) &&
+                normalizeStatus(
+                  selectedPaymentOrder.status
+                ) === "DELIVERED" && (
                   <BankApprovalStatus
                     key={selectedPaymentOrder.id}
                     orderId={selectedPaymentOrder.id}
-                    refreshVersion={paymentRefreshVersion}
+                    refreshVersion={
+                      paymentRefreshVersion
+                    }
                     detailed
                   />
-              )}
+                )}
+
+              {/* EXISTING PAYMENT PANEL */}
 
               {selectedPaymentOrder && (
                 <WholesaleOrderPayment
                   key={selectedPaymentOrder.id}
                   order={selectedPaymentOrder}
-                  onClose={() => setSelectedPaymentOrderId(null)}
+                  onClose={() =>
+                    setSelectedPaymentOrderId(null)
+                  }
                   onUpdated={handlePaymentUpdated}
                 />
               )}
@@ -1731,29 +2711,53 @@ export default function WholesaleDashboard({
           )}
 
           {/* ====================================
-              INVOICES
+              NEW: WHOLESALE INVOICES
+
+              Previous placeholder removed.
+
+              WholesaleInvoices.jsx provides:
+
+              - Actual invoice history.
+              - Financial summary cards.
+              - Invoice search.
+              - Payment method filters.
+              - Payment status filters.
+              - Delivery status filters.
+              - Date range filters.
+              - Invoice sorting.
+              - Pagination.
+              - Individual invoice details.
+              - PDF downloads.
+              - PDF preview.
+              - Printing.
+              - Loading and error handling.
+              - Manual refresh.
+
+              All requests use the existing
+              authenticated JWT.
+
+              Existing payment workflows
+              remain independent.
+
+              No invoice balance calculation
+              example or payment calculator.
           ==================================== */}
 
           {page === "invoices" && (
-            <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-              <h3 className="text-xl font-bold text-[#17265B]">
-                Wholesale Invoices
-              </h3>
-
-              <p className="mt-5 text-sm text-slate-500">
-                Invoice records will appear here after
-                connecting your Spring Boot invoices API.
-              </p>
-            </section>
+            <WholesaleInvoices />
           )}
 
           {/* ====================================
               EDITABLE SHOP PROFILE
+
+              Existing functionality preserved.
           ==================================== */}
 
           {page === "profile" && (
             <WholesaleShopProfile
-              onProfileSaved={handleProfileSaved}
+              onProfileSaved={
+                handleProfileSaved
+              }
             />
           )}
 

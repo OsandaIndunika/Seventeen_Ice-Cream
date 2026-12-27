@@ -1,4 +1,3 @@
-
 import { jsPDF } from "jspdf";
 
 // =====================================================
@@ -73,7 +72,10 @@ function safeText(value) {
   return String(value)
     .replace(/—/g, "N/A")
     .replace(/–/g, "-")
-    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "");
+    .replace(
+      /[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g,
+      ""
+    );
 }
 
 // =====================================================
@@ -223,12 +225,469 @@ function optionalArray(value, label) {
 }
 
 // =====================================================
+// NEW: NORMALIZE PRODUCTION BATCH NUMBER
+//
+// Production batch numbers are identifiers.
+//
+// Examples:
+//
+// 055
+// 055-P
+// 056-K
+// 057-S
+//
+// Do not convert production batch numbers into
+// numerical values.
+//
+// Leading zeros must remain unchanged.
+//
+// Missing historical batch information remains null.
+// =====================================================
+
+function normalizeBatchNumber(value) {
+  if (typeof value !== "string") {
+    return null;
+  }
+
+  const batchNumber = value.trim();
+
+  return batchNumber || null;
+}
+
+// =====================================================
+// NEW: VALIDATE POSITIVE INTEGER
+//
+// Used only for checking historical batch quantities.
+//
+// Original financial invoice quantities remain
+// unchanged.
+// =====================================================
+
+function positiveInteger(value) {
+  if (
+    value === null ||
+    value === undefined ||
+    value === "" ||
+    (
+      typeof value !== "number" &&
+      typeof value !== "string"
+    )
+  ) {
+    return null;
+  }
+
+  const raw = String(value).trim();
+
+  if (!/^\d+$/.test(raw)) {
+    return null;
+  }
+
+  const number = Number(raw);
+
+  if (
+    !Number.isSafeInteger(number) ||
+    number <= 0
+  ) {
+    return null;
+  }
+
+  return number;
+}
+
+// =====================================================
+// NEW: VALIDATE PRODUCTION BATCH ID
+//
+// Batch ID is the actual production batch identity.
+//
+// Different production batches may have identical
+// displayed batch numbers.
+// =====================================================
+
+function validBatchId(value) {
+  if (typeof value === "number") {
+    return (
+      Number.isSafeInteger(value) &&
+      value > 0
+    );
+  }
+
+  if (typeof value === "string") {
+    return /^[1-9]\d*$/.test(
+      value.trim()
+    );
+  }
+
+  return false;
+}
+
+// =====================================================
+// NEW: REVIEW HISTORICAL BATCH INFORMATION
+//
+// Backend DTO fields:
+//
+// item.batchNumber
+// item.batchAllocations
+//
+// BatchAllocation:
+//
+// batchId
+// batchNumber
+// quantity
+//
+// Actual database source:
+//
+// public.outlet_sale_batch_allocations
+// public.product_batches
+//
+// IMPORTANT:
+//
+// Do not retrieve current freezer stock.
+//
+// Do not invent missing historical batch numbers.
+//
+// Do not remove separate allocation records when
+// their displayed batch numbers are identical.
+//
+// Batch allocation validation is independent of
+// financial invoice validation.
+// =====================================================
+
+function getBatchInformation(item) {
+  const fallbackBatchNumber =
+    normalizeBatchNumber(
+      item?.batchNumber
+    );
+
+  const rawAllocations =
+    item?.batchAllocations;
+
+  const invalidAllocationList =
+    rawAllocations != null &&
+    !Array.isArray(rawAllocations);
+
+  const allocations = Array.isArray(
+    rawAllocations
+  )
+    ? rawAllocations
+    : [];
+
+  const soldQuantity =
+    positiveInteger(
+      item?.quantity ??
+      item?.qty
+    );
+
+  // ===================================================
+  // HISTORICAL INVOICE WITHOUT ALLOCATION RECORDS
+  //
+  // Missing batch information must not prevent
+  // exporting an otherwise valid historical invoice.
+  // ===================================================
+
+  if (allocations.length === 0) {
+    return {
+      allocations: [],
+
+      batchNumber:
+        fallbackBatchNumber,
+
+      status:
+        invalidAllocationList
+
+          ? "INCOMPLETE"
+
+          : fallbackBatchNumber
+
+            ? "UNVERIFIED"
+
+            : "NOT_RECORDED",
+
+      warning:
+        invalidAllocationList
+
+          ? "Invalid batch allocation information."
+
+          : fallbackBatchNumber
+
+            ? "Batch allocation quantities are unavailable."
+
+            : null,
+    };
+  }
+
+  // ===================================================
+  // REVIEW INDIVIDUAL SAVED BATCH ALLOCATIONS
+  // ===================================================
+
+  let allocatedQuantity = 0;
+
+  let identifiedQuantity = 0;
+
+  let invalidAllocation = false;
+
+  const savedAllocations =
+    allocations.map(
+      (allocation, index) => {
+        const batchId =
+          allocation?.batchId ??
+          null;
+
+        const batchNumber =
+          normalizeBatchNumber(
+            allocation?.batchNumber
+          );
+
+        const quantity =
+          positiveInteger(
+            allocation?.quantity
+          );
+
+        const hasValidBatchId =
+          validBatchId(batchId);
+
+        if (
+          quantity === null ||
+          !hasValidBatchId ||
+          batchNumber === null
+        ) {
+          invalidAllocation = true;
+        }
+
+        if (quantity !== null) {
+          allocatedQuantity +=
+            quantity;
+        }
+
+        if (
+          quantity !== null &&
+          hasValidBatchId &&
+          batchNumber !== null
+        ) {
+          identifiedQuantity +=
+            quantity;
+        }
+
+        return {
+          key:
+            `${batchId ?? "unknown"}-${index}`,
+
+          batchId,
+
+          batchNumber,
+
+          quantity,
+        };
+      }
+    );
+
+  // ===================================================
+  // RESOLVE ACTUAL BATCH DISPLAY NUMBER
+  //
+  // Duplicate display labels are removed only
+  // from the convenience batchNumber value.
+  //
+  // Individual saved allocations are preserved.
+  // ===================================================
+
+  const batchNumbers = [
+    ...new Set(
+      savedAllocations
+
+        .map(
+          (allocation) =>
+            allocation.batchNumber
+        )
+
+        .filter(Boolean)
+    ),
+  ];
+
+  const displayBatchNumber =
+    batchNumbers.length > 0
+
+      ? batchNumbers.join(", ")
+
+      : null;
+
+  // ===================================================
+  // REVIEW HISTORICAL QUANTITY COVERAGE
+  //
+  // Never use batch allocations to replace the
+  // original quantity sold.
+  //
+  // Original invoice totals remain unchanged.
+  // ===================================================
+
+  let status = "RECORDED";
+
+  let warning = null;
+
+  if (soldQuantity === null) {
+    status = "INCOMPLETE";
+
+    warning =
+      "Sold quantity could not be verified.";
+
+  } else if (
+    !Number.isSafeInteger(
+      allocatedQuantity
+    ) ||
+
+    !Number.isSafeInteger(
+      identifiedQuantity
+    )
+  ) {
+    status = "INCOMPLETE";
+
+    warning =
+      "Batch allocation quantities could not be verified.";
+
+  } else if (
+    allocatedQuantity >
+    soldQuantity
+  ) {
+    status = "MISMATCH";
+
+    warning =
+      "Batch allocation quantity mismatch.";
+
+  } else if (
+    allocatedQuantity <
+    soldQuantity
+  ) {
+    status = "INCOMPLETE";
+
+    warning =
+      "Batch information is incomplete.";
+
+  } else if (
+    invalidAllocation ||
+
+    identifiedQuantity !==
+      soldQuantity
+  ) {
+    status = "INCOMPLETE";
+
+    warning =
+      "Some batch details are unavailable.";
+  }
+
+  return {
+    allocations:
+      savedAllocations,
+
+    batchNumber:
+      displayBatchNumber,
+
+    status,
+
+    warning,
+  };
+}
+
+// =====================================================
+// NEW: FORMAT HISTORICAL BATCH INFORMATION FOR PDF
+//
+// A single fully recorded batch:
+// Display the actual batch number.
+//
+// Multiple allocations:
+// Display every saved batch number and its quantity.
+//
+// Missing batch records:
+// Display "Not recorded".
+//
+// Incomplete or mismatched allocations:
+// Include an explanatory warning.
+//
+// Original invoice item amounts are not duplicated.
+// =====================================================
+
+function formatBatchForPdf(item) {
+  const information =
+    getBatchInformation(item);
+
+  // ===================================================
+  // NO DETAILED ALLOCATIONS
+  // ===================================================
+
+  if (
+    information.allocations.length === 0
+  ) {
+    return [
+      information.batchNumber ??
+        "Not recorded",
+
+      information.warning,
+    ]
+
+      .filter(Boolean)
+
+      .join("\n");
+  }
+
+  // ===================================================
+  // DISPLAY INDIVIDUAL BATCH ALLOCATIONS
+  // ===================================================
+
+  const showAllocationQuantity =
+
+    information.allocations.length > 1 ||
+
+    information.status !==
+      "RECORDED";
+
+  const lines =
+    information.allocations.map(
+      (allocation) => {
+        const batchNumber =
+          allocation.batchNumber ??
+          "Not recorded";
+
+        if (!showAllocationQuantity) {
+          return batchNumber;
+        }
+
+        const quantity =
+          allocation.quantity === null
+
+            ? "N/A"
+
+            : formatQuantity(
+                allocation.quantity
+              );
+
+        return (
+          `${batchNumber} ` +
+          `(Qty: ${quantity})`
+        );
+      }
+    );
+
+  if (information.warning) {
+    lines.push(
+      information.warning
+    );
+  }
+
+  return lines.join("\n");
+}
+
+// =====================================================
 // INVOICE RESPONSE NORMALIZATION
 //
 // Supports saved invoice details and previously
 // normalized invoice objects.
 //
 // Never retrieves current product prices.
+//
+// Complete packaged product objects are retained,
+// including:
+//
+// batchNumber
+// batchAllocations
+//
+// Existing invoice response aliases remain supported.
 // =====================================================
 
 export function normalizeOutletInvoice(
@@ -279,13 +738,22 @@ export function normalizeOutletInvoice(
     invoice.servingSaleItems ??
     header.servingItems;
 
+  // Preserve original packaged sale objects.
+  //
+  // Do not reconstruct only selected properties.
+  //
+  // Historical batch allocation fields remain
+  // available to the PDF generator.
+
   const packagedItems = optionalArray(
     rawPackagedItems,
+
     "packaged invoice items"
   );
 
   const servingItems = optionalArray(
     rawServingItems,
+
     "serving invoice items"
   );
 
@@ -298,7 +766,9 @@ export function normalizeOutletInvoice(
       header.receiptNumber ??
       (
         saleId != null
+
           ? `Sale-${saleId}`
+
           : null
       ),
 
@@ -399,7 +869,9 @@ function packagedName(item) {
     item.name ??
     (
       item.productId != null
+
         ? `Product #${item.productId}`
+
         : "Packaged Ice Cream"
     )
   );
@@ -416,14 +888,22 @@ function packagedDescription(item) {
 
   return [
     size,
+
     flavour,
   ]
+
     .filter(hasValue)
+
     .join(" | ");
 }
 
 // =====================================================
 // SERVING ITEM HELPERS
+//
+// Existing serving product functionality preserved.
+//
+// No artificial production batch numbers are
+// assigned to cone or cup items.
 // =====================================================
 
 function servingName(item) {
@@ -454,7 +934,9 @@ function servingDescription(item) {
     details.push(
       `${item.scoopCount} scoop${
         Number(item.scoopCount) === 1
+
           ? ""
+
           : "s"
       }`
     );
@@ -474,6 +956,11 @@ function servingDescription(item) {
 
 // =====================================================
 // SAVED ITEM VALUES
+//
+// Original financial fields remain authoritative.
+//
+// Batch allocation quantities are not used
+// to calculate invoice monetary values.
 // =====================================================
 
 function getItemQuantity(item) {
@@ -505,13 +992,20 @@ function getItemLineTotal(item) {
 // =====================================================
 // VALIDATE INVOICE BEFORE EXPORT
 //
-// Do not generate incomplete invoices.
+// Existing financial validation preserved.
+//
+// Do not generate incomplete financial invoices.
+//
 // Never substitute missing amounts with zero.
+//
+// Missing historical production batch information
+// does not invalidate the saved financial invoice.
 // =====================================================
 
 function validateNormalizedInvoice(invoice) {
   if (
     !hasValue(invoice.saleId) &&
+
     !hasValue(invoice.invoiceNumber)
   ) {
     throw new Error(
@@ -521,6 +1015,7 @@ function validateNormalizedInvoice(invoice) {
 
   if (
     !isValidNumber(invoice.totalAmount) ||
+
     Number(invoice.totalAmount) < 0
   ) {
     throw new Error(
@@ -530,6 +1025,7 @@ function validateNormalizedInvoice(invoice) {
 
   const allItems = [
     ...invoice.packagedItems,
+
     ...invoice.servingItems,
   ];
 
@@ -551,6 +1047,7 @@ function validateNormalizedInvoice(invoice) {
 
     if (
       !isValidNumber(quantity) ||
+
       Number(quantity) <= 0
     ) {
       throw new Error(
@@ -560,6 +1057,7 @@ function validateNormalizedInvoice(invoice) {
 
     if (
       !isValidNumber(unitPrice) ||
+
       Number(unitPrice) < 0
     ) {
       throw new Error(
@@ -569,6 +1067,7 @@ function validateNormalizedInvoice(invoice) {
 
     if (
       !isValidNumber(lineTotal) ||
+
       Number(lineTotal) < 0
     ) {
       throw new Error(
@@ -579,6 +1078,12 @@ function validateNormalizedInvoice(invoice) {
 
   return invoice;
 }
+
+// =====================================================
+// PUBLIC INVOICE VALIDATION
+//
+// Existing exported functions preserved.
+// =====================================================
 
 export function validateOutletInvoice(response) {
   return validateNormalizedInvoice(
@@ -591,6 +1096,7 @@ export function canExportOutletInvoice(response) {
     validateOutletInvoice(response);
 
     return true;
+
   } catch {
     return false;
   }
@@ -598,14 +1104,28 @@ export function canExportOutletInvoice(response) {
 
 // =====================================================
 // CREATE PDF DOCUMENT
+//
+// NEW:
+//
+// Packaged product table includes Batch Number.
+//
+// Existing serving product table remains unchanged.
+//
+// Original invoice totals are never recalculated.
+//
+// Existing configuration options remain supported.
 // =====================================================
 
 export function createOutletInvoicePdf(
   response,
+
   {
     reprint = true,
+
     companyName = COMPANY_NAME,
+
     companySubtitle = COMPANY_SUBTITLE,
+
     fontName = "helvetica",
   } = {}
 ) {
@@ -615,8 +1135,11 @@ export function createOutletInvoicePdf(
 
   const doc = new jsPDF({
     orientation: "portrait",
+
     unit: "mm",
+
     format: "a4",
+
     compress: true,
   });
 
@@ -628,21 +1151,110 @@ export function createOutletInvoicePdf(
 
   const margin = 15;
 
-  const right = pageWidth - margin;
+  const right =
+    pageWidth - margin;
 
   const contentWidth =
     pageWidth - margin * 2;
 
-  const bottom = pageHeight - 20;
+  const bottom =
+    pageHeight - 20;
 
-  const columns = {
-    name: margin + 2,
-    quantity: margin + 101,
-    unitPrice: margin + 138,
-    total: right - 2,
-  };
+  const lineHeight = 4.5;
 
   let y = margin;
+
+  // ===================================================
+  // NEW: PDF COLUMN CONFIGURATION
+  //
+  // Packaged product layout:
+  //
+  // Product / Description
+  // Batch Number
+  // Qty
+  // Unit Price
+  // Amount
+  //
+  // Serving product layout:
+  //
+  // Product / Description
+  // Qty
+  // Unit Price
+  // Amount
+  //
+  // Each column has a defined text wrapping width.
+  // ===================================================
+
+  function getTableColumns(
+    showBatch = false
+  ) {
+    if (showBatch) {
+      return {
+        name:
+          margin + 2,
+
+        nameWidth:
+          51,
+
+        batch:
+          margin + 57,
+
+        batchWidth:
+          32,
+
+        quantity:
+          margin + 105,
+
+        quantityWidth:
+          12,
+
+        unitPrice:
+          margin + 141,
+
+        unitPriceWidth:
+          32,
+
+        total:
+          right - 2,
+
+        totalWidth:
+          33,
+      };
+    }
+
+    // Existing serving product column positions
+    // are preserved.
+
+    return {
+      name:
+        margin + 2,
+
+      nameWidth:
+        84,
+
+      quantity:
+        margin + 101,
+
+      quantityWidth:
+        12,
+
+      unitPrice:
+        margin + 138,
+
+      unitPriceWidth:
+        33,
+
+      total:
+        right - 2,
+
+      totalWidth:
+        36,
+    };
+  }
+
+  // ===================================================
+  // PDF DOCUMENT METADATA
+  // ===================================================
 
   doc.setProperties({
     title:
@@ -666,7 +1278,11 @@ export function createOutletInvoicePdf(
     style = "normal",
     size = 10
   ) {
-    doc.setFont(fontName, style);
+    doc.setFont(
+      fontName,
+      style
+    );
+
     doc.setFontSize(size);
   }
 
@@ -678,8 +1294,11 @@ export function createOutletInvoicePdf(
   ) {
     doc.text(
       safeText(value),
+
       x,
+
       positionY,
+
       options
     );
   }
@@ -693,20 +1312,33 @@ export function createOutletInvoicePdf(
 
     doc.line(
       margin,
+
       y,
+
       right,
+
       y
     );
 
     y += 5;
   }
 
+  // ===================================================
+  // CONTINUATION PAGE HEADER
+  //
+  // Existing company and invoice identification
+  // remain visible on additional pages.
+  // ===================================================
+
   function addPage() {
     doc.addPage();
 
     y = margin;
 
-    setFont("bold", 11);
+    setFont(
+      "bold",
+      11
+    );
 
     doc.setTextColor(
       23,
@@ -716,17 +1348,24 @@ export function createOutletInvoicePdf(
 
     text(
       companyName,
+
       margin,
+
       y
     );
 
     y += 6;
 
-    setFont("normal", 9);
+    setFont(
+      "normal",
+      9
+    );
 
     text(
       `Invoice: ${invoice.invoiceNumber ?? invoice.saleId}`,
+
       margin,
+
       y
     );
 
@@ -736,39 +1375,60 @@ export function createOutletInvoicePdf(
   }
 
   function ensureSpace(height) {
-    if (y + height > bottom) {
+    if (
+      y + height > bottom
+    ) {
       addPage();
     }
   }
 
   // ===================================================
   // FIELD WRITER
+  //
+  // Existing header and payment field functionality
+  // preserved.
   // ===================================================
 
-  function writeField(label, value) {
-    setFont("normal", 9);
+  function writeField(
+    label,
+    value
+  ) {
+    setFont(
+      "normal",
+      9
+    );
 
     const valueLines =
       doc.splitTextToSize(
+
         safeText(value),
+
         contentWidth - 50
       );
 
     let cursor = 0;
 
-    while (cursor < valueLines.length) {
+    while (
+      cursor < valueLines.length
+    ) {
       ensureSpace(10);
 
-      const capacity = Math.max(
-        1,
-        Math.floor(
-          (bottom - y - 4) / 4.5
-        )
-      );
+      const capacity =
+        Math.max(
+
+          1,
+
+          Math.floor(
+            (bottom - y - 4) /
+            lineHeight
+          )
+        );
 
       const chunk =
         valueLines.slice(
+
           cursor,
+
           cursor + capacity
         );
 
@@ -778,31 +1438,50 @@ export function createOutletInvoicePdf(
         59
       );
 
-      setFont("bold", 9);
+      setFont(
+        "bold",
+        9
+      );
 
       if (cursor === 0) {
         text(
           label,
+
           margin,
+
           y
         );
       }
 
-      setFont("normal", 9);
+      setFont(
+        "normal",
+        9
+      );
 
-      chunk.forEach((line, index) => {
-        text(
-          line,
-          margin + 50,
-          y + index * 4.5
-        );
-      });
+      chunk.forEach(
+        (line, index) => {
+          text(
+            line,
 
-      y += chunk.length * 4.5 + 2;
+            margin + 50,
 
-      cursor += chunk.length;
+            y +
+              index * lineHeight
+          );
+        }
+      );
 
-      if (cursor < valueLines.length) {
+      y +=
+        chunk.length *
+          lineHeight +
+        2;
+
+      cursor +=
+        chunk.length;
+
+      if (
+        cursor < valueLines.length
+      ) {
         addPage();
       }
     }
@@ -818,12 +1497,18 @@ export function createOutletInvoicePdf(
     84
   );
 
-  setFont("bold", 25);
+  setFont(
+    "bold",
+    25
+  );
 
   text(
     companyName,
+
     pageWidth / 2,
+
     y + 6,
+
     {
       align: "center",
     }
@@ -831,12 +1516,18 @@ export function createOutletInvoicePdf(
 
   y += 14;
 
-  setFont("bold", 13);
+  setFont(
+    "bold",
+    13
+  );
 
   text(
     companySubtitle,
+
     pageWidth / 2,
+
     y,
+
     {
       align: "center",
     }
@@ -844,12 +1535,18 @@ export function createOutletInvoicePdf(
 
   y += 8;
 
-  setFont("normal", 10);
+  setFont(
+    "normal",
+    10
+  );
 
   text(
     "OUTLET SALES INVOICE",
+
     pageWidth / 2,
+
     y,
+
     {
       align: "center",
     }
@@ -865,34 +1562,45 @@ export function createOutletInvoicePdf(
 
   writeField(
     "Invoice Number:",
+
     invoice.invoiceNumber
   );
 
   writeField(
     "Sale ID:",
+
     invoice.saleId
   );
 
   writeField(
     "Outlet:",
+
     invoice.outletName
   );
 
-  if (hasValue(invoice.outletAddress)) {
+  if (
+    hasValue(
+      invoice.outletAddress
+    )
+  ) {
     writeField(
       "Outlet Address:",
+
       invoice.outletAddress
     );
   }
 
   writeField(
     "Issued By:",
+
     invoice.managerName
   );
 
   writeField(
     "Date & Time:",
+
     formatDateTime(
+
       invoice.createdAt ??
       invoice.businessDate
     )
@@ -900,6 +1608,7 @@ export function createOutletInvoicePdf(
 
   writeField(
     "Payment Method:",
+
     formatLabel(
       invoice.paymentMethod
     )
@@ -907,6 +1616,7 @@ export function createOutletInvoicePdf(
 
   writeField(
     "Payment Status:",
+
     formatLabel(
       invoice.paymentStatus
     )
@@ -919,11 +1629,29 @@ export function createOutletInvoicePdf(
   divider();
 
   // ===================================================
-  // ITEM TABLE HEADER
+  // UPDATED: ITEM TABLE HEADER
+  //
+  // NEW OPTIONAL PARAMETER:
+  //
+  // showBatch = false
+  //
+  // true:
+  // Include Batch Number column.
+  //
+  // false:
+  // Preserve existing serving product columns.
   // ===================================================
 
-  function writeTableHeader(title) {
-    ensureSpace(25);
+  function writeTableHeader(
+    title,
+    showBatch = false
+  ) {
+    ensureSpace(30);
+
+    const columns =
+      getTableColumns(
+        showBatch
+      );
 
     doc.setTextColor(
       23,
@@ -931,11 +1659,16 @@ export function createOutletInvoicePdf(
       84
     );
 
-    setFont("bold", 11);
+    setFont(
+      "bold",
+      11
+    );
 
     text(
       title,
+
       margin,
+
       y
     );
 
@@ -949,24 +1682,50 @@ export function createOutletInvoicePdf(
 
     doc.rect(
       margin,
+
       y,
+
       contentWidth,
+
       8,
+
       "F"
     );
 
-    setFont("bold", 8.5);
-
-    text(
-      "Product / Description",
-      columns.name,
-      y + 5
+    setFont(
+      "bold",
+      8.5
     );
 
     text(
+      "Product / Description",
+
+      columns.name,
+
+      y + 5
+    );
+
+    // =================================================
+    // NEW: BATCH NUMBER COLUMN HEADER
+    // =================================================
+
+    if (showBatch) {
+      text(
+        "Batch Number",
+
+        columns.batch,
+
+        y + 5
+      );
+    }
+
+    text(
       "Qty",
+
       columns.quantity,
+
       y + 5,
+
       {
         align: "right",
       }
@@ -974,8 +1733,11 @@ export function createOutletInvoicePdf(
 
     text(
       "Unit Price",
+
       columns.unitPrice,
+
       y + 5,
+
       {
         align: "right",
       }
@@ -983,8 +1745,11 @@ export function createOutletInvoicePdf(
 
     text(
       "Amount",
+
       columns.total,
+
       y + 5,
+
       {
         align: "right",
       }
@@ -994,84 +1759,276 @@ export function createOutletInvoicePdf(
   }
 
   // ===================================================
-  // WRITE ITEM TABLE
+  // UPDATED: WRITE ITEM TABLE
+  //
+  // Each original sale item remains one financial row.
+  //
+  // Historical production batch allocations are
+  // displayed in the additional Batch Number column.
+  //
+  // Multiple batches never duplicate original sold
+  // quantities, prices or line totals.
+  //
+  // Long descriptions and batch information wrap
+  // within their assigned columns.
+  //
+  // Table headings repeat on continuation pages.
   // ===================================================
 
   function writeItems(
     title,
     items,
     getName,
-    getDescription
+    getDescription,
+    showBatch = false
   ) {
     if (!items.length) {
       return;
     }
 
-    writeTableHeader(title);
+    const columns =
+      getTableColumns(
+        showBatch
+      );
+
+    writeTableHeader(
+      title,
+
+      showBatch
+    );
 
     items.forEach((item) => {
+      // ===============================================
+      // ORIGINAL PRODUCT NAME
+      // ===============================================
+
       const name =
-        safeText(getName(item));
+        safeText(
+          getName(item)
+        );
 
       const description =
         getDescription(item);
 
-      setFont("bold", 9);
+      setFont(
+        "bold",
+        9
+      );
 
       const nameLines =
         doc.splitTextToSize(
+
           name,
-          84
+
+          columns.nameWidth
         );
 
-      setFont("normal", 8);
+      // ===============================================
+      // ORIGINAL PRODUCT DESCRIPTION
+      // ===============================================
+
+      setFont(
+        "normal",
+        8
+      );
 
       const descriptionLines =
         description
+
           ? doc.splitTextToSize(
+
               safeText(description),
-              84
+
+              columns.nameWidth
             )
+
           : [];
 
-      const lines = [
-        ...nameLines.map((line) => ({
-          value: line,
-          bold: true,
-        })),
+      const productLines = [
 
-        ...descriptionLines.map((line) => ({
-          value: line,
-          bold: false,
-        })),
+        ...nameLines.map(
+          (line) => ({
+            value: line,
+
+            bold: true,
+          })
+        ),
+
+        ...descriptionLines.map(
+          (line) => ({
+            value: line,
+
+            bold: false,
+          })
+        ),
       ];
+
+      // ===============================================
+      // NEW: HISTORICAL BATCH NUMBER COLUMN
+      //
+      // Includes:
+      //
+      // Actual batch numbers.
+      // Multiple allocation quantities.
+      // Missing batch messages.
+      // Incomplete allocation warnings.
+      // ===============================================
+
+      let batchLines = [];
+
+      let batchInformation = null;
+
+      if (showBatch) {
+        batchInformation =
+          getBatchInformation(item);
+
+        setFont(
+          "normal",
+          8
+        );
+
+        batchLines =
+          doc.splitTextToSize(
+
+            safeText(
+              formatBatchForPdf(item)
+            ),
+
+            columns.batchWidth
+          );
+      }
+
+      // ===============================================
+      // ORIGINAL SOLD QUANTITY
+      //
+      // Never use historical allocation quantity
+      // as a replacement for sold quantity.
+      // ===============================================
+
+      setFont(
+        "normal",
+        8.5
+      );
+
+      const quantityLines =
+        doc.splitTextToSize(
+
+          safeText(
+            formatQuantity(
+              getItemQuantity(item)
+            )
+          ),
+
+          columns.quantityWidth
+        );
+
+      // ===============================================
+      // ORIGINAL SAVED UNIT PRICE
+      // ===============================================
+
+      const unitPriceLines =
+        doc.splitTextToSize(
+
+          safeText(
+            formatMoney(
+              getItemUnitPrice(item)
+            )
+          ),
+
+          columns.unitPriceWidth
+        );
+
+      // ===============================================
+      // ORIGINAL SAVED LINE TOTAL
+      // ===============================================
+
+      const totalAmountLines =
+        doc.splitTextToSize(
+
+          safeText(
+            formatMoney(
+              getItemLineTotal(item)
+            )
+          ),
+
+          columns.totalWidth
+        );
+
+      // ===============================================
+      // CALCULATE REQUIRED VISUAL ROW HEIGHT
+      //
+      // This is a layout calculation only.
+      //
+      // No financial calculations are performed.
+      //
+      // The longest column determines the row height.
+      // ===============================================
+
+      const totalLines =
+        Math.max(
+
+          1,
+
+          productLines.length,
+
+          batchLines.length,
+
+          quantityLines.length,
+
+          unitPriceLines.length,
+
+          totalAmountLines.length
+        );
 
       let cursor = 0;
 
-      while (cursor < lines.length) {
-        if (y + 10 > bottom) {
+      // ===============================================
+      // WRITE ITEM ACROSS AVAILABLE PAGE SPACE
+      // ===============================================
+
+      while (
+        cursor < totalLines
+      ) {
+        if (
+          y + lineHeight + 7 >
+          bottom
+        ) {
           addPage();
 
           writeTableHeader(
-            `${title} (continued)`
+            `${title} (continued)`,
+
+            showBatch
           );
         }
 
         const availableLines =
           Math.max(
+
             1,
+
             Math.floor(
-              (bottom - y - 6) / 4.5
+              (
+                bottom -
+                y -
+                6
+              ) / lineHeight
             )
           );
 
-        const chunk =
-          lines.slice(
-            cursor,
-            cursor + availableLines
+        const chunkLength =
+          Math.min(
+
+            availableLines,
+
+            totalLines - cursor
           );
 
         const rowY = y;
+
+        // =============================================
+        // PRODUCT NAME AND DESCRIPTION
+        // =============================================
 
         doc.setTextColor(
           30,
@@ -1079,76 +2036,246 @@ export function createOutletInvoicePdf(
           59
         );
 
-        chunk.forEach((line, index) => {
+        for (
+          let index = 0;
+          index < chunkLength;
+          index++
+        ) {
+          const entry =
+            productLines[
+              cursor + index
+            ];
+
+          if (!entry) {
+            continue;
+          }
+
           setFont(
-            line.bold
+
+            entry.bold
+
               ? "bold"
+
               : "normal",
 
-            line.bold
+            entry.bold
+
               ? 9
+
               : 8
           );
 
           text(
-            line.value,
+            entry.value,
+
             columns.name,
-            rowY + index * 4.5
-          );
-        });
 
-        // Quantity and monetary values are
-        // printed only once per invoice item.
-
-        if (cursor === 0) {
-          setFont("normal", 8.5);
-
-          text(
-            formatQuantity(
-              getItemQuantity(item)
-            ),
-            columns.quantity,
-            rowY,
-            {
-              align: "right",
-            }
-          );
-
-          text(
-            formatMoney(
-              getItemUnitPrice(item)
-            ),
-            columns.unitPrice,
-            rowY,
-            {
-              align: "right",
-            }
-          );
-
-          text(
-            formatMoney(
-              getItemLineTotal(item)
-            ),
-            columns.total,
-            rowY,
-            {
-              align: "right",
-            }
+            rowY +
+              index * lineHeight
           );
         }
 
-        y += chunk.length * 4.5 + 3;
+        // =============================================
+        // NEW: WRITE BATCH INFORMATION
+        //
+        // Valid recorded batch information is blue.
+        //
+        // Missing batch information is neutral grey.
+        //
+        // Incomplete or inconsistent batch records
+        // are shown in amber.
+        //
+        // Warning messages are also printed as text,
+        // so they remain understandable in grayscale.
+        // =============================================
 
-        cursor += chunk.length;
+        if (showBatch) {
+          setFont(
+            "normal",
+            8
+          );
 
-        if (cursor < lines.length) {
+          if (
+            batchInformation?.status ===
+            "NOT_RECORDED"
+          ) {
+            doc.setTextColor(
+              100,
+              116,
+              139
+            );
+
+          } else if (
+            batchInformation?.warning
+          ) {
+            doc.setTextColor(
+              146,
+              64,
+              14
+            );
+
+          } else {
+            doc.setTextColor(
+              30,
+              64,
+              175
+            );
+          }
+
+          for (
+            let index = 0;
+            index < chunkLength;
+            index++
+          ) {
+            const batchLine =
+              batchLines[
+                cursor + index
+              ];
+
+            if (
+              batchLine === undefined
+            ) {
+              continue;
+            }
+
+            text(
+              batchLine,
+
+              columns.batch,
+
+              rowY +
+                index * lineHeight
+            );
+          }
+        }
+
+        // =============================================
+        // ORIGINAL QUANTITY AND MONETARY VALUES
+        //
+        // Every wrapped financial value is written
+        // only once.
+        //
+        // Batch continuation pages do not duplicate
+        // the original financial values.
+        // =============================================
+
+        doc.setTextColor(
+          30,
+          41,
+          59
+        );
+
+        setFont(
+          "normal",
+          8.5
+        );
+
+        for (
+          let index = 0;
+          index < chunkLength;
+          index++
+        ) {
+          const lineIndex =
+            cursor + index;
+
+          const positionY =
+            rowY +
+              index * lineHeight;
+
+          // Original sold quantity.
+
+          if (
+            quantityLines[lineIndex] !==
+            undefined
+          ) {
+            text(
+              quantityLines[lineIndex],
+
+              columns.quantity,
+
+              positionY,
+
+              {
+                align: "right",
+              }
+            );
+          }
+
+          // Original saved unit price.
+
+          if (
+            unitPriceLines[lineIndex] !==
+            undefined
+          ) {
+            text(
+              unitPriceLines[lineIndex],
+
+              columns.unitPrice,
+
+              positionY,
+
+              {
+                align: "right",
+              }
+            );
+          }
+
+          // Original saved line total.
+
+          if (
+            totalAmountLines[lineIndex] !==
+            undefined
+          ) {
+            text(
+              totalAmountLines[lineIndex],
+
+              columns.total,
+
+              positionY,
+
+              {
+                align: "right",
+              }
+            );
+          }
+        }
+
+        // =============================================
+        // ADVANCE ROW POSITION
+        // =============================================
+
+        y +=
+
+          chunkLength *
+            lineHeight +
+
+          3;
+
+        cursor +=
+          chunkLength;
+
+        // =============================================
+        // CONTINUE LONG BATCH OR PRODUCT INFORMATION
+        //
+        // Repeat the appropriate table headings.
+        // =============================================
+
+        if (
+          cursor < totalLines
+        ) {
           addPage();
 
           writeTableHeader(
-            `${title} (continued)`
+            `${title} (continued)`,
+
+            showBatch
           );
         }
       }
+
+      // ===============================================
+      // ORIGINAL ITEM ROW SEPARATOR
+      // ===============================================
 
       doc.setDrawColor(
         225,
@@ -1158,8 +2285,11 @@ export function createOutletInvoicePdf(
 
       doc.line(
         margin,
+
         y - 1,
+
         right,
+
         y - 1
       );
 
@@ -1171,28 +2301,54 @@ export function createOutletInvoicePdf(
 
   // ===================================================
   // PACKAGED PRODUCTS
+  //
+  // NEW:
+  //
+  // true enables the Batch Number column.
+  //
+  // Actual historical batch information is printed
+  // alongside each original packaged product.
   // ===================================================
 
   writeItems(
     "Packaged Ice Cream Products",
+
     invoice.packagedItems,
+
     packagedName,
-    packagedDescription
+
+    packagedDescription,
+
+    true
   );
 
   // ===================================================
   // SERVING PRODUCTS
+  //
+  // Existing cone and cup functionality preserved.
+  //
+  // No Batch Number column is added to this table.
   // ===================================================
 
   writeItems(
     "Serving Ice Cream",
+
     invoice.servingItems,
+
     servingName,
-    servingDescription
+
+    servingDescription,
+
+    false
   );
 
   // ===================================================
   // GRAND TOTAL
+  //
+  // Uses the original saved invoice total.
+  //
+  // No financial calculations are performed using
+  // historical batch allocation quantities.
   // ===================================================
 
   ensureSpace(24);
@@ -1205,11 +2361,17 @@ export function createOutletInvoicePdf(
 
   doc.roundedRect(
     margin,
+
     y,
+
     contentWidth,
+
     14,
+
     2,
+
     2,
+
     "F"
   );
 
@@ -1219,11 +2381,16 @@ export function createOutletInvoicePdf(
     84
   );
 
-  setFont("bold", 13);
+  setFont(
+    "bold",
+    13
+  );
 
   text(
     "GRAND TOTAL",
+
     margin + 3,
+
     y + 9
   );
 
@@ -1231,8 +2398,11 @@ export function createOutletInvoicePdf(
     formatMoney(
       invoice.totalAmount
     ),
+
     right - 3,
+
     y + 9,
+
     {
       align: "right",
     }
@@ -1242,38 +2412,60 @@ export function createOutletInvoicePdf(
 
   // ===================================================
   // PAYMENT DETAILS
+  //
+  // Existing original payment values preserved.
   // ===================================================
 
-  if (hasValue(invoice.totalQuantity)) {
+  if (
+    hasValue(
+      invoice.totalQuantity
+    )
+  ) {
     writeField(
       "Total Quantity:",
+
       formatQuantity(
         invoice.totalQuantity
       )
     );
   }
 
-  if (hasValue(invoice.amountPaid)) {
+  if (
+    hasValue(
+      invoice.amountPaid
+    )
+  ) {
     writeField(
       "Amount Paid:",
+
       formatMoney(
         invoice.amountPaid
       )
     );
   }
 
-  if (hasValue(invoice.cashReceived)) {
+  if (
+    hasValue(
+      invoice.cashReceived
+    )
+  ) {
     writeField(
       "Cash Received:",
+
       formatMoney(
         invoice.cashReceived
       )
     );
   }
 
-  if (hasValue(invoice.changeAmount)) {
+  if (
+    hasValue(
+      invoice.changeAmount
+    )
+  ) {
     writeField(
       "Change:",
+
       formatMoney(
         invoice.changeAmount
       )
@@ -1296,12 +2488,18 @@ export function createOutletInvoicePdf(
     105
   );
 
-  setFont("bold", 10);
+  setFont(
+    "bold",
+    10
+  );
 
   text(
     "Thank you for choosing Seventeen Ice Cream!",
+
     pageWidth / 2,
+
     y + 3,
+
     {
       align: "center",
     }
@@ -1310,12 +2508,18 @@ export function createOutletInvoicePdf(
   y += 10;
 
   if (reprint) {
-    setFont("normal", 8);
+    setFont(
+      "normal",
+      8
+    );
 
     text(
       "Reprint of a previously recorded outlet sale.",
+
       pageWidth / 2,
+
       y,
+
       {
         align: "center",
       }
@@ -1324,6 +2528,8 @@ export function createOutletInvoicePdf(
 
   // ===================================================
   // PAGE NUMBERS
+  //
+  // Existing PDF page numbering preserved.
   // ===================================================
 
   const pageCount =
@@ -1342,12 +2548,18 @@ export function createOutletInvoicePdf(
       139
     );
 
-    setFont("normal", 8);
+    setFont(
+      "normal",
+      8
+    );
 
     text(
       `Page ${page} of ${pageCount}`,
+
       pageWidth / 2,
+
       pageHeight - 10,
+
       {
         align: "center",
       }
@@ -1359,6 +2571,8 @@ export function createOutletInvoicePdf(
 
 // =====================================================
 // GENERATE SAFE PDF FILE NAME
+//
+// Existing filename format preserved.
 // =====================================================
 
 export function getOutletInvoiceFilename(
@@ -1368,11 +2582,15 @@ export function getOutletInvoiceFilename(
     normalizeOutletInvoice(response);
 
   const identifier = String(
+
     invoice.invoiceNumber ??
     invoice.saleId ??
     "unknown"
+
   ).replace(
+
     /[^a-zA-Z0-9_-]/g,
+
     "_"
   );
 
@@ -1383,20 +2601,30 @@ export function getOutletInvoiceFilename(
 
 // =====================================================
 // DOWNLOAD INVOICE PDF
+//
+// Uses the updated batch-aware PDF generator.
+//
+// Existing function signature and return value
+// preserved.
 // =====================================================
 
 export function downloadOutletInvoicePdf(
   invoice,
+
   options = {}
 ) {
   const pdf =
     createOutletInvoicePdf(
+
       invoice,
+
       options
     );
 
   const filename =
+
     options.filename ||
+
     getOutletInvoiceFilename(
       invoice
     );
@@ -1408,15 +2636,23 @@ export function downloadOutletInvoicePdf(
 
 // =====================================================
 // GET PDF BLOB
+//
+// Blob now contains actual historical batch information
+// for packaged products.
+//
+// Existing exported function preserved.
 // =====================================================
 
 export function getOutletInvoicePdfBlob(
   invoice,
+
   options = {}
 ) {
   const pdf =
     createOutletInvoicePdf(
+
       invoice,
+
       options
     );
 
@@ -1427,11 +2663,17 @@ export function getOutletInvoicePdfBlob(
 // PRINT PREVIOUS INVOICE
 //
 // Opens a browser PDF viewer.
+//
+// Batch numbers are included in the printed invoice.
+//
 // No new sale or stock movement is created.
+//
+// Existing printing functionality preserved.
 // =====================================================
 
 export function printOutletInvoice(
   invoice,
+
   options = {}
 ) {
   validateOutletInvoice(invoice);
@@ -1442,7 +2684,10 @@ export function printOutletInvoice(
 
   try {
     printWindow =
-      window.open("", "_blank");
+      window.open(
+        "",
+        "_blank"
+      );
 
     if (!printWindow) {
       throw new Error(
@@ -1454,7 +2699,9 @@ export function printOutletInvoice(
 
     const pdf =
       createOutletInvoicePdf(
+
         invoice,
+
         options
       );
 
@@ -1479,6 +2726,7 @@ export function printOutletInvoice(
     }, 300000);
 
     return true;
+
   } catch (error) {
     if (pdfUrl) {
       URL.revokeObjectURL(
@@ -1494,6 +2742,11 @@ export function printOutletInvoice(
 
 // =====================================================
 // COMPATIBILITY EXPORTS
+//
+// All existing export names preserved.
+//
+// Existing components can continue using their
+// original imports without modifications.
 // =====================================================
 
 export const createInvoicePdf =

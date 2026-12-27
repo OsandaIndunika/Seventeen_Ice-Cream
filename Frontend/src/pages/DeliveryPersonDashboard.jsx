@@ -27,13 +27,23 @@ import {
 } from "lucide-react";
 
 // ==========================================
-// EXISTING MANUAL SHOP VISITS COMPONENT
+// UPDATED MANUAL SHOP VISITS COMPONENT
 //
-// Shop visit registration, GPS pin selection
-// and saved shops map remain unchanged.
+// Supports existing shop registration,
+// saved shop pins and live vehicle tracking.
 // ==========================================
 
-import DeliveryShopVisits from "../components/DeliveryShopVisits";
+import DeliveryShopVisits from
+  "../components/DeliveryShopVisits";
+
+// ==========================================
+// UPDATED SHARED GPS AND GOOGLE MAPS UTILITY
+// ==========================================
+
+import {
+  hasValidGps,
+  buildDeliveryRouteUrl,
+} from "../utils/googleMapsRoute";
 
 // ==========================================
 // EXISTING API CONFIGURATION
@@ -50,25 +60,54 @@ const VEHICLE_API =
 const CLAIM_API =
   `${API_URL}/api/delivery/claims`;
 
-const AUTH_KEY = "seventeen_auth";
+const AUTH_KEY =
+  "seventeen_auth";
 
 const VEHICLE_KEY =
   "seventeen_delivery_vehicle";
 
+// Existing wholesale order refresh interval.
+
 const REFRESH_INTERVAL = 5000;
 
-const GPS_INTERVAL = 30000;
+// ==========================================
+// NEW LIVE VEHICLE GPS CONFIGURATION
+//
+// Continuous device GPS readings are received
+// through one geolocation watcher.
+//
+// Backend uploads are limited to approximately
+// one request every five seconds.
+//
+// Only actual new GPS measurements are uploaded.
+// ==========================================
+
+const GPS_UPLOAD_INTERVAL = 5000;
+
+// A GPS fix older than this is considered delayed.
+
+const GPS_STALE_AFTER_MS = 30000;
+
+// Reject substantially future-dated GPS samples.
+
+const GPS_FUTURE_TOLERANCE_MS = 5000;
+
+// Allow a limited time for backend GPS uploads.
+
+const GPS_UPLOAD_TIMEOUT_MS = 15000;
+
+// Browser GPS acquisition settings.
+
+const GPS_OPTIONS = {
+  enableHighAccuracy: true,
+
+  maximumAge: 0,
+
+  timeout: 20000,
+};
 
 // ==========================================
-// UPDATED: HOMEPAGE THEME BUTTON STYLES
-//
-// Uses the same colour palette as Home.jsx.
-//
-// Navy Blue:  #17265B
-// Royal Blue: #3654FF
-// Deep Blue:  #233BC8
-// Light Blue: #EAF0FF
-// Cream:      #FFF9F3
+// EXISTING HOMEPAGE THEME BUTTON STYLES
 // ==========================================
 
 const primaryButtonClass =
@@ -98,20 +137,25 @@ const secondaryButtonClass =
 // EXISTING PRODUCT SIZE FALLBACK
 //
 // Backend product size receives priority.
-//
-// These fallback values do not modify
-// product quantities, prices or subtotals.
 // ==========================================
 
 const PRODUCT_SIZE_FALLBACK = Object.freeze({
   "500ml-tub": "500ml",
+
   "1l-tub": "1 Litre",
+
   "2l-tub": "2 Litres",
+
   "4l-bag": "4 Litres",
+
   "ice-cream-cup": "80ml",
+
   "80ml-cup": "80ml",
+
   "popsicle": "1 piece",
+
   "ice-packet": "1 packet",
+
   "yoghurt-drink": "1 bottle",
 });
 
@@ -120,17 +164,23 @@ const PRODUCT_SIZE_FALLBACK = Object.freeze({
 // ==========================================
 
 function readSession(key) {
+
   try {
+
     return JSON.parse(
       sessionStorage.getItem(key) || "null"
     );
+
   } catch {
+
     return null;
   }
 }
 
 function getToken() {
-  const auth = readSession(AUTH_KEY);
+
+  const auth =
+    readSession(AUTH_KEY);
 
   return (
     auth?.token ||
@@ -142,7 +192,9 @@ function getToken() {
 }
 
 function currentUser() {
-  const auth = readSession(AUTH_KEY);
+
+  const auth =
+    readSession(AUTH_KEY);
 
   return (
     auth?.fullName ||
@@ -155,10 +207,12 @@ function currentUser() {
 }
 
 // ==========================================
-// EXISTING API REQUEST HELPER
+// UPDATED API REQUEST HELPER
 //
-// API communication and authentication
-// remain unchanged.
+// Existing JWT and JSON behaviour preserved.
+//
+// HTTP error status is retained so GPS tracking
+// can stop if authorization is lost.
 // ==========================================
 
 async function request(
@@ -167,41 +221,58 @@ async function request(
   body = null,
   signal
 ) {
+
   const jwt = getToken();
 
   if (!jwt) {
-    throw new Error(
+
+    const error = new Error(
       "Session expired. Please log in again."
     );
+
+    error.status = 401;
+
+    throw error;
   }
 
   let response;
 
   try {
+
     response = await fetch(url, {
+
       method,
+
       signal,
 
       headers: {
+
         Authorization: `Bearer ${jwt}`,
 
         Accept: "application/json",
 
         ...(body !== null
+
           ? {
               "Content-Type": "application/json",
             }
+
           : {}),
       },
 
       ...(body !== null
+
         ? {
             body: JSON.stringify(body),
           }
+
         : {}),
     });
+
   } catch (err) {
+
     if (err.name === "AbortError") {
+
       throw err;
     }
 
@@ -216,11 +287,17 @@ async function request(
   let data = null;
 
   try {
+
     data = responseText
+
       ? JSON.parse(responseText)
+
       : null;
+
   } catch {
+
     if (response.ok) {
+
       throw new Error(
         "Spring Boot returned invalid JSON."
       );
@@ -228,28 +305,41 @@ async function request(
   }
 
   if (!response.ok) {
+
+    let message;
+
     if (response.status === 401) {
-      throw new Error(
-        "Your login session has expired."
-      );
+
+      message =
+        "Your login session has expired.";
+
+    } else if (response.status === 403) {
+
+      message =
+        "You do not have permission to access this delivery service.";
+
+    } else {
+
+      message =
+        data?.message ||
+        data?.detail ||
+        (
+          typeof data?.error === "string"
+
+            ? data.error
+
+            : null
+        ) ||
+        `Backend returned HTTP ${response.status}.`;
     }
 
-    if (response.status === 403) {
-      throw new Error(
-        "You do not have permission to access this delivery service."
-      );
-    }
+    const error =
+      new Error(message);
 
-    throw new Error(
-      data?.message ||
-      data?.detail ||
-      (
-        typeof data?.error === "string"
-          ? data.error
-          : null
-      ) ||
-      `Backend returned HTTP ${response.status}.`
-    );
+    error.status =
+      response.status;
+
+    throw error;
   }
 
   return data;
@@ -260,11 +350,13 @@ async function request(
 // ==========================================
 
 function money(value) {
+
   if (value == null) {
     return "—";
   }
 
-  const amount = Number(value);
+  const amount =
+    Number(value);
 
   if (!Number.isFinite(amount)) {
     return "—";
@@ -274,24 +366,30 @@ function money(value) {
     "en-LK",
     {
       minimumFractionDigits: 2,
+
       maximumFractionDigits: 2,
     }
   )}`;
 }
 
 function formatDate(value) {
+
   if (!value) {
     return "—";
   }
 
-  const date = new Date(value);
+  const date =
+    new Date(value);
 
   return Number.isNaN(date.getTime())
+
     ? "—"
+
     : date.toLocaleString("en-LK");
 }
 
 function normalizeStatus(value) {
+
   const status = String(
     value || "WAITING"
   )
@@ -314,15 +412,11 @@ function normalizeStatus(value) {
 }
 
 // ==========================================
-// EXISTING GET ORDER ITEM PRODUCT SIZE
-//
-// Actual backend size receives priority.
-//
-// Known product identifier fallback is
-// used only when necessary.
+// EXISTING PRODUCT SIZE HELPER
 // ==========================================
 
 function getProductSize(item) {
+
   if (
     !item ||
     typeof item !== "object"
@@ -331,36 +425,51 @@ function getProductSize(item) {
   }
 
   const possibleSizes = [
+
     item.size,
+
     item.productSize,
+
     item.product_size,
+
     item.product?.size,
+
   ];
 
   for (const value of possibleSizes) {
+
     if (
       typeof value === "string" &&
       value.trim() !== ""
     ) {
+
       return value.trim();
     }
   }
 
   const productId = String(
+
     item.productId ??
+
     item.product_id ??
+
     item.product?.id ??
+
     ""
+
   )
     .trim()
     .toLowerCase();
 
   if (
+
     Object.prototype.hasOwnProperty.call(
       PRODUCT_SIZE_FALLBACK,
       productId
     )
+
   ) {
+
     return PRODUCT_SIZE_FALLBACK[
       productId
     ];
@@ -370,34 +479,253 @@ function getProductSize(item) {
 }
 
 // ==========================================
-// EXISTING GPS VALIDATION
+// NEW GPS NUMBER VALIDATION
+//
+// Missing speed, heading and accuracy remain null.
+//
+// Missing information is never converted to zero.
 // ==========================================
 
-function hasValidGps(
-  latitude,
-  longitude
+function nonNegativeGpsNumber(value) {
+
+  return (
+
+    typeof value === "number" &&
+
+    Number.isFinite(value) &&
+
+    value >= 0
+
+  )
+
+    ? value
+
+    : null;
+}
+
+// ==========================================
+// NEW NORMALIZE DEVICE GPS POSITION
+//
+// Converts actual browser GPS measurements
+// into the structure required by:
+//
+// DeliveryShopVisits.jsx
+// LiveDeliveryVehicleMarker.jsx
+// DeliveryVehicleTrail.jsx
+// DeliveryMapControls.jsx
+//
+// Browser speed is provided in metres/second.
+// Convert it to kilometres/hour.
+//
+// No artificial speed or heading is generated.
+// ==========================================
+
+function normalizeDeviceGpsPosition(
+  position,
+  vehicleId,
+  vehicleNumber
 ) {
+
+  const coordinates =
+    position?.coords;
+
+  if (!coordinates) {
+    return null;
+  }
+
   if (
-    latitude == null ||
-    longitude == null ||
-    latitude === "" ||
-    longitude === ""
+
+    !hasValidGps(
+      coordinates.latitude,
+      coordinates.longitude
+    )
+
   ) {
+
+    return null;
+  }
+
+  const timestamp =
+    position.timestamp;
+
+  if (
+
+    typeof timestamp !== "number" ||
+
+    !Number.isFinite(timestamp) ||
+
+    !Number.isFinite(
+      new Date(timestamp).getTime()
+    )
+
+  ) {
+
+    return null;
+  }
+
+  const now =
+    Date.now();
+
+  if (
+
+    timestamp > now +
+      GPS_FUTURE_TOLERANCE_MS ||
+
+    now - timestamp >
+      GPS_STALE_AFTER_MS
+
+  ) {
+
+    return null;
+  }
+
+  const accuracy =
+    nonNegativeGpsNumber(
+      coordinates.accuracy
+    );
+
+  const speedMetresPerSecond =
+    nonNegativeGpsNumber(
+      coordinates.speed
+    );
+
+  const speedKmh =
+
+    speedMetresPerSecond !== null
+
+      ? speedMetresPerSecond * 3.6
+
+      : null;
+
+  const heading =
+
+    typeof coordinates.heading === "number" &&
+
+    Number.isFinite(
+      coordinates.heading
+    ) &&
+
+    coordinates.heading >= 0 &&
+
+    coordinates.heading < 360
+
+      ? coordinates.heading
+
+      : null;
+
+  return {
+
+    vehicleId,
+
+    vehicleNumber,
+
+    latitude:
+      Number(coordinates.latitude),
+
+    longitude:
+      Number(coordinates.longitude),
+
+    accuracy,
+
+    speedKmh,
+
+    heading,
+
+    timestamp:
+      new Date(timestamp).toISOString(),
+
+  };
+}
+
+// ==========================================
+// NEW CHECK GPS LOCATION FRESHNESS
+//
+// Used before backend uploads and before
+// opening Google Maps navigation.
+//
+// Do not substitute an old vehicle position
+// as the current starting location.
+// ==========================================
+
+function hasRecentGpsLocation(location) {
+
+  if (
+
+    !location ||
+
+    !hasValidGps(
+      location.latitude,
+      location.longitude
+    )
+
+  ) {
+
     return false;
   }
 
-  const lat = Number(latitude);
+  const timestamp =
+    Date.parse(
+      location.timestamp || ""
+    );
 
-  const lng = Number(longitude);
+  if (!Number.isFinite(timestamp)) {
+    return false;
+  }
+
+  const age =
+    Date.now() - timestamp;
 
   return (
-    Number.isFinite(lat) &&
-    Number.isFinite(lng) &&
-    lat >= -90 &&
-    lat <= 90 &&
-    lng >= -180 &&
-    lng <= 180
+
+    age >= -GPS_FUTURE_TOLERANCE_MS &&
+
+    age <= GPS_STALE_AFTER_MS
+
   );
+}
+
+// ==========================================
+// NEW DISPLAY GPS SPEED
+// ==========================================
+
+function formatGpsSpeed(value) {
+
+  if (
+
+    typeof value !== "number" ||
+
+    !Number.isFinite(value) ||
+
+    value < 0
+
+  ) {
+
+    return "Not available";
+  }
+
+  return `${value.toFixed(1)} km/h`;
+}
+
+// ==========================================
+// NEW DISPLAY GPS ACCURACY
+// ==========================================
+
+function formatGpsAccuracy(value) {
+
+  if (
+
+    typeof value !== "number" ||
+
+    !Number.isFinite(value) ||
+
+    value < 0
+
+  ) {
+
+    return "Not available";
+  }
+
+  return `±${Math.round(value)} m`;
 }
 
 // ==========================================
@@ -405,6 +733,7 @@ function hasValidGps(
 // ==========================================
 
 function getOrderId(order) {
+
   return (
     order?.orderId ??
     order?.wholesaleOrderId ??
@@ -413,21 +742,32 @@ function getOrderId(order) {
 }
 
 function getShopGps(order) {
+
   const nested =
     order?.deliveryLocation || {};
 
   const latitude =
+
     order?.deliveryLatitude ??
+
     order?.delivery_latitude ??
+
     nested.latitude ??
+
     order?.latitude ??
+
     null;
 
   const longitude =
+
     order?.deliveryLongitude ??
+
     order?.delivery_longitude ??
+
     nested.longitude ??
+
     order?.longitude ??
+
     null;
 
   return {
@@ -437,19 +777,25 @@ function getShopGps(order) {
 }
 
 function getDeliveryAddress(order) {
+
   const nested =
     order?.deliveryLocation || {};
 
   const explicit =
+
     order?.deliveryAddress ||
+
     order?.address ||
+
     "";
 
   if (String(explicit).trim()) {
+
     return String(explicit).trim();
   }
 
   const parts = [
+
     order?.deliveryStreetAddress ??
       nested.streetAddress,
 
@@ -461,24 +807,33 @@ function getDeliveryAddress(order) {
 
     order?.deliveryPostalCode ??
       nested.postalCode,
+
   ].filter(
+
     (value) =>
+
       value != null &&
+
       String(value).trim() !== ""
+
   );
 
   return parts.join(", ");
 }
 
 function hasDestination(order) {
+
   const {
     latitude,
     longitude,
   } = getShopGps(order);
 
   return (
+
     hasValidGps(latitude, longitude) ||
+
     Boolean(getDeliveryAddress(order))
+
   );
 }
 
@@ -486,20 +841,25 @@ function hasDestination(order) {
 // EXISTING MERGE DELIVERY ORDERS
 // WITH SHOP LOCATIONS
 //
-// Product items, saved quantities,
-// prices and subtotals remain unchanged.
+// Product items, quantities, prices and
+// subtotals remain unchanged.
 // ==========================================
 
 function mergeOrdersWithLocations(
   ordersData,
   locationsData
 ) {
-  const locationsById = new Map();
+
+  const locationsById =
+    new Map();
 
   for (const location of locationsData) {
-    const id = getOrderId(location);
+
+    const id =
+      getOrderId(location);
 
     if (id != null) {
+
       locationsById.set(
         String(id),
         location
@@ -508,6 +868,7 @@ function mergeOrdersWithLocations(
   }
 
   return ordersData.map((order) => {
+
     const orderId =
       getOrderId(order);
 
@@ -517,52 +878,70 @@ function mergeOrdersWithLocations(
       ) || {};
 
     return {
+
       ...order,
 
       orderId,
 
       shopName:
+
         location.shopName ||
+
         order.shopName ||
+
         "Wholesale Shop",
 
       phone:
+
         location.phone ||
+
         order.phone ||
+
         null,
 
       deliveryAddress:
+
         getDeliveryAddress(location) ||
+
         getDeliveryAddress(order) ||
+
         null,
 
       deliveryLatitude:
+
         getShopGps(location).latitude ??
+
         getShopGps(order).latitude,
 
       deliveryLongitude:
+
         getShopGps(location).longitude ??
+
         getShopGps(order).longitude,
 
       items:
+
         Array.isArray(order.items)
+
           ? order.items
+
           : [],
+
     };
   });
 }
 
 // ==========================================
-// UPDATED: HOMEPAGE STYLE SECTION LABEL
-//
-// Decorative styling only.
+// EXISTING HOMEPAGE STYLE SECTION LABEL
 // ==========================================
 
 function SectionLabel({
   children,
   icon: Icon = Sparkles,
 }) {
+
   return (
+
     <div className="inline-flex items-center gap-2 rounded-full border border-[#DCE6FF] bg-white/90 px-4 py-2 shadow-sm">
 
       <Icon
@@ -581,24 +960,16 @@ function SectionLabel({
 }
 
 // ==========================================
-// UPDATED: STATUS BADGE STYLING
-//
-// Existing delivery status rules preserved.
-//
-// Semantic colours retained for:
-//
-// - Waiting
-// - Processing
-// - On the Way
-// - Delivered
-// - Cancelled
+// EXISTING STATUS BADGE
 // ==========================================
 
 function StatusBadge({ status }) {
+
   const displayStatus =
     normalizeStatus(status);
 
   const styles = {
+
     WAITING:
       "border-slate-200 bg-slate-100 text-slate-700",
 
@@ -616,15 +987,21 @@ function StatusBadge({ status }) {
   };
 
   return (
+
     <span
+
       className={
         "inline-flex items-center rounded-full " +
         "border px-3.5 py-1.5 text-xs font-bold " +
         (
+
           styles[displayStatus] ||
+
           "border-slate-200 bg-slate-100 text-slate-700"
+
         )
       }
+
     >
 
       {displayStatus.replaceAll(
@@ -637,10 +1014,7 @@ function StatusBadge({ status }) {
 }
 
 // ==========================================
-// UPDATED: HOMEPAGE THEMED STATISTICS CARD
-//
-// Existing statistics are unchanged.
-// Only card appearance is modified.
+// EXISTING STATISTICS CARD
 // ==========================================
 
 function StatCard({
@@ -648,14 +1022,17 @@ function StatCard({
   title,
   count,
 }) {
+
   return (
+
     <div className="group relative overflow-hidden rounded-[26px] border border-[#E5EAF5] bg-white p-5 shadow-[0_8px_28px_rgba(23,38,91,0.06)] transition duration-300 hover:border-[#B8C6FF] hover:shadow-md sm:p-6">
 
-      {/* DECORATIVE BACKGROUND */}
-
       <div
+
         aria-hidden="true"
+
         className="pointer-events-none absolute -right-8 -top-8 h-28 w-28 rounded-full bg-[#EAF0FF]/70"
+
       />
 
       <div className="relative">
@@ -663,8 +1040,11 @@ function StatCard({
         <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-[#EAF0FF] to-[#DCE6FF] text-[#3654FF] sm:h-14 sm:w-14">
 
           <Icon
+
             size={25}
+
             strokeWidth={1.8}
+
           />
 
         </div>
@@ -682,8 +1062,11 @@ function StatCard({
         </h3>
 
         <div
+
           aria-hidden="true"
+
           className="mt-4 h-1 w-12 rounded-full bg-gradient-to-r from-[#3654FF] to-[#DCE6FF]"
+
         />
 
       </div>
@@ -694,26 +1077,6 @@ function StatCard({
 
 // ==========================================
 // MAIN DELIVERY PERSON DASHBOARD
-//
-// Functional logic remains unchanged.
-//
-// Updated:
-//
-// 1. Seventeen Ice Cream branding.
-// 2. Homepage blue gradient header.
-// 3. Cream and light blue background.
-// 4. Vehicle information card styling.
-// 5. Statistics card appearance.
-// 6. Delivery navigation tabs.
-// 7. Order filter styling.
-// 8. Wholesale order cards.
-// 9. Product table styling.
-// 10. Payment information styling.
-// 11. Delivery action button appearance.
-//
-// Existing API endpoints, authentication,
-// GPS tracking and order status operations
-// remain unchanged.
 // ==========================================
 
 export default function DeliveryPersonDashboard() {
@@ -764,6 +1127,46 @@ export default function DeliveryPersonDashboard() {
   ] = useState("ORDERS");
 
   // ========================================
+  // NEW LIVE VEHICLE GPS STATE
+  //
+  // These are passed directly to
+  // DeliveryShopVisits.jsx.
+  //
+  // Local marker updates do not wait for
+  // the backend upload to finish.
+  // ========================================
+
+  const [
+    currentVehicleLocation,
+    setCurrentVehicleLocation,
+  ] = useState(null);
+
+  const [
+    vehicleTrackingActive,
+    setVehicleTrackingActive,
+  ] = useState(false);
+
+  const [
+    trackingSessionKey,
+    setTrackingSessionKey,
+  ] = useState("");
+
+  const [
+    trackingRestartKey,
+    setTrackingRestartKey,
+  ] = useState(0);
+
+  const [
+    lastSuccessfulGpsUpload,
+    setLastSuccessfulGpsUpload,
+  ] = useState(null);
+
+  const [
+    changingVehicle,
+    setChangingVehicle,
+  ] = useState(false);
+
+  // ========================================
   // EXISTING REFS
   // ========================================
 
@@ -780,12 +1183,41 @@ export default function DeliveryPersonDashboard() {
     useRef(null);
 
   // ========================================
+  // NEW GPS LIFECYCLE REFS
+  //
+  // Session counter prevents old GPS readings
+  // from being assigned to a newly selected
+  // vehicle.
+  //
+  // The stop callback manages the one active
+  // GPS watcher and its upload process.
+  // ========================================
+
+  const gpsSessionCounterRef =
+    useRef(0);
+
+  const gpsStopRef =
+    useRef(null);
+
+  // ========================================
+  // EXISTING SELECTED VEHICLE INFORMATION
+  // ========================================
+
+  const selectedVehicleId =
+    vehicle?.vehicleId ?? null;
+
+  const selectedVehicleNumber =
+    vehicle?.vehicleNumber || "";
+
+  // ========================================
   // EXISTING LOAD ORDERS AND LOCATIONS
   //
-  // No changes to request logic.
+  // Original requests and response merging
+  // remain unchanged.
   // ========================================
 
   const loadOrders = useCallback(
+
     async (
       manualRefresh = false,
       showError = true
@@ -794,6 +1226,7 @@ export default function DeliveryPersonDashboard() {
       // Prevent overlapping polling requests.
 
       if (orderRequestRef.current) {
+
         return;
       }
 
@@ -804,13 +1237,18 @@ export default function DeliveryPersonDashboard() {
         controller;
 
       if (
+
         manualRefresh &&
+
         mounted.current
+
       ) {
+
         setRefreshing(true);
       }
 
       try {
+
         const results =
           await Promise.allSettled([
 
@@ -831,9 +1269,13 @@ export default function DeliveryPersonDashboard() {
           ]);
 
         if (
+
           !mounted.current ||
+
           controller.signal.aborted
+
         ) {
+
           return;
         }
 
@@ -843,9 +1285,12 @@ export default function DeliveryPersonDashboard() {
         ] = results;
 
         if (
+
           ordersResult.status ===
           "rejected"
+
         ) {
+
           throw ordersResult.reason;
         }
 
@@ -853,6 +1298,7 @@ export default function DeliveryPersonDashboard() {
           ordersResult.value;
 
         if (!Array.isArray(ordersData)) {
+
           throw new Error(
             "Invalid order response from Spring Boot."
           );
@@ -863,23 +1309,35 @@ export default function DeliveryPersonDashboard() {
         let locationWarning = "";
 
         if (
+
           locationsResult.status ===
             "fulfilled" &&
+
           Array.isArray(
             locationsResult.value
           )
+
         ) {
+
           locationsData =
             locationsResult.value;
+
         } else {
+
           locationWarning =
+
             locationsResult.status ===
-            "rejected"
+              "rejected"
+
               ? (
+
                   locationsResult.reason
                     ?.message ||
+
                   "Unable to load shop locations."
+
                 )
+
               : "Invalid shop location response.";
         }
 
@@ -896,48 +1354,59 @@ export default function DeliveryPersonDashboard() {
         );
 
         if (showError) {
+
           setError("");
         }
 
       } catch (err) {
 
         if (
+
           err.name !== "AbortError" &&
+
           mounted.current &&
+
           showError
+
         ) {
+
           setError(
+
             err.message ||
+
             "Unable to load delivery orders."
+
           );
         }
 
       } finally {
 
         if (
+
           orderRequestRef.current ===
           controller
+
         ) {
-          orderRequestRef.current = null;
-        }
 
-        if (mounted.current) {
+          orderRequestRef.current =
+            null;
 
-          setLoading(false);
+          if (mounted.current) {
 
-          setRefreshing(false);
+            setLoading(false);
+
+            setRefreshing(false);
+          }
         }
       }
     },
 
     []
+
   );
 
   // ========================================
   // EXISTING INITIALIZE SELECTED VEHICLE
-  //
-  // Authentication and vehicle selection
-  // routes remain unchanged.
   // ========================================
 
   useEffect(() => {
@@ -966,13 +1435,19 @@ export default function DeliveryPersonDashboard() {
 
         const selected =
           await request(
+
             `${VEHICLE_API}/selected`,
+
             "GET",
+
             null,
+
             controller.signal
+
           );
 
         if (!active) {
+
           return;
         }
 
@@ -983,10 +1458,13 @@ export default function DeliveryPersonDashboard() {
           );
 
           navigate(
+
             "/delivery/select-vehicle",
+
             {
               replace: true,
             }
+
           );
 
           return;
@@ -995,40 +1473,50 @@ export default function DeliveryPersonDashboard() {
         setVehicle(selected);
 
         sessionStorage.setItem(
+
           VEHICLE_KEY,
+
           JSON.stringify(selected)
         );
 
         await loadOrders();
 
         if (!active) {
+
           return;
         }
 
         // Existing wholesale order polling.
-        // Remains active under both dashboard
-        // sections.
 
         pollingInterval = setInterval(
+
           () => {
 
             if (
+
               document.visibilityState ===
               "visible"
+
             ) {
+
               loadOrders(false, false);
             }
-
           },
+
           REFRESH_INTERVAL
+
         );
 
       } catch (err) {
 
         if (
+
           !active ||
+
           err.name === "AbortError"
+
         ) {
+
           return;
         }
 
@@ -1048,15 +1536,14 @@ export default function DeliveryPersonDashboard() {
 
       controller.abort();
 
-      if (pollingInterval) {
+      if (pollingInterval !== null) {
+
         clearInterval(
           pollingInterval
         );
       }
 
-      if (
-        orderRequestRef.current
-      ) {
+      if (orderRequestRef.current) {
 
         orderRequestRef.current.abort();
 
@@ -1066,24 +1553,66 @@ export default function DeliveryPersonDashboard() {
     };
 
   }, [
+
     navigate,
+
     loadOrders,
+
   ]);
 
   // ========================================
-  // EXISTING GPS LOCATION TRACKING
+  // NEW CONTINUOUS VEHICLE GPS TRACKING
   //
-  // GPS coordinates are sent using the
-  // existing API every 30 seconds.
+  // Replaces the old getCurrentPosition()
+  // and 30-second GPS polling effect.
   //
-  // No changes to GPS functionality.
+  // Uses exactly one continuous browser
+  // location watcher for the selected vehicle.
+  //
+  // Workflow:
+  //
+  // 1. Receive actual device coordinates.
+  // 2. Validate the GPS measurement.
+  // 3. Reject duplicate/outdated timestamps.
+  // 4. Update local React vehicle location.
+  // 5. Update the live shop visit map.
+  // 6. Upload coordinates to the existing API.
+  // 7. Admin map retrieves the latest location.
+  //
+  // Changing dashboard tabs does not restart
+  // vehicle GPS monitoring.
   // ========================================
 
   useEffect(() => {
 
-    if (!vehicle?.vehicleId) {
+    if (
+
+      !selectedVehicleId ||
+
+      !selectedVehicleNumber
+
+    ) {
+
       return;
     }
+
+    // ======================================
+    // RESET PREVIOUS GPS SESSION
+    // ======================================
+
+    gpsRef.current = null;
+
+    setCurrentVehicleLocation(null);
+
+    setLastSuccessfulGpsUpload(null);
+
+    setVehicleTrackingActive(false);
+
+    setGpsStatus("Waiting for GPS");
+
+    // ======================================
+    // BROWSER GPS SUPPORT
+    // ======================================
 
     if (!navigator.geolocation) {
 
@@ -1094,122 +1623,716 @@ export default function DeliveryPersonDashboard() {
       return;
     }
 
+    // ======================================
+    // CREATE INDEPENDENT TRACKING SESSION
+    // ======================================
+
+    const sessionVersion =
+      ++gpsSessionCounterRef.current;
+
+    const sessionKey =
+
+      `${selectedVehicleId}-` +
+
+      `${sessionVersion}-` +
+
+      `${Date.now()}`;
+
+    setTrackingSessionKey(
+      sessionKey
+    );
+
     let active = true;
 
-    let pending = false;
+    let watchId = null;
 
-    async function sendLocation(position) {
+    let uploadInterval = null;
 
-      const coordinates = {
+    let uploadController = null;
 
-        latitude:
-          position.coords.latitude,
+    let uploadPromise = null;
 
-        longitude:
-          position.coords.longitude,
-      };
+    let latestLocation = null;
 
-      gpsRef.current =
-        coordinates;
+    let latestTimestamp = null;
 
-      try {
+    let lastUploadedTimestamp = null;
 
-        await request(
-          `${VEHICLE_API}/location`,
-          "POST",
-          coordinates
-        );
+    let lastUploadAttemptAt = 0;
 
-        if (active) {
+    let latestDeviceError = "";
 
-          setGpsStatus(
-            "GPS connected"
-          );
-        }
+    let latestUploadError = "";
 
-      } catch (err) {
+    // ======================================
+    // CURRENT GPS SESSION VALIDATION
+    // ======================================
 
-        if (active) {
+    function isCurrentSession() {
 
-          setGpsStatus(
-            `GPS update failed: ${err.message}`
-          );
-        }
+      return (
 
-      } finally {
+        active &&
 
-        pending = false;
-      }
-    }
+        mounted.current &&
 
-    function updateGps() {
-
-      if (
-        !active ||
-        pending
-      ) {
-        return;
-      }
-
-      pending = true;
-
-      navigator.geolocation.getCurrentPosition(
-
-        (position) => {
-
-          if (!active) {
-
-            pending = false;
-
-            return;
-          }
-
-          sendLocation(position);
-        },
-
-        (err) => {
-
-          if (active) {
-
-            setGpsStatus(
-              `Location unavailable: ${err.message}`
-            );
-          }
-
-          pending = false;
-        },
-
-        {
-          enableHighAccuracy: true,
-          maximumAge: 10000,
-          timeout: 20000,
-        }
+        gpsSessionCounterRef.current ===
+          sessionVersion
 
       );
     }
 
-    updateGps();
+    // ======================================
+    // STOP CURRENT TRACKING SESSION
+    //
+    // Abort pending uploads on unmount/logout.
+    //
+    // When changing vehicles, the caller may
+    // instead wait for the current request to
+    // finish before clearing vehicle selection.
+    // ======================================
 
-    const interval = setInterval(
-      updateGps,
-      GPS_INTERVAL
-    );
-
-    return () => {
+    function stopTracking(
+      abortUpload = true
+    ) {
 
       active = false;
 
-      clearInterval(
-        interval
+      if (watchId !== null) {
+
+        navigator.geolocation.clearWatch(
+          watchId
+        );
+
+        watchId = null;
+      }
+
+      if (uploadInterval !== null) {
+
+        window.clearInterval(
+          uploadInterval
+        );
+
+        uploadInterval = null;
+      }
+
+      if (abortUpload) {
+
+        uploadController?.abort();
+      }
+
+      if (
+        gpsStopRef.current === stopTracking
+      ) {
+
+        gpsStopRef.current = null;
+      }
+
+      return uploadPromise ||
+        Promise.resolve(false);
+    }
+
+    gpsStopRef.current =
+      stopTracking;
+
+    // ======================================
+    // NEW UPDATE GPS CONNECTION MESSAGE
+    //
+    // Distinguishes local device GPS problems
+    // from backend upload problems.
+    // ======================================
+
+    function updateGpsStatus() {
+
+      if (!isCurrentSession()) {
+        return;
+      }
+
+      if (latestDeviceError) {
+
+        setGpsStatus(
+          latestDeviceError
+        );
+
+        return;
+      }
+
+      if (
+
+        latestLocation &&
+
+        !hasRecentGpsLocation(
+          latestLocation
+        )
+
+      ) {
+
+        setGpsStatus(
+          "GPS location delayed. Waiting for a new reading..."
+        );
+
+        return;
+      }
+
+      if (latestUploadError) {
+
+        setGpsStatus(
+          latestUploadError
+        );
+
+        return;
+      }
+
+      if (
+        lastUploadedTimestamp !== null
+      ) {
+
+        setGpsStatus(
+          "GPS connected"
+        );
+
+      } else if (latestLocation) {
+
+        setGpsStatus(
+          "GPS located. Synchronizing vehicle..."
+        );
+
+      } else {
+
+        setGpsStatus(
+          "Waiting for GPS"
+        );
+      }
+    }
+
+    // ======================================
+    // NEW SEND LATEST VEHICLE LOCATION
+    //
+    // POST /api/delivery/vehicles/location
+    //
+    // Existing backend payload preserved:
+    //
+    // {
+    //   latitude,
+    //   longitude
+    // }
+    //
+    // Additional accuracy, speed and heading
+    // information remains in local React state.
+    //
+    // Only one upload can be in flight.
+    // ======================================
+
+    function uploadLatestLocation() {
+
+      if (
+
+        !isCurrentSession() ||
+
+        uploadPromise ||
+
+        !latestLocation ||
+
+        !hasRecentGpsLocation(
+          latestLocation
+        )
+
+      ) {
+
+        return;
+      }
+
+      // Stop tracking if the session was removed.
+
+      if (!getToken()) {
+
+        stopTracking(true);
+
+        gpsRef.current = null;
+
+        setCurrentVehicleLocation(null);
+
+        setVehicleTrackingActive(false);
+
+        setGpsStatus(
+          "Login session expired."
+        );
+
+        return;
+      }
+
+      const timestamp =
+        Date.parse(
+          latestLocation.timestamp
+        );
+
+      if (!Number.isFinite(timestamp)) {
+        return;
+      }
+
+      // Do not upload the same successful
+      // GPS measurement repeatedly.
+
+      if (
+
+        lastUploadedTimestamp !== null &&
+
+        timestamp <= lastUploadedTimestamp
+
+      ) {
+
+        return;
+      }
+
+      const now =
+        Date.now();
+
+      // Limit backend request frequency.
+
+      if (
+
+        lastUploadAttemptAt > 0 &&
+
+        now - lastUploadAttemptAt <
+          GPS_UPLOAD_INTERVAL
+
+      ) {
+
+        return;
+      }
+
+      lastUploadAttemptAt = now;
+
+      const locationToUpload =
+        latestLocation;
+
+      const controller =
+        new AbortController();
+
+      uploadController =
+        controller;
+
+      let timedOut = false;
+
+      const timeoutId =
+        window.setTimeout(() => {
+
+          timedOut = true;
+
+          controller.abort();
+
+        }, GPS_UPLOAD_TIMEOUT_MS);
+
+      const pendingRequest =
+        (async () => {
+
+          try {
+
+            const result =
+              await request(
+
+                `${VEHICLE_API}/location`,
+
+                "POST",
+
+                {
+
+                  latitude:
+                    locationToUpload.latitude,
+
+                  longitude:
+                    locationToUpload.longitude,
+
+                },
+
+                controller.signal
+
+              );
+
+            if (!isCurrentSession()) {
+
+              return false;
+            }
+
+            // Compare the backend vehicle ID
+            // when the API supplies one.
+
+            if (
+
+              result?.vehicleId != null &&
+
+              String(result.vehicleId) !==
+                String(selectedVehicleId)
+
+            ) {
+
+              stopTracking(true);
+
+              gpsRef.current = null;
+
+              setCurrentVehicleLocation(null);
+
+              setVehicleTrackingActive(false);
+
+              setGpsStatus(
+                "Vehicle selection changed. Please select the vehicle again."
+              );
+
+              return false;
+            }
+
+            lastUploadedTimestamp =
+              timestamp;
+
+            latestUploadError = "";
+
+            setLastSuccessfulGpsUpload(
+              new Date()
+            );
+
+            updateGpsStatus();
+
+            return true;
+
+          } catch (err) {
+
+            if (!isCurrentSession()) {
+
+              return false;
+            }
+
+            // Authentication or authorization lost.
+
+            if (
+
+              err.status === 401 ||
+
+              err.status === 403
+
+            ) {
+
+              stopTracking(true);
+
+              gpsRef.current = null;
+
+              setCurrentVehicleLocation(null);
+
+              setVehicleTrackingActive(false);
+
+              setGpsStatus(
+                err.message ||
+                "GPS tracking authorization expired."
+              );
+
+              return false;
+            }
+
+            if (timedOut) {
+
+              latestUploadError =
+                "Local GPS available. Server update timed out.";
+
+            } else if (
+              err.name !== "AbortError"
+            ) {
+
+              latestUploadError =
+
+                "GPS update failed: " +
+
+                (
+                  err.message ||
+                  "Unable to synchronize vehicle."
+                );
+
+            }
+
+            updateGpsStatus();
+
+            return false;
+
+          } finally {
+
+            window.clearTimeout(
+              timeoutId
+            );
+
+            if (
+              uploadController === controller
+            ) {
+
+              uploadController = null;
+            }
+          }
+
+        })();
+
+      uploadPromise =
+        pendingRequest;
+
+      void pendingRequest.finally(() => {
+
+        if (
+          uploadPromise === pendingRequest
+        ) {
+
+          uploadPromise = null;
+        }
+      });
+    }
+
+    // ======================================
+    // NEW DEVICE GPS SUCCESS CALLBACK
+    //
+    // Local map updates immediately using actual
+    // device GPS information, even when the
+    // internet connection is temporarily lost.
+    // ======================================
+
+    function handleGpsPosition(position) {
+
+      if (!isCurrentSession()) {
+        return;
+      }
+
+      if (!getToken()) {
+
+        stopTracking(true);
+
+        gpsRef.current = null;
+
+        setCurrentVehicleLocation(null);
+
+        setVehicleTrackingActive(false);
+
+        setGpsStatus(
+          "Login session expired."
+        );
+
+        return;
+      }
+
+      const location =
+        normalizeDeviceGpsPosition(
+
+          position,
+
+          selectedVehicleId,
+
+          selectedVehicleNumber
+
+        );
+
+      if (!location) {
+
+        latestDeviceError =
+          "Waiting for a valid current GPS location.";
+
+        updateGpsStatus();
+
+        return;
+      }
+
+      const timestamp =
+        Date.parse(
+          location.timestamp
+        );
+
+      // Reject duplicate or older GPS callbacks.
+
+      if (
+
+        latestTimestamp !== null &&
+
+        timestamp <= latestTimestamp
+
+      ) {
+
+        return;
+      }
+
+      latestTimestamp =
+        timestamp;
+
+      latestLocation =
+        location;
+
+      latestDeviceError = "";
+
+      // ====================================
+      // UPDATE ACTUAL VEHICLE LOCATION
+      //
+      // gpsRef:
+      // Used by Google Maps navigation.
+      //
+      // React state:
+      // Used by the live vehicle map.
+      // ====================================
+
+      gpsRef.current =
+        location;
+
+      setCurrentVehicleLocation(
+        location
       );
+
+      updateGpsStatus();
+
+      // Send the first location immediately.
+      // Later requests respect upload throttling.
+
+      uploadLatestLocation();
+    }
+
+    // ======================================
+    // NEW DEVICE GPS ERROR CALLBACK
+    // ======================================
+
+    function handleGpsError(err) {
+
+      if (!isCurrentSession()) {
+        return;
+      }
+
+      // Browser location permission denied.
+
+      if (err.code === 1) {
+
+        stopTracking(true);
+
+        gpsRef.current = null;
+
+        setVehicleTrackingActive(false);
+
+        setCurrentVehicleLocation(null);
+
+        setGpsStatus(
+          "GPS permission denied. Allow browser location access to enable tracking."
+        );
+
+        return;
+      }
+
+      // Temporary GPS errors retain the
+      // last received location.
+
+      latestDeviceError =
+
+        "Location unavailable: " +
+
+        (
+          err.message ||
+          "Waiting for a new GPS reading."
+        );
+
+      updateGpsStatus();
+    }
+
+    // ======================================
+    // START ONE CONTINUOUS GPS WATCHER
+    //
+    // The browser controls the GPS callback
+    // frequency based on device capability.
+    //
+    // No artificial coordinates or simulated
+    // vehicle movement are generated.
+    // ======================================
+
+    try {
+
+      watchId =
+        navigator.geolocation.watchPosition(
+
+          handleGpsPosition,
+
+          handleGpsError,
+
+          GPS_OPTIONS
+
+        );
+
+      setVehicleTrackingActive(true);
+
+      // ====================================
+      // EXISTING BACKEND GPS UPDATE PROCESS
+      // REPLACED WITH A CONTROLLED UPLOADER
+      //
+      // The interval reads the latest actual
+      // GPS measurement from the one watcher.
+      //
+      // It does not call getCurrentPosition().
+      // ====================================
+
+      uploadInterval =
+        window.setInterval(() => {
+
+          if (!isCurrentSession()) {
+            return;
+          }
+
+          updateGpsStatus();
+
+          uploadLatestLocation();
+
+        }, GPS_UPLOAD_INTERVAL);
+
+    } catch (err) {
+
+      stopTracking(true);
+
+      setVehicleTrackingActive(false);
+
+      setGpsStatus(
+
+        err.message ||
+
+        "Unable to start vehicle GPS tracking."
+
+      );
+    }
+
+    // ======================================
+    // CLEANUP CURRENT GPS TRACKING SESSION
+    // ======================================
+
+    return () => {
+
+      stopTracking(true);
+
+      if (
+
+        gpsSessionCounterRef.current ===
+        sessionVersion
+
+      ) {
+
+        gpsSessionCounterRef.current += 1;
+
+        gpsRef.current = null;
+      }
     };
 
   }, [
-    vehicle?.vehicleId,
+
+    selectedVehicleId,
+
+    selectedVehicleNumber,
+
+    trackingRestartKey,
+
   ]);
 
   // ========================================
-  // EXISTING OPEN GOOGLE MAPS ROUTE
+  // UPDATED OPEN GOOGLE MAPS ROUTE
+  //
+  // Existing address fallback preserved.
+  //
+  // Uses the latest recent GPS location of
+  // the currently selected delivery vehicle.
+  //
+  // If current vehicle GPS is unavailable,
+  // Google Maps can use its own device
+  // location functionality.
   // ========================================
 
   function openRoute(order) {
@@ -1222,74 +2345,155 @@ export default function DeliveryPersonDashboard() {
     const address =
       getDeliveryAddress(order);
 
-    let destination = "";
+    const currentLocation =
+      gpsRef.current;
 
-    if (
-      hasValidGps(
-        latitude,
-        longitude
-      )
-    ) {
+    const validOrigin =
 
-      destination =
-        `${Number(latitude)},` +
-        `${Number(longitude)}`;
+      currentLocation &&
 
-    } else if (address) {
+      String(currentLocation.vehicleId) ===
+        String(selectedVehicleId) &&
 
-      destination = address;
+      hasRecentGpsLocation(
+        currentLocation
+      );
 
-    } else {
+    const originLatitude =
+
+      validOrigin
+
+        ? currentLocation.latitude
+
+        : null;
+
+    const originLongitude =
+
+      validOrigin
+
+        ? currentLocation.longitude
+
+        : null;
+
+    let mapsUrl;
+
+    try {
+
+      if (
+
+        hasValidGps(
+          latitude,
+          longitude
+        )
+
+      ) {
+
+        // Use the updated shared Google Maps
+        // route utility for GPS destinations.
+
+        const url =
+          new URL(
+
+            buildDeliveryRouteUrl(
+
+              latitude,
+
+              longitude,
+
+              originLatitude,
+
+              originLongitude
+
+            )
+
+          );
+
+        // Preserve existing navigation parameter.
+
+        url.searchParams.set(
+
+          "dir_action",
+
+          "navigate"
+
+        );
+
+        mapsUrl =
+          url.toString();
+
+      } else if (address) {
+
+        // Existing address-based navigation
+        // fallback remains supported.
+
+        const params =
+          new URLSearchParams({
+
+            api: "1",
+
+            destination: address,
+
+            travelmode: "driving",
+
+            dir_action: "navigate",
+
+          });
+
+        if (validOrigin) {
+
+          params.set(
+
+            "origin",
+
+            `${originLatitude},${originLongitude}`
+
+          );
+        }
+
+        mapsUrl =
+
+          "https://www.google.com/maps/dir/?" +
+
+          params.toString();
+
+      } else {
+
+        setError(
+
+          `Order #${getOrderId(order)} has no saved ` +
+
+          "delivery address or GPS coordinates."
+
+        );
+
+        return;
+      }
+
+    } catch (err) {
 
       setError(
-        `Order #${getOrderId(order)} has no saved ` +
-        "delivery address or GPS coordinates."
+
+        err.message ||
+
+        "Unable to open Google Maps directions."
+
       );
 
       return;
     }
 
-    const params =
-      new URLSearchParams({
-
-        api: "1",
-
-        destination,
-
-        travelmode: "driving",
-
-        dir_action: "navigate",
-
-      });
-
-    const currentLocation =
-      gpsRef.current;
-
-    if (
-      currentLocation &&
-      hasValidGps(
-        currentLocation.latitude,
-        currentLocation.longitude
-      )
-    ) {
-
-      params.set(
-        "origin",
-        `${currentLocation.latitude},` +
-        `${currentLocation.longitude}`
-      );
-    }
-
-    const mapsUrl =
-      "https://www.google.com/maps/dir/?" +
-      params.toString();
-
     setError("");
+
+    // Preserve existing new-tab navigation and
+    // same-tab fallback when a popup is blocked.
 
     const opened =
       window.open(
+
         mapsUrl,
+
         "_blank"
+
       );
 
     if (opened) {
@@ -1307,8 +2511,7 @@ export default function DeliveryPersonDashboard() {
   // ========================================
   // EXISTING CLAIM / UPDATE ORDER STATUS
   //
-  // Claim, on-the-way and delivered
-  // operations remain unchanged.
+  // No changes to backend action names.
   // ========================================
 
   async function updateOrder(
@@ -1317,6 +2520,7 @@ export default function DeliveryPersonDashboard() {
   ) {
 
     if (actionBusy.current) {
+
       return;
     }
 
@@ -1329,8 +2533,11 @@ export default function DeliveryPersonDashboard() {
     try {
 
       await request(
+
         `${CLAIM_API}/orders/${orderId}/${action}`,
+
         "POST"
+
       );
 
       await loadOrders(true);
@@ -1340,8 +2547,11 @@ export default function DeliveryPersonDashboard() {
       setError(err.message);
 
       await loadOrders(
+
         false,
+
         false
+
       );
 
     } finally {
@@ -1353,50 +2563,160 @@ export default function DeliveryPersonDashboard() {
   }
 
   // ========================================
-  // EXISTING CHANGE VEHICLE
+  // UPDATED CHANGE VEHICLE
+  //
+  // Stop old vehicle GPS monitoring before
+  // removing the selected vehicle.
+  //
+  // Wait for any current GPS upload to settle
+  // before sending the selection DELETE.
+  //
+  // If selection removal fails, restart GPS
+  // for the previously selected vehicle.
   // ========================================
 
   async function changeVehicle() {
 
     if (actionBusy.current) {
+
       return;
     }
 
     actionBusy.current = true;
 
+    setChangingVehicle(true);
+
+    setError("");
+
+    setVehicleTrackingActive(false);
+
+    setGpsStatus(
+      "Stopping vehicle GPS tracking..."
+    );
+
     try {
 
+      // Stop new GPS readings and wait for
+      // the current backend request to settle.
+
+      const stopCurrentGps =
+        gpsStopRef.current;
+
+      if (stopCurrentGps) {
+
+        await stopCurrentGps(false);
+      }
+
+      if (!mounted.current) {
+
+        return;
+      }
+
+      gpsRef.current = null;
+
+      setCurrentVehicleLocation(null);
+
+      setLastSuccessfulGpsUpload(null);
+
+      // Existing selection removal endpoint.
+
       await request(
+
         `${VEHICLE_API}/selection`,
+
         "DELETE"
+
       );
+
+      if (!mounted.current) {
+
+        return;
+      }
 
       sessionStorage.removeItem(
         VEHICLE_KEY
       );
 
+      setVehicle(null);
+
       navigate(
+
         "/delivery/select-vehicle",
+
         {
           replace: true,
         }
+
       );
 
     } catch (err) {
 
-      setError(err.message);
+      if (mounted.current) {
+
+        setError(err.message);
+
+        if (
+
+          err.status !== 401 &&
+
+          err.status !== 403
+
+        ) {
+
+          // Resume tracking if vehicle
+          // selection removal was unsuccessful.
+
+          setTrackingRestartKey(
+
+            (previous) => previous + 1
+
+          );
+
+        } else {
+
+          setGpsStatus(
+            "GPS tracking stopped. Authorization expired."
+          );
+        }
+      }
 
     } finally {
 
       actionBusy.current = false;
+
+      if (mounted.current) {
+
+        setChangingVehicle(false);
+      }
     }
   }
 
   // ========================================
-  // EXISTING LOGOUT
+  // UPDATED LOGOUT
+  //
+  // Stop the continuous GPS watcher before
+  // removing authentication information.
+  //
+  // Existing logout functionality preserved.
   // ========================================
 
   function logout() {
+
+    gpsStopRef.current?.(true);
+
+    gpsSessionCounterRef.current += 1;
+
+    gpsRef.current = null;
+
+    orderRequestRef.current?.abort();
+
+    orderRequestRef.current = null;
+
+    setVehicleTrackingActive(false);
+
+    setCurrentVehicleLocation(null);
+
+    setLastSuccessfulGpsUpload(null);
 
     sessionStorage.removeItem(
       AUTH_KEY
@@ -1411,73 +2731,132 @@ export default function DeliveryPersonDashboard() {
     );
 
     navigate(
+
       "/login",
+
       {
         replace: true,
       }
+
     );
   }
 
   // ========================================
-  // EXISTING STATISTICS
+  // NEW RETRY GPS TRACKING
+  //
+  // Useful if location permission was
+  // previously denied or tracking stopped.
+  //
+  // Starts a new session only after stopping
+  // the previous watcher.
+  // ========================================
+
+  function retryGpsTracking() {
+
+    if (
+
+      !selectedVehicleId ||
+
+      changingVehicle ||
+
+      actionBusy.current
+
+    ) {
+
+      return;
+    }
+
+    gpsStopRef.current?.(true);
+
+    gpsRef.current = null;
+
+    setCurrentVehicleLocation(null);
+
+    setVehicleTrackingActive(false);
+
+    setTrackingRestartKey(
+
+      (previous) => previous + 1
+
+    );
+  }
+
+  // ========================================
+  // EXISTING ORDER STATISTICS
   // ========================================
 
   const countStatus = (target) =>
+
     orders.filter(
+
       (order) =>
+
         normalizeStatus(
           order.status
         ) === target
+
     ).length;
 
   const stats = [
+
     {
+
       title: "Waiting",
+
       count: countStatus("WAITING"),
+
       icon: Clock3,
+
     },
 
     {
+
       title: "Processing",
+
       count: countStatus("PROCESSING"),
+
       icon: Package,
+
     },
 
     {
+
       title: "On the Way",
+
       count: countStatus("ON_THE_WAY"),
+
       icon: Truck,
+
     },
 
     {
+
       title: "Delivered",
+
       count: countStatus("DELIVERED"),
+
       icon: CheckCircle2,
+
     },
+
   ];
 
   const visibleOrders =
+
     orders.filter(
+
       (order) =>
+
         filter === "ALL" ||
+
         normalizeStatus(
           order.status
         ) === filter
+
     );
 
   // ========================================
-  // EXISTING SELECTED VEHICLE NUMBER
-  //
-  // Passed to DeliveryShopVisits.jsx.
-  // ========================================
-
-  const selectedVehicleNumber =
-    vehicle?.vehicleNumber || "";
-
-  // ========================================
-  // UPDATED MAIN DASHBOARD RENDER
-  //
-  // Homepage theme applied.
+  // MAIN DASHBOARD RENDER
   // ========================================
 
   return (
@@ -1485,20 +2864,17 @@ export default function DeliveryPersonDashboard() {
     <div className="min-h-screen bg-[#FFF9F3] text-[#17265B]">
 
       {/* ======================================
-          UPDATED: BRAND HEADER
-
-          Uses the same blue gradient as
-          the homepage FinalCTASection and
-          wholesale order summary header.
+          EXISTING BRAND HEADER
       ====================================== */}
 
       <header className="relative isolate overflow-hidden border-b border-[#DCE6FF] bg-gradient-to-r from-[#17265B] via-[#233BC8] to-[#3654FF] text-white shadow-sm">
 
-        {/* DECORATIVE HEADER BACKGROUND */}
-
         <div
+
           aria-hidden="true"
+
           className="pointer-events-none absolute inset-0 overflow-hidden"
+
         >
 
           <div className="absolute -left-20 -top-32 h-64 w-64 rounded-full bg-[#8195FF]/20 blur-3xl" />
@@ -1516,8 +2892,11 @@ export default function DeliveryPersonDashboard() {
             <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-white/20 bg-white/10 shadow-sm backdrop-blur-sm">
 
               <IceCreamCone
+
                 size={30}
+
                 strokeWidth={1.7}
+
               />
 
             </div>
@@ -1581,23 +2960,40 @@ export default function DeliveryPersonDashboard() {
             {/* EXISTING CHANGE VEHICLE BUTTON */}
 
             <button
+
               type="button"
+
               onClick={changeVehicle}
-              className="inline-flex items-center justify-center gap-2 rounded-full border border-white/40 bg-white/10 px-5 py-3 text-sm font-bold text-white transition hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+
+              disabled={
+                changingVehicle ||
+                busyId !== null
+              }
+
+              className="inline-flex items-center justify-center gap-2 rounded-full border border-white/40 bg-white/10 px-5 py-3 text-sm font-bold text-white transition hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white disabled:cursor-not-allowed disabled:opacity-50"
+
             >
 
               <ArrowLeft size={17} />
 
-              Change Vehicle
+              {changingVehicle
+
+                ? "Changing Vehicle..."
+
+                : "Change Vehicle"}
 
             </button>
 
             {/* EXISTING LOGOUT BUTTON */}
 
             <button
+
               type="button"
+
               onClick={logout}
+
               className="inline-flex items-center justify-center gap-2 rounded-full bg-white px-5 py-3 text-sm font-bold text-red-600 shadow-sm transition hover:bg-red-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+
             >
 
               <LogOut size={17} />
@@ -1613,19 +3009,17 @@ export default function DeliveryPersonDashboard() {
       </header>
 
       {/* ======================================
-          UPDATED: MAIN BACKGROUND
-
-          Same cream and light blue palette
-          as the homepage.
+          EXISTING MAIN BACKGROUND
       ====================================== */}
 
       <div className="relative isolate overflow-hidden">
 
-        {/* DECORATIVE BACKGROUND */}
-
         <div
+
           aria-hidden="true"
+
           className="pointer-events-none absolute inset-0 overflow-hidden"
+
         >
 
           <div className="absolute -left-32 top-10 h-96 w-96 rounded-full bg-[#DCE6FF]/55 blur-3xl" />
@@ -1637,7 +3031,7 @@ export default function DeliveryPersonDashboard() {
         <main className="relative mx-auto max-w-7xl space-y-7 px-5 py-7 sm:px-6 lg:px-10 lg:py-9">
 
           {/* ====================================
-              UPDATED: DASHBOARD INTRODUCTION
+              EXISTING DASHBOARD INTRODUCTION
           ==================================== */}
 
           <div className="flex flex-wrap items-center justify-between gap-5">
@@ -1667,13 +3061,19 @@ export default function DeliveryPersonDashboard() {
             </div>
 
             <div
+
               aria-hidden="true"
+
               className="hidden h-20 w-20 items-center justify-center rounded-[26px] border border-white bg-gradient-to-br from-[#EAF0FF] to-[#DCE6FF] text-[#3654FF] shadow-sm md:flex"
+
             >
 
               <Truck
+
                 size={39}
+
                 strokeWidth={1.5}
+
               />
 
             </div>
@@ -1681,19 +3081,27 @@ export default function DeliveryPersonDashboard() {
           </div>
 
           {/* ====================================
-              UPDATED: VEHICLE DETAILS CARD
+              UPDATED VEHICLE DETAILS CARD
 
-              Existing vehicle number and GPS
-              status remain unchanged.
+              Existing appearance preserved.
+
+              New:
+              - Live GPS state.
+              - Current device-reported speed.
+              - GPS accuracy.
+              - Latest received location.
+              - Latest successful backend upload.
+              - Retry GPS tracking.
           ==================================== */}
 
           <section className="relative isolate overflow-hidden rounded-[30px] bg-gradient-to-br from-[#17265B] via-[#233BC8] to-[#3654FF] p-6 text-white shadow-[0_15px_45px_rgba(23,38,91,0.15)] sm:p-8">
 
-            {/* DECORATIVE BACKGROUND */}
-
             <div
+
               aria-hidden="true"
+
               className="pointer-events-none absolute inset-0 overflow-hidden"
+
             >
 
               <div className="absolute -left-20 -bottom-32 h-72 w-72 rounded-full bg-[#8195FF]/20 blur-3xl" />
@@ -1701,14 +3109,21 @@ export default function DeliveryPersonDashboard() {
               <div className="absolute -right-20 -top-28 h-80 w-80 rounded-full bg-[#DCE6FF]/20 blur-3xl" />
 
               <Truck
+
                 size={180}
+
                 strokeWidth={1}
+
                 className="absolute -bottom-12 right-[5%] hidden -rotate-12 text-white/10 lg:block"
+
               />
 
               <Sparkles
+
                 size={30}
+
                 className="absolute right-[12%] top-8 hidden text-[#DCE6FF]/50 sm:block"
+
               />
 
             </div>
@@ -1722,8 +3137,11 @@ export default function DeliveryPersonDashboard() {
                 <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-[22px] border border-white/20 bg-white/10 backdrop-blur-sm sm:h-20 sm:w-20">
 
                   <Truck
+
                     size={36}
+
                     strokeWidth={1.6}
+
                   />
 
                 </div>
@@ -1745,24 +3163,34 @@ export default function DeliveryPersonDashboard() {
 
                   </h2>
 
-                  {/* EXISTING GPS STATUS */}
+                  {/* UPDATED GPS STATUS */}
 
                   <div className="mt-4 inline-flex max-w-full items-center gap-2 rounded-full border border-white/20 bg-white/10 px-4 py-2.5 text-xs text-white sm:text-sm">
 
                     <Navigation
+
                       size={16}
+
                       className="shrink-0 text-[#DCE6FF]"
+
                     />
 
                     <span
+
                       className={
+
                         "h-2 w-2 shrink-0 rounded-full " +
+
                         (
+
                           gpsStatus === "GPS connected"
+
                             ? "bg-green-400"
+
                             : "bg-amber-300"
                         )
                       }
+
                     />
 
                     <span className="break-words">
@@ -1772,6 +3200,34 @@ export default function DeliveryPersonDashboard() {
                     </span>
 
                   </div>
+
+                  {/* NEW GPS TRACKING RETRY */}
+
+                  {!vehicleTrackingActive &&
+                    selectedVehicleId &&
+                    !changingVehicle && (
+
+                      <div className="mt-3">
+
+                        <button
+
+                          type="button"
+
+                          onClick={retryGpsTracking}
+
+                          className="inline-flex items-center gap-2 rounded-full border border-white/30 bg-white/10 px-4 py-2.5 text-xs font-bold text-white transition hover:bg-white/20"
+
+                        >
+
+                          <RefreshCw size={15} />
+
+                          Retry GPS Tracking
+
+                        </button>
+
+                      </div>
+
+                    )}
 
                 </div>
 
@@ -1784,8 +3240,11 @@ export default function DeliveryPersonDashboard() {
                 <p className="flex items-start gap-3">
 
                   <Package
+
                     size={18}
+
                     className="mt-0.5 shrink-0 text-[#DCE6FF]"
+
                   />
 
                   <span>
@@ -1802,11 +3261,38 @@ export default function DeliveryPersonDashboard() {
                 <p className="flex items-center gap-3">
 
                   <RefreshCw
+
                     size={17}
+
                     className="shrink-0 text-[#DCE6FF]"
+
                   />
 
                   Orders refresh every 5 seconds.
+
+                </p>
+
+                <div className="border-t border-white/15" />
+
+                <p className="flex items-start gap-3">
+
+                  <Navigation
+
+                    size={17}
+
+                    className="mt-0.5 shrink-0 text-[#DCE6FF]"
+
+                  />
+
+                  <span>
+
+                    {vehicleTrackingActive
+
+                      ? "Vehicle GPS tracking is active."
+
+                      : "Vehicle GPS tracking is not active."}
+
+                  </span>
 
                 </p>
 
@@ -1814,12 +3300,106 @@ export default function DeliveryPersonDashboard() {
 
             </div>
 
+            {/* ====================================
+                NEW CURRENT VEHICLE GPS DETAILS
+            ==================================== */}
+
+            {currentVehicleLocation && (
+
+              <div className="relative mt-7 grid gap-3 border-t border-white/15 pt-6 sm:grid-cols-2 xl:grid-cols-4">
+
+                {/* CURRENT GPS SPEED */}
+
+                <div className="rounded-2xl border border-white/15 bg-white/10 p-4">
+
+                  <p className="text-xs font-semibold text-[#DCE6FF]">
+
+                    GPS Speed
+
+                  </p>
+
+                  <p className="mt-2 text-lg font-extrabold text-white">
+
+                    {formatGpsSpeed(
+                      currentVehicleLocation.speedKmh
+                    )}
+
+                  </p>
+
+                </div>
+
+                {/* GPS ACCURACY */}
+
+                <div className="rounded-2xl border border-white/15 bg-white/10 p-4">
+
+                  <p className="text-xs font-semibold text-[#DCE6FF]">
+
+                    GPS Accuracy
+
+                  </p>
+
+                  <p className="mt-2 text-lg font-extrabold text-white">
+
+                    {formatGpsAccuracy(
+                      currentVehicleLocation.accuracy
+                    )}
+
+                  </p>
+
+                </div>
+
+                {/* LATEST DEVICE GPS READING */}
+
+                <div className="rounded-2xl border border-white/15 bg-white/10 p-4">
+
+                  <p className="text-xs font-semibold text-[#DCE6FF]">
+
+                    Last GPS Reading
+
+                  </p>
+
+                  <p className="mt-2 text-sm font-bold text-white">
+
+                    {formatDate(
+                      currentVehicleLocation.timestamp
+                    )}
+
+                  </p>
+
+                </div>
+
+                {/* LATEST SUCCESSFUL BACKEND UPLOAD */}
+
+                <div className="rounded-2xl border border-white/15 bg-white/10 p-4">
+
+                  <p className="text-xs font-semibold text-[#DCE6FF]">
+
+                    Last Server Synchronization
+
+                  </p>
+
+                  <p className="mt-2 text-sm font-bold text-white">
+
+                    {lastSuccessfulGpsUpload
+
+                      ? formatDate(
+                          lastSuccessfulGpsUpload
+                        )
+
+                      : "Waiting for synchronization"}
+
+                  </p>
+
+                </div>
+
+              </div>
+
+            )}
+
           </section>
 
           {/* ====================================
-              UPDATED: STATISTICS
-
-              Existing statistics are preserved.
+              EXISTING ORDER STATISTICS
           ==================================== */}
 
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
@@ -1827,10 +3407,15 @@ export default function DeliveryPersonDashboard() {
             {stats.map((stat) => (
 
               <StatCard
+
                 key={stat.title}
+
                 title={stat.title}
+
                 count={stat.count}
+
                 icon={stat.icon}
+
               />
 
             ))}
@@ -1844,13 +3429,19 @@ export default function DeliveryPersonDashboard() {
           {error && (
 
             <div
+
               role="alert"
+
               className="flex items-start gap-3 rounded-2xl border border-red-200 bg-red-50 p-5 text-red-700"
+
             >
 
               <AlertCircle
+
                 size={21}
+
                 className="shrink-0"
+
               />
 
               <div>
@@ -1874,12 +3465,7 @@ export default function DeliveryPersonDashboard() {
           )}
 
           {/* ====================================
-              UPDATED: DELIVERY DASHBOARD TABS
-
-              Existing tabs:
-
-              1. Wholesale Delivery Orders
-              2. Manual Shop Visits & Map
+              EXISTING DELIVERY DASHBOARD TABS
           ==================================== */}
 
           <section className="rounded-[26px] border border-[#E5EAF5] bg-white p-5 shadow-[0_8px_28px_rgba(23,38,91,0.05)] sm:p-6">
@@ -1905,18 +3491,27 @@ export default function DeliveryPersonDashboard() {
               {/* EXISTING WHOLESALE ORDERS TAB */}
 
               <button
+
                 type="button"
+
                 onClick={() =>
                   setDeliveryPage("ORDERS")
                 }
+
                 aria-pressed={
                   deliveryPage === "ORDERS"
                 }
+
                 className={
+
                   deliveryPage === "ORDERS"
+
                     ? primaryButtonClass
+
                     : secondaryButtonClass
+
                 }
+
               >
 
                 <Truck size={18} />
@@ -1928,18 +3523,27 @@ export default function DeliveryPersonDashboard() {
               {/* EXISTING MANUAL SHOP VISITS TAB */}
 
               <button
+
                 type="button"
+
                 onClick={() =>
                   setDeliveryPage("SHOP_VISITS")
                 }
+
                 aria-pressed={
                   deliveryPage === "SHOP_VISITS"
                 }
+
                 className={
+
                   deliveryPage === "SHOP_VISITS"
+
                     ? primaryButtonClass
+
                     : secondaryButtonClass
+
                 }
+
               >
 
                 <Store size={18} />
@@ -1953,14 +3557,25 @@ export default function DeliveryPersonDashboard() {
             <p className="mt-4 border-t border-[#E5EAF5] pt-4 text-xs leading-6 text-gray-500 sm:text-sm">
 
               {deliveryPage === "ORDERS"
+
                 ? (
+
                     "Manage wholesale customer orders, " +
+
                     "delivery assignments and delivery status."
+
                   )
+
                 : (
+
                     "Register shops visited outside " +
-                    "wholesale orders and save their " +
-                    "locations as map pins."
+
+                    "wholesale orders, view saved shop pins " +
+
+                    "and monitor your current vehicle's " +
+
+                    "GPS location and movement."
+
                   )}
 
             </p>
@@ -1968,11 +3583,7 @@ export default function DeliveryPersonDashboard() {
           </section>
 
           {/* ====================================
-              WHOLESALE DELIVERY ORDERS
-
-              Existing functionality unchanged.
-
-              Only visual styling is modified.
+              EXISTING WHOLESALE DELIVERY ORDERS
           ==================================== */}
 
           {deliveryPage === "ORDERS" && (
@@ -1984,13 +3595,19 @@ export default function DeliveryPersonDashboard() {
               {locationError && (
 
                 <div
+
                   role="alert"
+
                   className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-5 text-amber-800"
+
                 >
 
                   <AlertCircle
+
                     size={21}
+
                     className="shrink-0"
+
                   />
 
                   <div>
@@ -2021,9 +3638,7 @@ export default function DeliveryPersonDashboard() {
 
               )}
 
-              {/* ==================================
-                  UPDATED: ORDERS HEADER
-              ================================== */}
+              {/* EXISTING ORDERS HEADER */}
 
               <div className="flex flex-wrap items-center justify-between gap-4">
 
@@ -2063,21 +3678,33 @@ export default function DeliveryPersonDashboard() {
                 {/* EXISTING REFRESH ORDERS */}
 
                 <button
+
                   type="button"
+
                   onClick={() =>
                     loadOrders(true)
                   }
+
                   disabled={refreshing}
+
                   className={secondaryButtonClass}
+
                 >
 
                   <RefreshCw
+
                     size={17}
+
                     className={
+
                       refreshing
+
                         ? "motion-safe:animate-spin"
+
                         : ""
+
                     }
+
                   />
 
                   Refresh Orders
@@ -2086,46 +3713,68 @@ export default function DeliveryPersonDashboard() {
 
               </div>
 
-              {/* ==================================
-                  UPDATED: STATUS FILTERS
-
-                  Existing filter values preserved.
-              ================================== */}
+              {/* EXISTING STATUS FILTERS */}
 
               <div className="flex flex-wrap gap-2 rounded-2xl border border-[#E5EAF5] bg-white p-3 shadow-sm">
 
                 {[
+
                   "ALL",
+
                   "WAITING",
+
                   "PROCESSING",
+
                   "ON_THE_WAY",
+
                   "DELIVERED",
+
                 ].map((status) => (
 
                   <button
+
                     key={status}
+
                     type="button"
+
                     onClick={() =>
                       setFilter(status)
                     }
+
                     className={
+
                       "rounded-full border px-4 py-2.5 " +
+
                       "text-xs font-bold transition sm:text-sm " +
+
                       (
+
                         filter === status
+
                           ? (
+
                               "border-transparent " +
+
                               "bg-gradient-to-r " +
+
                               "from-[#3654FF] to-[#233BC8] " +
+
                               "text-white shadow-sm"
+
                             )
+
                           : (
+
                               "border-[#E5EAF5] bg-[#F8FAFF] " +
+
                               "text-[#17265B] hover:border-[#B8C6FF] " +
+
                               "hover:bg-[#EDF1FF]"
+
                             )
                       )
                     }
+
                   >
 
                     {status.replaceAll(
@@ -2140,20 +3789,21 @@ export default function DeliveryPersonDashboard() {
               </div>
 
               {/* ==================================
-                  UPDATED: ORDER LIST
+                  EXISTING ORDER LIST
               ================================== */}
 
               {loading ? (
-
-                /* EXISTING LOADING STATE */
 
                 <div className="rounded-[28px] border border-[#E5EAF5] bg-white px-6 py-14 text-center shadow-sm">
 
                   <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-3xl bg-[#EAF0FF]">
 
                     <RefreshCw
+
                       size={29}
+
                       className="motion-safe:animate-spin text-[#3654FF]"
+
                     />
 
                   </div>
@@ -2174,16 +3824,18 @@ export default function DeliveryPersonDashboard() {
 
               ) : visibleOrders.length === 0 ? (
 
-                /* EXISTING EMPTY STATE */
-
                 <div className="rounded-[28px] border border-dashed border-[#DCE6FF] bg-white px-6 py-14 text-center shadow-sm">
 
                   <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-[28px] bg-gradient-to-br from-[#EAF0FF] to-[#DCE6FF]">
 
                     <Package
+
                       size={38}
+
                       strokeWidth={1.5}
+
                       className="text-[#3654FF]"
+
                     />
 
                   </div>
@@ -2226,22 +3878,24 @@ export default function DeliveryPersonDashboard() {
                     return (
 
                       <article
+
                         key={orderId}
+
                         className="overflow-hidden rounded-[28px] border border-[#E5EAF5] bg-white shadow-[0_8px_28px_rgba(23,38,91,0.06)] transition hover:shadow-md"
+
                       >
 
-                        {/* ========================
-                            BRAND COLOUR STRIP
-                        ======================== */}
+                        {/* EXISTING BRAND COLOUR STRIP */}
 
                         <div
+
                           aria-hidden="true"
+
                           className="h-1 bg-gradient-to-r from-[#3654FF] via-[#A8B8FF] to-[#DCE6FF]"
+
                         />
 
-                        {/* ========================
-                            UPDATED: ORDER HEADER
-                        ======================== */}
+                        {/* EXISTING ORDER HEADER */}
 
                         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E5EAF5] bg-gradient-to-r from-[#EAF0FF] via-[#F5F7FF] to-white p-5 sm:p-6">
 
@@ -2279,22 +3933,20 @@ export default function DeliveryPersonDashboard() {
                           </div>
 
                           <StatusBadge
+
                             status={order.status}
+
                           />
 
                         </div>
 
                         <div className="space-y-6 p-5 sm:p-6">
 
-                          {/* ======================
-                              SHOP AND ASSIGNMENT
-                          ====================== */}
+                          {/* EXISTING SHOP AND ASSIGNMENT */}
 
                           <div className="grid gap-5 md:grid-cols-2">
 
-                            {/* ====================
-                                WHOLESALE SHOP
-                            ==================== */}
+                            {/* WHOLESALE SHOP DETAILS */}
 
                             <div className="rounded-2xl border border-[#E5EAF5] bg-[#FAFBFF] p-5">
 
@@ -2317,8 +3969,11 @@ export default function DeliveryPersonDashboard() {
                               <p className="mt-4 flex items-start gap-3 text-sm leading-6 text-gray-600">
 
                                 <MapPin
+
                                   size={18}
+
                                   className="mt-0.5 shrink-0 text-[#3654FF]"
+
                                 />
 
                                 <span>
@@ -2333,15 +3988,21 @@ export default function DeliveryPersonDashboard() {
                               <p className="mt-3 flex items-center gap-3 text-sm text-gray-600">
 
                                 <Phone
+
                                   size={17}
+
                                   className="shrink-0 text-[#3654FF]"
+
                                 />
 
                                 {order.phone ? (
 
                                   <a
+
                                     href={`tel:${order.phone}`}
+
                                     className="font-semibold text-[#3654FF] hover:underline"
+
                                   >
 
                                     {order.phone}
@@ -2359,8 +4020,11 @@ export default function DeliveryPersonDashboard() {
                               {/* EXISTING SHOP GPS */}
 
                               {hasValidGps(
+
                                 shopGps.latitude,
+
                                 shopGps.longitude
+
                               ) && (
 
                                 <div className="mt-4 rounded-xl border border-[#DCE6FF] bg-white p-3">
@@ -2397,7 +4061,6 @@ export default function DeliveryPersonDashboard() {
 
                                   This order has no saved
                                   delivery destination.
-
                                   Confirm the shop location
                                   before travelling.
 
@@ -2407,9 +4070,7 @@ export default function DeliveryPersonDashboard() {
 
                             </div>
 
-                            {/* ====================
-                                DELIVERY ASSIGNMENT
-                            ==================== */}
+                            {/* EXISTING DELIVERY ASSIGNMENT */}
 
                             <div className="rounded-2xl border border-[#E5EAF5] bg-[#FAFBFF] p-5">
 
@@ -2517,16 +4178,9 @@ export default function DeliveryPersonDashboard() {
 
                           </div>
 
-                          {/* ======================
+                          {/* ==================================
                               EXISTING ORDER PRODUCTS
-
-                              Existing columns:
-
-                              Product
-                              Size
-                              Quantity
-                              Subtotal
-                          ====================== */}
+                          ================================== */}
 
                           <div>
 
@@ -2602,11 +4256,14 @@ export default function DeliveryPersonDashboard() {
                                       (item, index) => (
 
                                         <tr
+
                                           key={
                                             item.id ??
                                             index
                                           }
+
                                           className="transition hover:bg-[#FAFBFF]"
+
                                         >
 
                                           {/* EXISTING PRODUCT */}
@@ -2619,10 +4276,12 @@ export default function DeliveryPersonDashboard() {
 
                                             {(item.flavour ||
                                               item.selectedFlavour)
+
                                               ? ` - ${
                                                   item.flavour ||
                                                   item.selectedFlavour
                                                 }`
+
                                               : ""}
 
                                           </td>
@@ -2653,8 +4312,11 @@ export default function DeliveryPersonDashboard() {
                                           <td className="whitespace-nowrap p-4 text-right font-semibold text-[#17265B]">
 
                                             {money(
+
                                               item.subtotal ??
+
                                               item.lineTotal
+
                                             )}
 
                                           </td>
@@ -2669,8 +4331,11 @@ export default function DeliveryPersonDashboard() {
                                     <tr>
 
                                       <td
+
                                         colSpan={4}
+
                                         className="p-6 text-center text-gray-500"
+
                                       >
 
                                         Product details
@@ -2691,12 +4356,9 @@ export default function DeliveryPersonDashboard() {
 
                           </div>
 
-                          {/* ======================
-                              UPDATED: PAYMENT DETAILS
-
-                              Existing amounts and
-                              payment data unchanged.
-                          ====================== */}
+                          {/* ==================================
+                              EXISTING PAYMENT DETAILS
+                          ================================== */}
 
                           <div className="flex flex-wrap items-center justify-between gap-5 rounded-2xl border border-[#DCE6FF] bg-gradient-to-r from-[#EAF0FF] to-[#F5F7FF] p-5 sm:p-6">
 
@@ -2713,8 +4375,11 @@ export default function DeliveryPersonDashboard() {
                               <p className="mt-2 text-2xl font-extrabold text-[#3654FF] sm:text-3xl">
 
                                 {money(
+
                                   order.finalTotal ??
+
                                   order.totalAmount
+
                                 )}
 
                               </p>
@@ -2753,32 +4418,40 @@ export default function DeliveryPersonDashboard() {
 
                           </div>
 
-                          {/* ======================
-                              UPDATED: DELIVERY ACTIONS
-
-                              All existing action
-                              handlers are preserved.
-                          ====================== */}
+                          {/* ==================================
+                              EXISTING DELIVERY ACTIONS
+                          ================================== */}
 
                           <div className="flex flex-wrap items-center justify-end gap-3 border-t border-[#E5EAF5] pt-5">
 
-                            {/* EXISTING GOOGLE MAPS ROUTE */}
+                            {/* UPDATED GOOGLE MAPS ROUTE */}
 
                             <button
+
                               type="button"
+
                               onClick={() =>
                                 openRoute(order)
                               }
+
                               title={
+
                                 routeAvailable
+
                                   ? "Open directions in Google Maps"
+
                                   : "Shop delivery location is missing"
+
                               }
+
                               className={secondaryButtonClass}
+
                             >
 
                               <Navigation
+
                                 size={17}
+
                               />
 
                               Show Route
@@ -2790,23 +4463,36 @@ export default function DeliveryPersonDashboard() {
                             {status === "WAITING" && (
 
                               <button
+
                                 type="button"
+
                                 disabled={
-                                  busyId !== null
+                                  busyId !== null ||
+                                  changingVehicle
                                 }
+
                                 onClick={() =>
+
                                   updateOrder(
+
                                     orderId,
+
                                     "claim"
+
                                   )
+
                                 }
+
                                 className={primaryButtonClass}
+
                               >
 
                                 <Package size={17} />
 
                                 {busyId === orderId
+
                                   ? "Claiming..."
+
                                   : "Claim Order"}
 
                               </button>
@@ -2818,23 +4504,36 @@ export default function DeliveryPersonDashboard() {
                             {status === "PROCESSING" && (
 
                               <button
+
                                 type="button"
+
                                 disabled={
-                                  busyId !== null
+                                  busyId !== null ||
+                                  changingVehicle
                                 }
+
                                 onClick={() =>
+
                                   updateOrder(
+
                                     orderId,
+
                                     "on-the-way"
+
                                   )
+
                                 }
+
                                 className="inline-flex items-center justify-center gap-2 rounded-full bg-gradient-to-r from-amber-600 to-amber-700 px-5 py-3 text-sm font-bold text-white shadow-sm transition hover:from-amber-700 hover:to-amber-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 disabled:cursor-not-allowed disabled:opacity-50"
+
                               >
 
                                 <Truck size={17} />
 
                                 {busyId === orderId
+
                                   ? "Updating..."
+
                                   : "Mark On the Way"}
 
                               </button>
@@ -2846,23 +4545,36 @@ export default function DeliveryPersonDashboard() {
                             {status === "ON_THE_WAY" && (
 
                               <button
+
                                 type="button"
+
                                 disabled={
-                                  busyId !== null
+                                  busyId !== null ||
+                                  changingVehicle
                                 }
+
                                 onClick={() =>
+
                                   updateOrder(
+
                                     orderId,
+
                                     "delivered"
+
                                   )
+
                                 }
+
                                 className="inline-flex items-center justify-center gap-2 rounded-full bg-gradient-to-r from-green-600 to-green-700 px-5 py-3 text-sm font-bold text-white shadow-sm transition hover:from-green-700 hover:to-green-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-500 disabled:cursor-not-allowed disabled:opacity-50"
+
                               >
 
                                 <CheckCircle2 size={18} />
 
                                 {busyId === orderId
+
                                   ? "Updating..."
+
                                   : "Mark Delivered"}
 
                               </button>
@@ -2876,7 +4588,9 @@ export default function DeliveryPersonDashboard() {
                               <span className="inline-flex items-center gap-2 rounded-full border border-green-200 bg-green-50 px-4 py-3 text-sm font-bold text-green-700">
 
                                 <CheckCircle2
+
                                   size={19}
+
                                 />
 
                                 Delivery Completed
@@ -2903,10 +4617,7 @@ export default function DeliveryPersonDashboard() {
           )}
 
           {/* ====================================
-              EXISTING MANUAL SHOP VISITS PAGE
-
-              DeliveryShopVisits component
-              remains completely unchanged.
+              UPDATED MANUAL SHOP VISITS PAGE
 
               Existing functionality:
 
@@ -2914,19 +4625,53 @@ export default function DeliveryPersonDashboard() {
               - Shop address and phone.
               - Contact person.
               - Visit notes.
-              - Current GPS location.
+              - Manual GPS selection.
               - Manual map pin placement.
-              - Saving shops to PostgreSQL.
-              - Displaying saved map markers.
-              - Viewing saved shop visits.
+              - Saved shop records.
+
+              New functionality:
+
+              - Current delivery vehicle marker.
+              - Animated GPS movement.
+              - Actual vehicle movement trail.
+              - GPS accuracy circle.
+              - Follow Vehicle.
+              - Center Vehicle.
+              - Show All Saved Shops.
+              - Show / Hide Trail.
+
+              The same GPS watcher continues
+              running when switching tabs.
           ==================================== */}
 
           {deliveryPage === "SHOP_VISITS" && (
 
             <DeliveryShopVisits
+
               vehicleNumber={
+
                 selectedVehicleNumber
+
               }
+
+              vehicleLocation={
+
+                currentVehicleLocation
+
+              }
+
+              trackingActive={
+
+                vehicleTrackingActive
+
+              }
+
+              trackingSessionKey={
+
+                trackingSessionKey
+
+              }
+
             />
 
           )}
@@ -2936,10 +4681,7 @@ export default function DeliveryPersonDashboard() {
       </div>
 
       {/* ======================================
-          UPDATED: BRAND FOOTER
-
-          Decorative appearance only.
-          No new backend functionality.
+          EXISTING BRAND FOOTER
       ====================================== */}
 
       <footer className="mt-6 border-t border-[#E5EAF5] bg-white">
@@ -2951,8 +4693,11 @@ export default function DeliveryPersonDashboard() {
             <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#EAF0FF] text-[#3654FF]">
 
               <IceCreamCone
+
                 size={24}
+
                 strokeWidth={1.7}
+
               />
 
             </div>

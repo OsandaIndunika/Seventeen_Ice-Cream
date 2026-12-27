@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 
 // =========================================================
-// UPDATED SEVENTEEN ICE CREAM BRAND COLOURS
+// SEVENTEEN ICE CREAM BRAND COLOURS
 //
 // Navy Blue:  #17265B
 // Royal Blue: #3654FF
@@ -21,20 +21,17 @@ import {
 // Cream:      #FFF9F3
 // White:      #FFFFFF
 //
-// Pink, strawberry, peach, green and unrelated
-// decorative colours have been removed.
-//
-// Existing functionality remains unchanged.
+// Existing brand colours, responsive layout,
+// photography and animations are preserved.
 // =========================================================
 
 
 // =========================================================
 // BULK ORDER CUSTOMER CATEGORIES
 //
-// Updated to use the Seventeen Ice Cream
-// blue-and-cream brand colour palette.
+// Existing customer categories preserved.
 //
-// Existing category titles and icons preserved.
+// This information is promotional only.
 // =========================================================
 
 const bulkCategories = [
@@ -72,27 +69,48 @@ const bulkCategories = [
 ];
 
 // =========================================================
-// BULK ORDER PROMOTIONAL SECTION
+// NEW: WHOLESALE ORDERING PAGE
 //
-// Existing route:
+// Previous destination:
 //
 // /wholesale
 //
-// This component is promotional only.
+// Updated destination:
+//
+// /flavours
+//
+// The Flavours page now contains:
+//
+// - Product collection.
+// - Current Admin-approved wholesale prices.
+// - Flavour and quantity selection.
+// - Order Summary.
+// - Wholesale Checkout.
+// - Shopping cart continuation.
+//
+// The homepage remains a marketing page.
+// =========================================================
+
+const WHOLESALE_ORDER_ROUTE = "/flavours";
+
+// =========================================================
+// BULK ORDER PROMOTIONAL SECTION
+//
+// This component is responsible only for promoting
+// ice cream products and wholesale opportunities.
 //
 // No backend API requests.
-// No price modifications.
-// No cart modifications.
+// No price calculations.
+// No quantity selection.
+// No shopping cart modifications.
+// No order submission.
+// No payment processing.
 // No database modifications.
 //
-// Updated styling matches:
+// Existing component appearance is preserved.
 //
-// Home.jsx
-// HomepageBannerCarousel.jsx
-// WholesaleBusinessSection.jsx
-//
-// Existing component structure, navigation
-// and content remain unchanged.
+// Customers are redirected to the Flavours page
+// to begin the existing wholesale ordering process.
 // =========================================================
 
 export default function BulkOrderSection() {
@@ -113,14 +131,9 @@ export default function BulkOrderSection() {
 
         <div className="relative isolate overflow-hidden rounded-[32px] border border-white/80 bg-gradient-to-br from-[#DCE6FF] via-[#EDF1FF] to-[#FFF9F3] shadow-[0_20px_60px_rgba(23,38,91,0.08)] sm:rounded-[42px]">
 
-          {/* ===========================================
-              UPDATED DECORATIVE BACKGROUND ELEMENTS
-
-              Pink and peach background effects
-              replaced with blue and white.
-
-              Pointer events remain disabled.
-              =========================================== */}
+          {/* =========================================== */}
+          {/* EXISTING DECORATIVE BACKGROUND ELEMENTS */}
+          {/* =========================================== */}
 
           {/* SOFT WHITE BACKGROUND */}
 
@@ -157,7 +170,7 @@ export default function BulkOrderSection() {
 
           </div>
 
-          {/* UPDATED DECORATIVE ICE CREAM ICON */}
+          {/* DECORATIVE ICE CREAM ICON */}
 
           <div
             aria-hidden="true"
@@ -226,7 +239,7 @@ export default function BulkOrderSection() {
               </h2>
 
               {/* ===================================== */}
-              {/* EXISTING DESCRIPTION */}
+              {/* EXISTING PROMOTIONAL DESCRIPTION */}
               {/* ===================================== */}
 
               <p className="mt-6 max-w-xl text-sm leading-8 text-[#596680] sm:text-base">
@@ -240,16 +253,14 @@ export default function BulkOrderSection() {
               </p>
 
               {/* =======================================
-                  UPDATED CUSTOMER CATEGORIES
-
-                  Existing categories:
+                  EXISTING CUSTOMER CATEGORIES
 
                   Special Events
                   Retail Shops
                   Bulk Orders
 
-                  All icons and backgrounds now
-                  follow the brand colour palette.
+                  Existing icons and brand colours
+                  are preserved.
                   ======================================= */}
 
               <div className="mt-7 flex flex-wrap gap-3">
@@ -291,17 +302,25 @@ export default function BulkOrderSection() {
               </div>
 
               {/* =======================================
-                  EXISTING ACTION BUTTON
+                  UPDATED WHOLESALE ORDER BUTTON
 
-                  Navigation destination remains:
+                  Customers are redirected to:
 
-                  /wholesale
+                  /flavours
+
+                  The existing Shop.jsx page handles
+                  the complete product selection and
+                  wholesale ordering workflow.
+
+                  No order is created from this
+                  promotional homepage component.
                   ======================================= */}
 
               <div className="mt-9 flex flex-wrap items-center gap-5">
 
                 <Link
-                  to="/wholesale"
+                  to={WHOLESALE_ORDER_ROUTE}
+                  aria-label="Explore ice cream flavours and place a bulk order"
                   className="group inline-flex items-center justify-center gap-3 rounded-full bg-[#3654FF] px-7 py-4 text-sm font-bold text-white shadow-[0_10px_25px_rgba(54,84,255,0.25)] transition duration-300 hover:-translate-y-1 hover:bg-[#2845E5] hover:shadow-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3654FF] focus-visible:ring-offset-2"
                 >
 
@@ -317,17 +336,33 @@ export default function BulkOrderSection() {
               </div>
 
               {/* =======================================
-                  UPDATED ADDITIONAL BRAND MESSAGE
+                  NEW: ORDERING PAGE INFORMATION
 
-                  Previous pink heart icon replaced
-                  with the royal blue brand colour.
+                  Direct customers to the dedicated
+                  Flavours page for current prices,
+                  quantities and wholesale ordering.
+
+                  This is informational text only.
+                  ======================================= */}
+
+              <p className="mt-4 max-w-md text-xs leading-6 text-[#596680] sm:text-sm">
+
+                Browse our flavours, view current
+                wholesale prices and select the
+                quantities you need on our Flavours
+                page.
+
+              </p>
+
+              {/* =======================================
+                  EXISTING ADDITIONAL BRAND MESSAGE
                   ======================================= */}
 
               <div className="mt-6 flex items-center gap-2 text-xs font-medium text-[#71809C]">
 
                 <Heart
                   size={15}
-                  className="text-[#3654FF]"
+                  className="shrink-0 text-[#3654FF]"
                 />
 
                 Made for sharing. Perfect for celebrating.
@@ -343,12 +378,10 @@ export default function BulkOrderSection() {
             <div className="relative mx-auto w-full max-w-lg">
 
               {/* =======================================
-                  UPDATED DECORATIVE CIRCLES
+                  EXISTING DECORATIVE CIRCLES
 
-                  Pink decorative circle removed.
-
-                  Light blue and royal blue shades
-                  are used instead.
+                  Existing light-blue and royal-blue
+                  colour variations preserved.
                   ======================================= */}
 
               <div
@@ -407,13 +440,7 @@ export default function BulkOrderSection() {
               </div>
 
               {/* =======================================
-                  UPDATED FLOATING CELEBRATION CARD
-
-                  Pink background and pink icon
-                  replaced with light blue and
-                  royal blue.
-
-                  Existing card content preserved.
+                  EXISTING FLOATING CELEBRATION CARD
                   ======================================= */}
 
               <div className="absolute -bottom-4 -left-3 flex items-center gap-3 rounded-2xl border border-white bg-white p-4 shadow-xl sm:-left-7 sm:bottom-10">
@@ -449,13 +476,13 @@ export default function BulkOrderSection() {
               {/* =======================================
                   EXISTING FLOATING ICE CREAM ICON
 
-                  Already follows the Seventeen
-                  Ice Cream brand colour palette.
-
                   Existing styling preserved.
                   ======================================= */}
 
-              <div className="absolute -right-3 top-8 flex h-14 w-14 rotate-12 items-center justify-center rounded-2xl border-4 border-white bg-[#3654FF] text-white shadow-xl sm:-right-6 sm:h-16 sm:w-16">
+              <div
+                aria-hidden="true"
+                className="absolute -right-3 top-8 flex h-14 w-14 rotate-12 items-center justify-center rounded-2xl border-4 border-white bg-[#3654FF] text-white shadow-xl sm:-right-6 sm:h-16 sm:w-16"
+              >
 
                 <IceCreamCone
                   size={30}

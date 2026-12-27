@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 
 // =========================================================
-// UPDATED SEVENTEEN ICE CREAM BRAND COLOURS
+// SEVENTEEN ICE CREAM BRAND COLOURS
 //
 // Navy Blue:  #17265B
 // Royal Blue: #3654FF
@@ -21,29 +21,97 @@ import {
 // Cream:      #FFF9F3
 // White:      #FFFFFF
 //
-// Pink, peach, orange and green decorative
-// colours have been removed.
-//
-// Existing ordering functionality preserved.
+// Existing brand colours, images, animations
+// and responsive layout are preserved.
 // =========================================================
 
 
 // =========================================================
-// ORDERING STEPS
+// UPDATED ORDERING NAVIGATION CONFIGURATION
 //
-// Existing wholesale ordering workflow preserved.
+// /flavours
+//
+// Dedicated product selection page.
+//
+// Includes:
+//
+// - Product collection.
+// - Current approved wholesale prices.
+// - Flavour selection.
+// - Quantity selection.
+// - Add to Cart.
+// - View Cart.
+// - Review Cart & Continue.
+//
+// /cart
+//
+// Single shopping cart and detailed Order Summary.
+//
+// /checkout
+//
+// Existing wholesale authentication, delivery
+// information, payment and order submission.
+//
+// /how-to-order
+//
+// Detailed ordering instructions.
+//
+// Existing application routes are preserved.
+// =========================================================
+
+const FLAVOURS_ROUTE = "/flavours";
+
+const HOW_TO_ORDER_ROUTE = "/how-to-order";
+
+// =========================================================
+// WHOLESALE MINIMUM QUANTITY
+//
+// Existing wholesale requirement:
+//
+// Minimum 5 units per product/flavour combination.
+//
+// Information displayed in the ordering instructions.
+//
+// Actual validation remains in:
+//
+// Cart.jsx
+// Checkout.jsx
+// Backend order validation.
+// =========================================================
+
+const WHOLESALE_MINIMUM = 5;
+
+// =========================================================
+// UPDATED ORDERING STEPS
+//
+// SINGLE SHOPPING CART WORKFLOW.
 //
 // Step 1:
-// Browse products, flavours and prices.
+//
+// Browse the Flavours page and add selected
+// products directly to the shopping cart.
 //
 // Step 2:
-// Add products to the shopping cart.
+//
+// Open the shopping cart, review products,
+// quantities, current prices and Order Summary.
 //
 // Step 3:
-// Complete delivery and payment information
-// through the existing checkout process.
 //
-// Only decorative colours have been updated.
+// Proceed to checkout, sign in as a wholesale
+// customer, enter delivery details, select a
+// payment method and submit the order.
+//
+// REMOVED INSTRUCTIONS:
+//
+// - Separate Current Order Selection.
+// - Separate Order Summary on Flavours page.
+// - Add to Order Summary.
+// - Add to Cart & Continue.
+// - Duplicate Wholesale Checkout section.
+//
+// Existing card design, images, icons and
+// brand colours remain unchanged.
 // =========================================================
 
 const orderingSteps = [
@@ -55,8 +123,10 @@ const orderingSteps = [
 
     title: "Pick Your Favourites",
 
+    // UPDATED: DIRECT ADD TO CART INSTRUCTIONS
+
     description:
-      "Explore our delicious ice cream collection, choose your preferred flavours and select the quantities you need.",
+      "Visit our Flavours page to explore our delicious ice cream collection. Choose your preferred flavours, view current wholesale prices, select the quantities you need and add products directly to your shopping cart.",
 
     icon: IceCreamCone,
 
@@ -66,7 +136,7 @@ const orderingSteps = [
     imageAlt:
       "Delicious ice cream cone from our product collection",
 
-    // UPDATED: BLUE AND WHITE THEME
+    // EXISTING BLUE AND WHITE THEME
 
     background:
       "bg-[#F5F8FF]",
@@ -80,10 +150,14 @@ const orderingSteps = [
     borderColor:
       "border-[#DCE6FF]",
 
+    // UPDATED: PRODUCT SELECTION FEATURES
+
     features: [
-      "Browse available products",
-      "Select flavours and quantities",
-      "View current wholesale prices",
+      "Browse products and current wholesale prices",
+
+      "Select your preferred flavours and quantities",
+
+      "Add products directly to your shopping cart",
     ],
   },
 
@@ -94,8 +168,15 @@ const orderingSteps = [
 
     title: "Fill Your Cart",
 
+    // UPDATED: SINGLE SHOPPING CART
+    //
+    // The detailed Order Summary is now available
+    // only through the actual shopping cart.
+    //
+    // No separate product selection transfer.
+
     description:
-      "Add your selected products to the shopping cart and review your quantities, flavours and current wholesale prices.",
+      `Open your shopping cart to review the selected products, flavours, quantities and current wholesale prices. Ensure each product/flavour combination contains at least ${WHOLESALE_MINIMUM} units before proceeding to checkout.`,
 
     icon: ShoppingCart,
 
@@ -119,10 +200,14 @@ const orderingSteps = [
     borderColor:
       "border-[#DCE6FF]",
 
+    // UPDATED: CART REVIEW FEATURES
+
     features: [
-      "Review selected products",
-      "Adjust order quantities",
-      "Check your order subtotal",
+      "Review your shopping cart and Order Summary",
+
+      `Adjust quantities to at least ${WHOLESALE_MINIMUM} units per product/flavour`,
+
+      "Confirm subtotals and proceed to checkout",
     ],
   },
 
@@ -133,8 +218,10 @@ const orderingSteps = [
 
     title: "Order & Enjoy",
 
+    // EXISTING WHOLESALE CHECKOUT WORKFLOW
+
     description:
-      "Sign in as a wholesale customer, enter your delivery information, choose a payment method and submit your order.",
+      "Proceed to checkout, sign in as a wholesale customer if required, enter your delivery information, choose a payment method and submit your order.",
 
     icon: Truck,
 
@@ -144,7 +231,7 @@ const orderingSteps = [
     imageAlt:
       "Delicious ice cream to enjoy after ordering",
 
-    // UPDATED: CREAM AND NAVY BLUE THEME
+    // EXISTING CREAM AND NAVY BLUE THEME
 
     background:
       "bg-[#FFF9F3]",
@@ -158,9 +245,13 @@ const orderingSteps = [
     borderColor:
       "border-[#DCE6FF]",
 
+    // EXISTING CHECKOUT FEATURES
+
     features: [
       "Enter your delivery details",
+
       "Choose a payment method",
+
       "Submit your wholesale order",
     ],
   },
@@ -170,26 +261,39 @@ const orderingSteps = [
 // =========================================================
 // HOW TO ORDER SECTION
 //
-// Existing routes:
+// This component remains informational and promotional.
 //
-// /how-to-order
-// /flavours
+// UPDATED RESPONSIBILITY:
 //
-// This component explains the existing
-// ordering workflow.
+// Explain the simplified wholesale ordering workflow:
 //
-// It does not create orders, process payments
-// or modify shopping cart information.
+// Flavours -> Shopping Cart -> Checkout.
 //
-// Updated colour styling matches:
+// The homepage remains a marketing page.
+//
+// No backend API requests.
+// No price modifications.
+// No product quantity modifications.
+// No shopping cart modifications.
+// No order creation.
+// No payment processing.
+// No database modifications.
+//
+// Actual ordering functionality remains in:
+//
+// Shop.jsx
+// CartContext.jsx
+// Cart.jsx
+// Checkout.jsx
+//
+// Existing visual design matches:
 //
 // Home.jsx
 // HomepageBannerCarousel.jsx
 // BulkOrderSection.jsx
 // WholesaleBusinessSection.jsx
 //
-// Existing layout, content and navigation
-// remain unchanged.
+// Existing component structure is preserved.
 // =========================================================
 
 export default function HowToOrderSection() {
@@ -203,7 +307,7 @@ export default function HowToOrderSection() {
     >
 
       {/* ============================================= */}
-      {/* UPDATED DECORATIVE BACKGROUND */}
+      {/* EXISTING DECORATIVE BACKGROUND */}
       {/* ============================================= */}
 
       {/* SOFT BLUE BACKGROUND */}
@@ -242,7 +346,7 @@ export default function HowToOrderSection() {
 
         <div className="mx-auto max-w-3xl text-center">
 
-          {/* SECTION LABEL */}
+          {/* EXISTING SECTION LABEL */}
 
           <div className="inline-flex items-center gap-2 rounded-full bg-[#EDF1FF] px-4 py-2">
 
@@ -278,14 +382,25 @@ export default function HowToOrderSection() {
 
           </h2>
 
-          {/* EXISTING DESCRIPTION */}
+          {/* =========================================
+              UPDATED SECTION DESCRIPTION
+
+              Introduces the single shopping cart
+              ordering process.
+
+              No instructions about transferring
+              products from a separate selection.
+              ========================================= */}
 
           <p className="mx-auto mt-5 max-w-xl text-sm leading-8 text-[#71809C] sm:text-base">
 
             Your next ice cream order is just three
-            simple steps away. Discover an easy
-            way to order your favourite products
-            for your business or special occasion.
+            simple steps away.
+
+            Browse our Flavours page, add your
+            favourite products directly to your
+            shopping cart and complete your
+            wholesale order when you are ready.
 
           </p>
 
@@ -294,19 +409,23 @@ export default function HowToOrderSection() {
         {/* ===========================================
             THREE ORDERING STEP CARDS
 
-            UPDATED COLOURS:
-
             Step 01:
-            Soft blue background.
+
+            Browse products, select flavours and
+            quantities, and Add to Cart.
 
             Step 02:
-            Light blue background.
+
+            Review your shopping cart, adjust quantities,
+            check minimums and review the Order Summary.
 
             Step 03:
-            Cream background.
 
-            Existing images, descriptions,
-            icons and features preserved.
+            Complete delivery, payment and order
+            submission through existing checkout.
+
+            Existing images, icons, backgrounds
+            and card layouts are preserved.
             =========================================== */}
 
         <div className="relative mt-12 grid gap-8 md:grid-cols-3 lg:mt-16 lg:gap-9">
@@ -334,10 +453,7 @@ export default function HowToOrderSection() {
                 >
 
                   {/* ===================================
-                      BACKGROUND DECORATIVE NUMBER
-
-                      Uses the updated brand colour
-                      configured for each step.
+                      EXISTING BACKGROUND STEP NUMBER
                       =================================== */}
 
                   <span
@@ -355,7 +471,7 @@ export default function HowToOrderSection() {
 
                   <div className="relative mb-5 flex items-center justify-between">
 
-                    {/* UPDATED STEP ICON */}
+                    {/* EXISTING STEP ICON */}
 
                     <div
                       className={`flex h-14 w-14 items-center justify-center rounded-2xl border border-white/80 ${step.iconBackground} ${step.textColor} shadow-sm transition duration-300 group-hover:rotate-6 group-hover:scale-105`}
@@ -368,7 +484,7 @@ export default function HowToOrderSection() {
 
                     </div>
 
-                    {/* STEP NUMBER AND LABEL */}
+                    {/* EXISTING STEP NUMBER AND LABEL */}
 
                     <div className="text-right">
 
@@ -393,9 +509,13 @@ export default function HowToOrderSection() {
                   {/* ===================================
                       EXISTING STEP IMAGE
 
-                      Image URLs, alternative text,
-                      lazy loading, image dimensions
-                      and hover animations preserved.
+                      Original image URL.
+                      Alternative text.
+                      Lazy loading.
+                      Responsive dimensions.
+                      Existing hover animations.
+
+                      All preserved.
                       =================================== */}
 
                   <div className="relative overflow-hidden rounded-[20px] border-4 border-white/90 bg-white shadow-sm">
@@ -424,7 +544,12 @@ export default function HowToOrderSection() {
 
                   </h3>
 
-                  {/* EXISTING STEP DESCRIPTION */}
+                  {/* ===================================
+                      UPDATED STEP DESCRIPTION
+
+                      Explains the single shopping cart
+                      and existing checkout workflow.
+                      =================================== */}
 
                   <p className="mt-3 text-sm leading-7 text-[#596680]">
 
@@ -433,10 +558,13 @@ export default function HowToOrderSection() {
                   </p>
 
                   {/* ===================================
-                      EXISTING STEP FEATURE LIST
+                      UPDATED STEP FEATURE LIST
 
-                      Check icons now follow
-                      the blue brand colour theme.
+                      Displays simplified current
+                      wholesale ordering instructions.
+
+                      Existing icons and styling
+                      remain unchanged.
                       =================================== */}
 
                   <div className="mt-auto pt-6">
@@ -474,8 +602,8 @@ export default function HowToOrderSection() {
                 {/* =====================================
                     EXISTING CONNECTING ARROW
 
-                    Connects the three ordering
-                    steps on larger screens.
+                    Connects the three ordering steps
+                    on larger screens.
 
                     Existing blue styling preserved.
                     ===================================== */}
@@ -506,7 +634,11 @@ export default function HowToOrderSection() {
         {/* ===========================================
             EXISTING ORDERING INFORMATION STRIP
 
-            Existing blue colour styling preserved.
+            Account-based Checkout.
+            Easy Cart Management.
+            Convenient Ordering.
+
+            Existing design and content preserved.
             =========================================== */}
 
         <div className="mx-auto mt-10 flex max-w-4xl flex-col items-center justify-center gap-4 rounded-2xl border border-[#E5EAF5] bg-[#FAFBFF] px-6 py-5 sm:flex-row sm:gap-8">
@@ -563,27 +695,39 @@ export default function HowToOrderSection() {
         {/* ===========================================
             EXISTING MAIN CALL TO ACTION
 
-            Existing navigation routes:
+            PRIMARY BUTTON:
 
-            Learn How to Order:
-            /how-to-order
+            Browse Ice Cream -> /flavours
 
-            Browse Ice Cream:
-            /flavours
+            Customers browse products and add
+            them directly to the shopping cart.
 
-            No changes to navigation functionality.
+            SECONDARY BUTTON:
+
+            Learn How to Order -> /how-to-order
+
+            Existing detailed ordering instructions
+            remain accessible.
+
+            Both existing navigation routes and
+            button styles are preserved.
             =========================================== */}
 
         <div className="mt-9 flex flex-wrap items-center justify-center gap-4">
 
-          {/* LEARN HOW TO ORDER BUTTON */}
+          {/* =========================================
+              EXISTING PRIMARY BROWSE ICE CREAM BUTTON
+              ========================================= */}
 
           <Link
-            to="/how-to-order"
+            to={FLAVOURS_ROUTE}
+            aria-label="Browse ice cream flavours and start your wholesale order"
             className="group inline-flex items-center justify-center gap-3 rounded-full bg-[#3654FF] px-8 py-4 text-sm font-bold text-white shadow-[0_10px_25px_rgba(54,84,255,0.2)] transition duration-300 hover:-translate-y-1 hover:bg-[#2845E5] hover:shadow-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3654FF] focus-visible:ring-offset-2"
           >
 
-            Learn How to Order
+            <IceCreamCone size={18} />
+
+            Browse Ice Cream
 
             <ArrowRight
               size={18}
@@ -592,16 +736,22 @@ export default function HowToOrderSection() {
 
           </Link>
 
-          {/* BROWSE ICE CREAM BUTTON */}
+          {/* =========================================
+              EXISTING SECONDARY LEARN HOW TO ORDER
+              BUTTON
+              ========================================= */}
 
           <Link
-            to="/flavours"
-            className="group inline-flex items-center justify-center gap-2 rounded-full border border-[#3654FF]/30 bg-white px-7 py-4 text-sm font-bold text-[#3654FF] transition duration-300 hover:-translate-y-1 hover:border-[#3654FF] hover:bg-[#EDF1FF]"
+            to={HOW_TO_ORDER_ROUTE}
+            className="group inline-flex items-center justify-center gap-2 rounded-full border border-[#3654FF]/30 bg-white px-7 py-4 text-sm font-bold text-[#3654FF] transition duration-300 hover:-translate-y-1 hover:border-[#3654FF] hover:bg-[#EDF1FF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3654FF]"
           >
 
-            <IceCreamCone size={18} />
+            Learn How to Order
 
-            Browse Ice Cream
+            <ArrowRight
+              size={17}
+              className="transition-transform duration-300 group-hover:translate-x-1"
+            />
 
           </Link>
 

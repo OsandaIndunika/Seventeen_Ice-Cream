@@ -1,38 +1,302 @@
-# macOS
-.DS_Store
+# =====================================================
+# MACOS GENERATED SYSTEM FILES
+# =====================================================
 
-# React dependencies and build files
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+
+# =====================================================
+# REACT DEPENDENCIES AND BUILD FILES
+# =====================================================
+
 node_modules/
 dist/
+dist-ssr/
 .vite/
+.cache/
+coverage/
 
-# Spring Boot generated files
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# =====================================================
+# SPRING BOOT GENERATED FILES
+#
+# Applies to the existing Backend and all future
+# Spring Boot microservices.
+# =====================================================
+
 target/
 *.class
 
-# Environment variables
+# JVM diagnostic files
+hs_err_pid*
+replay_pid*
+*.hprof
+
+# Gradle generated files
+.gradle/
+
+# =====================================================
+# ENVIRONMENT VARIABLES AND SECRET KEYS
+#
+# Protect database passwords, JWT secrets,
+# fingerprint device keys and AI API keys.
+# =====================================================
+
 .env
 .env.*
-!.env.example
 
-# Local backend configuration
+# Allow safe environment variable templates.
+!.env.example
+!.env.template
+
+# =====================================================
+# LOCAL BACKEND CONFIGURATION
+# =====================================================
+
 application-local.properties
 application-local.yml
 application-local.yaml
 
-# Logs
-*.log
+# Allow shared Spring Boot configuration files
+# containing environment variable placeholders only.
 
-# Database backups
+!**/src/main/resources/application.properties
+!**/src/main/resources/application-local.properties
+!**/src/main/resources/application-cloud.properties
+
+# Private Spring Boot configurations
+# containing actual credentials.
+
+application-secrets.properties
+application-secrets.yml
+application-secrets.yaml
+
+application-private.properties
+application-private.yml
+application-private.yaml
+
+# =====================================================
+# LOGS
+# =====================================================
+
+*.log
+*.log.*
+logs/
+
+# =====================================================
+# POSTGRESQL AND SUPABASE DATABASE BACKUPS
+#
+# Protect existing employee information,
+# salary records, customer details, orders,
+# payment records and authentication data.
+# =====================================================
+
 *.backup
 *.dump
+*.pgdump
+*.bak
 
-# IDE configurations
+*.backup.gz
+*.dump.gz
+*.sql.gz
+
+database-backups/
+database-dumps/
+db-backups/
+Seventeen_Database_Backup/
+
+# Database migration verification files
+restore_list.txt
+supabase_restore_list.txt
+local_counts.txt
+supabase_counts.txt
+
+# Do not ignore all SQL files because future
+# Flyway database migration scripts must be tracked.
+
+# =====================================================
+# SUPABASE SSL CERTIFICATES AND PRIVATE KEYS
+#
+# Keep downloaded database certificates and
+# private authentication keys outside GitHub.
+# =====================================================
+
+*.crt
+*.cer
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.truststore
+
+certificates/
+certs/
+ssl/
+
+# =====================================================
+# PRIVATE CUSTOMER PAYMENT PROOFS
+#
+# Protect uploaded bank slips, cheque images
+# and other private financial documents.
+#
+# Applies at every directory level, including
+# Backend/private-payment-proofs/.
+# =====================================================
+
+private-payment-proofs/
+
+# =====================================================
+# IDE CONFIGURATIONS
+# =====================================================
+
 .idea/
 .settings/
+.vscode/
 
-# Temporary folders
+# =====================================================
+# TEMPORARY FOLDERS
+# =====================================================
+
 Frontend_Temporary/
 
-# Git backups
+tmp/
+temp/
+
+# =====================================================
+# GIT BACKUPS
+# =====================================================
+
 .git-backup-*/
+
+# =====================================================
+# DOCKER LOCAL CONFIGURATION
+#
+# Ignore machine-specific deployment settings.
+#
+# Shared Dockerfiles, compose.yaml and .dockerignore
+# must remain available in GitHub.
+# =====================================================
+
+docker-compose.override.yml
+docker-compose.override.yaml
+
+compose.override.yml
+compose.override.yaml
+
+docker-compose.local.yml
+docker-compose.local.yaml
+
+compose.local.yml
+compose.local.yaml
+
+.docker/
+
+# =====================================================
+# DOCKER PERSISTENT DATA
+# =====================================================
+
+docker-data/
+docker-volumes/
+
+postgres-data/
+postgres_data/
+
+rabbitmq-data/
+redis-data/
+
+# =====================================================
+# PYTHON VIRTUAL ENVIRONMENTS
+#
+# Existing AI product sorting service and
+# future Python-based AI services.
+# =====================================================
+
+.venv/
+venv/
+env/
+
+# =====================================================
+# PYTHON CACHE AND GENERATED FILES
+# =====================================================
+
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+
+# =====================================================
+# AI PRODUCT SORTING MODEL FILES
+#
+# Trained YOLO models are stored separately
+# to avoid uploading large binary files.
+# =====================================================
+
+ai-sorting-service/models/*.pt
+ai-sorting-service/models/*.pth
+ai-sorting-service/models/*.onnx
+ai-sorting-service/models/*.torchscript
+ai-sorting-service/models/*.tflite
+ai-sorting-service/models/*.engine
+ai-sorting-service/models/*.zip
+
+# =====================================================
+# AI PRODUCT SORTING GENERATED OUTPUTS
+# =====================================================
+
+ai-sorting-service/runs/
+ai-sorting-service/outputs/
+ai-sorting-service/captures/
+ai-sorting-service/logs/
+ai-sorting-service/test-image.jpg
+
+# =====================================================
+# AI CHATBOT MICROSERVICE
+#
+# Protect AI-generated temporary outputs,
+# customer conversations and debugging records.
+# =====================================================
+
+chatbot-service/logs/
+chatbot-service/outputs/
+chatbot-service/temp/
+chatbot-service/cache/
+chatbot-service/conversation-exports/
+
+# =====================================================
+# ESP32 DEVICE AUTHENTICATION AND WIFI SECRETS
+# =====================================================
+
+hardware/**/secrets.h
+hardware/**/arduino_secrets.h
+hardware/**/credentials.h
+
+# =====================================================
+# ARDUINO GENERATED BUILD FILES
+# =====================================================
+
+hardware/**/build/
+hardware/**/.pio/
+hardware/**/*.bin
+hardware/**/*.elf
+hardware/**/*.hex
+hardware/**/*.map
+
+# =====================================================
+# WINDOWS GENERATED SYSTEM FILES
+# =====================================================
+
+Thumbs.db
+Desktop.ini

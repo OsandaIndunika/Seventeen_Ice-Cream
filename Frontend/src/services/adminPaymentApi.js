@@ -1,17 +1,26 @@
-
 /**
  * ADMIN PAYMENT API SERVICE
  * Seventeen Ice Cream Management System
  *
- * Supports:
- * - Bank transfer slip verification
- * - Bank transfer approval and rejection
- * - Cheque photo verification
- * - Cheque approval and rejection
- * - Cheque bank clearance confirmation
+ * Existing functionality:
  *
- * Only ADMIN is authorized to perform
- * payment approval operations.
+ * - Bank transfer slip verification.
+ * - Bank transfer approval and rejection.
+ * - Wholesale cheque photo verification.
+ * - Wholesale cheque approval and rejection.
+ * - Wholesale cheque bank clearance confirmation.
+ *
+ * UPDATED:
+ *
+ * - Combined wholesale and direct sales cheque history.
+ * - Complete confirmed cheque payment history.
+ * - Cheque clearance reminders.
+ * - Early cheque confirmation review alerts.
+ * - Source-specific receipt identification.
+ * - Actual vehicle registration numbers.
+ *
+ * Only ADMIN is authorized to access
+ * administrative payment operations.
  */
 
 // ==========================================
@@ -26,7 +35,51 @@ const API_BASE = (
 const PAYMENT_BASE = "/api/admin/payments";
 
 // ==========================================
+// NEW: COMBINED CHEQUE PAYMENT API
+//
+// AdminChequeController.java
+//
+// GET /api/admin/payment-proofs/all-cheques
+//
+// GET /api/admin/payment-proofs/cheque-reminders
+//
+// Existing PAYMENT_BASE remains unchanged.
+// ==========================================
+
+const PAYMENT_PROOF_BASE =
+  "/api/admin/payment-proofs";
+
+// ==========================================
+// NEW: SUPPORTED PAYMENT SOURCES
+//
+// Wholesale and direct sales receipt IDs
+// belong to different database tables.
+// ==========================================
+
+const PAYMENT_SOURCES = new Set([
+  "WHOLESALE",
+  "DIRECT_SALES",
+]);
+
+// ==========================================
+// NEW: SUPPORTED REMINDER FILTERS
+//
+// These match the existing
+// AdminChequeController.java filters.
+// ==========================================
+
+const REMINDER_FILTERS = new Set([
+  "ALL",
+  "DUE_TODAY",
+  "OVERDUE",
+  "UPCOMING",
+  "UNKNOWN",
+]);
+
+// ==========================================
 // 2. GET JWT AUTHENTICATION TOKEN
+//
+// Existing authentication storage preserved.
 // ==========================================
 
 function getToken() {
@@ -64,6 +117,7 @@ function validId(value) {
     !Number.isSafeInteger(Number(id)) ||
     Number(id) <= 0
   ) {
+
     throw new Error(
       "Invalid payment receipt ID."
     );
@@ -73,14 +127,360 @@ function validId(value) {
 }
 
 // ==========================================
+// NEW: VALIDATE REMINDER STATUS FILTER
+//
+// The status filter affects reminders only.
+//
+// The complete payment history remains
+// available through chequePayments.
+// ==========================================
+
+function validReminderFilter(
+  value = "ALL"
+) {
+
+  const status = String(
+    value ?? "ALL"
+  )
+    .trim()
+    .toUpperCase();
+
+  const normalized =
+    status || "ALL";
+
+  if (
+    !REMINDER_FILTERS.has(normalized)
+  ) {
+
+    throw new Error(
+      "Invalid cheque reminder status filter."
+    );
+  }
+
+  return normalized;
+}
+
+// ==========================================
+// NEW: VALIDATE PAYMENT SOURCE
+//
+// Never interpret an unknown payment source
+// as a wholesale payment.
+// ==========================================
+
+function validPaymentSource(value) {
+
+  const source = String(
+    value ?? ""
+  )
+    .trim()
+    .toUpperCase();
+
+  if (
+    !PAYMENT_SOURCES.has(source)
+  ) {
+
+    throw new Error(
+      "Invalid cheque payment source."
+    );
+  }
+
+  return source;
+}
+
+// ==========================================
+// NEW: GET SOURCE-SPECIFIC CHEQUE IDENTIFIER
+//
+// Examples:
+//
+// WHOLESALE:4
+// DIRECT_SALES:4
+//
+// Both records may have the same numeric ID,
+// but they are different payment records.
+//
+// Used only for display and identity validation.
+// ==========================================
+
+function chequeKeyOf(record) {
+
+  if (
+    !record ||
+    typeof record !== "object" ||
+    Array.isArray(record)
+  ) {
+
+    throw new Error(
+      "Invalid cheque payment record."
+    );
+  }
+
+  const source =
+    validPaymentSource(
+      record.paymentSource
+    );
+
+  const receiptId =
+    validId(
+      record.receiptId ??
+      record.id
+    );
+
+  // If both identifiers are returned,
+  // ensure that they refer to the same receipt.
+
+  if (
+    record.id != null &&
+    record.receiptId != null &&
+    Number(validId(record.id)) !==
+      Number(validId(record.receiptId))
+  ) {
+
+    throw new Error(
+      "Inconsistent cheque receipt identifiers."
+    );
+  }
+
+  return `${source}:${Number(receiptId)}`;
+}
+
+// ==========================================
+// NEW: VALIDATE CHEQUE PAYMENT RECORD LIST
+//
+// Does not remove or replace existing fields.
+//
+// Important fields retained:
+//
+// - paymentSource
+// - receiptId
+// - reminderId
+// - orderId
+// - billId
+// - invoiceNumber
+// - vehicleId
+// - vehicleNumber
+// - chequeNumber
+// - issuingBank
+// - chequeDate
+// - amount
+// - status
+// - paymentStatus
+// - reminderStatus
+// - confirmationReviewRequired
+//
+// No payment status is changed here.
+// ==========================================
+
+function validateChequeRecords(
+  records,
+  label,
+  requiredSource = null
+) {
+
+  if (!Array.isArray(records)) {
+
+    throw new Error(
+      `Invalid ${label} returned by Spring Boot.`
+    );
+  }
+
+  const seen = new Set();
+
+  for (const record of records) {
+
+    const key =
+      chequeKeyOf(record);
+
+    const source =
+      validPaymentSource(
+        record.paymentSource
+      );
+
+    // Used by the existing direct sales
+    // cheque reminder endpoint.
+
+    if (
+      requiredSource !== null &&
+      source !== requiredSource
+    ) {
+
+      throw new Error(
+        `Unexpected payment source in ${label}.`
+      );
+    }
+
+    // A numeric receipt ID may be repeated across
+    // sources, but not within the same source.
+
+    if (seen.has(key)) {
+
+      throw new Error(
+        `Duplicate cheque record received: ${key}.`
+      );
+    }
+
+    seen.add(key);
+  }
+
+  // Preserve original backend records.
+
+  return records;
+}
+
+// ==========================================
+// NEW: VALIDATE COMBINED CHEQUE RESPONSE
+//
+// Expected response from
+// AdminChequeController.java:
+//
+// {
+//   success: true,
+//   currentDate: "2026-12-27",
+//   timezone: "Asia/Colombo",
+//   paymentSource: "ALL",
+//   currency: "LKR",
+//   selectedStatus: "ALL",
+//   totalChequeCount: 7,
+//   wholesaleCount: 2,
+//   directSalesCount: 5,
+//   chequePayments: [...],
+//   reminders: [...],
+//   reviewAlerts: [...]
+// }
+//
+// The entire response is preserved.
+//
+// Do not return only reminders, because doing so
+// would hide confirmed cheque payment history.
+// ==========================================
+
+function validateCombinedChequeResponse(
+  data,
+  requiredSource = null
+) {
+
+  if (
+    !data ||
+    typeof data !== "object" ||
+    Array.isArray(data) ||
+    data.success !== true
+  ) {
+
+    throw new Error(
+      "Invalid cheque payment response returned by Spring Boot."
+    );
+  }
+
+  // ========================================
+  // COMPLETE CHEQUE PAYMENT HISTORY
+  //
+  // Includes confirmed and rejected records.
+  // ========================================
+
+  const chequePayments =
+    validateChequeRecords(
+      data.chequePayments,
+      "cheque payment history",
+      requiredSource
+    );
+
+  // ========================================
+  // CHEQUE CLEARANCE REMINDERS
+  // ========================================
+
+  const reminders =
+    validateChequeRecords(
+      data.reminders,
+      "cheque clearance reminders",
+      requiredSource
+    );
+
+  // ========================================
+  // CONFIRMATION REVIEW ALERTS
+  //
+  // Confirmed cheques with potential early
+  // confirmation anomalies remain available
+  // for Administrator review.
+  // ========================================
+
+  const reviewAlerts =
+    validateChequeRecords(
+      data.reviewAlerts,
+      "cheque confirmation review alerts",
+      requiredSource
+    );
+
+  // ========================================
+  // VALIDATE REMINDER REFERENCES
+  //
+  // Every reminder and review alert must
+  // refer to a record in the full history.
+  // ========================================
+
+  const paymentKeys = new Set(
+    chequePayments.map(
+      chequeKeyOf
+    )
+  );
+
+  for (const reminder of [
+    ...reminders,
+    ...reviewAlerts,
+  ]) {
+
+    const key =
+      chequeKeyOf(reminder);
+
+    if (!paymentKeys.has(key)) {
+
+      throw new Error(
+        `Cheque reminder has no matching payment record: ${key}.`
+      );
+    }
+  }
+
+  // ========================================
+  // PRESERVE COMPLETE BACKEND RESPONSE
+  //
+  // All summary counts, amounts, dates,
+  // notification fields and record metadata
+  // are retained.
+  // ========================================
+
+  return {
+
+    ...data,
+
+    chequePayments,
+
+    reminders,
+
+    reviewAlerts,
+  };
+}
+
+// ==========================================
 // 4. COMMON AUTHENTICATED API REQUEST
 //
 // Supports:
-// - JSON responses
-// - Empty responses
-// - Bank slip downloads
-// - Cheque photo downloads
-// - JWT authentication
+// - JSON responses.
+// - Empty responses.
+// - Bank slip downloads.
+// - Cheque photo downloads.
+// - JWT authentication.
+//
+// UPDATED:
+//
+// Allows a specific API base to be selected.
+//
+// Existing requests continue using:
+//
+// /api/admin/payments
+//
+// Combined cheque retrieval uses:
+//
+// /api/admin/payment-proofs
+//
+// Existing payment action URLs are unchanged.
 // ==========================================
 
 async function request(
@@ -90,12 +490,18 @@ async function request(
     body,
     blob = false,
     signal,
+
+    // Existing API remains the default.
+
+    base = PAYMENT_BASE,
+
   } = {}
 ) {
 
   const token = getToken();
 
   if (!token) {
+
     throw new Error(
       "Your login session has expired. " +
       "Please log in again."
@@ -130,7 +536,7 @@ async function request(
   try {
 
     response = await fetch(
-      `${API_BASE}${PAYMENT_BASE}${path}`,
+      `${API_BASE}${base}${path}`,
       {
         method,
 
@@ -151,6 +557,7 @@ async function request(
   } catch (err) {
 
     if (err.name === "AbortError") {
+
       throw err;
     }
 
@@ -173,6 +580,7 @@ async function request(
       await response.blob();
 
     if (!proof.size) {
+
       throw new Error(
         "The bank slip is empty."
       );
@@ -218,7 +626,9 @@ async function request(
 
         : data;
 
-    // Authentication failure
+    // ======================================
+    // AUTHENTICATION FAILURE
+    // ======================================
 
     if (response.status === 401) {
 
@@ -227,16 +637,56 @@ async function request(
       );
     }
 
-    // Authorization failure
+    // ======================================
+    // AUTHORIZATION FAILURE
+    //
+    // Preserve the existing payment API
+    // authorization message.
+    //
+    // Provide a specific message for the
+    // combined cheque retrieval API.
+    // ======================================
 
     if (response.status === 403) {
+
+      if (base === PAYMENT_PROOF_BASE) {
+
+        throw new Error(
+          "Only Admin can access cheque payment " +
+          "history and clearance reminders."
+        );
+      }
 
       throw new Error(
         "Only Admin can review bank transfers."
       );
     }
 
-    // Other backend errors
+    // ======================================
+    // NEW: COMBINED CHEQUE ENDPOINT NOT FOUND
+    //
+    // Do not silently fall back to the old
+    // wholesale-only list.
+    //
+    // Doing so could hide direct sales cheques
+    // and produce incomplete payment totals.
+    // ======================================
+
+    if (
+      response.status === 404 &&
+      base === PAYMENT_PROOF_BASE
+    ) {
+
+      throw new Error(
+        "The cheque payment endpoint was not found. " +
+
+        "Ensure the updated AdminChequeController.java " +
+
+        "is running in Spring Boot."
+      );
+    }
+
+    // Other backend errors.
 
     throw new Error(
 
@@ -288,8 +738,7 @@ export async function getBankTransfers(
 // GET /api/admin/payments/
 // bank-transfers/{receiptId}/proof
 //
-// Returns:
-// JPG, PNG or PDF as Blob.
+// Returns JPG, PNG or PDF as Blob.
 // ==========================================
 
 export function getBankSlip(
@@ -407,26 +856,27 @@ export function rejectBankTransfer(
 }
 
 // ==========================================
-// SECTION B: CHEQUE PAYMENT MANAGEMENT
+// SECTION B: EXISTING WHOLESALE CHEQUE
+// PAYMENT MANAGEMENT
 //
-// NEW FUNCTIONALITIES
+// Existing methods and endpoints remain
+// unchanged for backward compatibility.
 // ==========================================
 
 // ==========================================
-// 9. GET ALL CHEQUE PAYMENTS
+// 9. GET EXISTING WHOLESALE CHEQUE PAYMENTS
 //
 // GET /api/admin/payments/cheques
 //
-// Returns:
-// - Receipt ID
-// - Wholesale order ID
-// - Cheque amount
-// - Cheque submission status
-// - Photo availability
-// - Submission date
-// - Approval information
-// - Rejection reason
-// - Clearance status
+// IMPORTANT:
+//
+// This existing method remains wholesale-only.
+//
+// The new combined cheque payments page should
+// use getAllChequePayments() instead.
+//
+// Existing components calling this method
+// continue receiving an array.
 // ==========================================
 
 export async function getChequePayments(
@@ -453,15 +903,19 @@ export async function getChequePayments(
 }
 
 // ==========================================
-// 10. GET UPLOADED CHEQUE PHOTO
+// 10. GET UPLOADED WHOLESALE CHEQUE PHOTO
 //
 // GET /api/admin/payments/
 // cheques/{receiptId}/proof
 //
-// Retrieves the uploaded cheque proof
-// through the authorized backend endpoint.
+// Retrieves the uploaded cheque proof through
+// the existing wholesale payment endpoint.
 //
 // Returns an actual Blob object.
+//
+// IMPORTANT:
+//
+// Do not pass DIRECT_SALES receipt IDs here.
 // ==========================================
 
 export function getChequeProof(
@@ -483,23 +937,18 @@ export function getChequeProof(
 }
 
 // ==========================================
-// 11. APPROVE CHEQUE
+// 11. APPROVE WHOLESALE CHEQUE
 //
 // POST /api/admin/payments/
 // cheques/{receiptId}/approve
 //
-// Admin reviews the uploaded cheque photo
-// and approves the cheque.
-//
 // Status:
 // PENDING_REVIEW -> APPROVED
 //
-// IMPORTANT:
 // Approval does NOT mean the cheque
 // has cleared through the bank.
 //
-// The amount should not yet be included
-// in the confirmed paid balance.
+// Existing wholesale workflow preserved.
 // ==========================================
 
 export function approveCheque(
@@ -518,7 +967,7 @@ export function approveCheque(
 }
 
 // ==========================================
-// 12. CONFIRM CHEQUE BANK CLEARANCE
+// 12. CONFIRM WHOLESALE CHEQUE BANK CLEARANCE
 //
 // POST /api/admin/payments/
 // cheques/{receiptId}/confirm-cleared
@@ -530,11 +979,8 @@ export function approveCheque(
 // Status:
 // APPROVED -> CONFIRMED
 //
-// After confirmation:
-// - Confirmed paid amount is updated.
-// - Remaining balance is recalculated.
-// - Customer dashboard shows confirmation.
-// - Sales Manager dashboard shows confirmation.
+// Existing payment balance calculations
+// remain inside WholesalePaymentService.
 // ==========================================
 
 export function confirmChequeCleared(
@@ -553,7 +999,7 @@ export function confirmChequeCleared(
 }
 
 // ==========================================
-// 13. REJECT CHEQUE PAYMENT
+// 13. REJECT WHOLESALE CHEQUE PAYMENT
 //
 // POST /api/admin/payments/
 // cheques/{receiptId}/reject
@@ -561,15 +1007,12 @@ export function confirmChequeCleared(
 // Admin must provide a rejection reason.
 //
 // Supports:
-// - Invalid cheque
-// - Incorrect cheque details
-// - Incorrect amount
-// - Dishonoured cheque before confirmation
+// - Invalid cheque.
+// - Incorrect cheque details.
+// - Incorrect amount.
+// - Dishonoured cheque before confirmation.
 //
-// Status:
-// PENDING_REVIEW -> REJECTED
-// or
-// APPROVED -> REJECTED
+// Existing rejection workflow preserved.
 // ==========================================
 
 export function rejectCheque(
@@ -611,7 +1054,150 @@ export function rejectCheque(
 }
 
 // ==========================================
-// 14. EXPORT COMPLETE ADMIN PAYMENT API
+// SECTION C: NEW COMBINED CHEQUE MANAGEMENT
+//
+// Read-only combined payment information.
+//
+// Existing database payment workflows
+// remain unchanged.
+// ==========================================
+
+// ==========================================
+// 14. GET ALL WHOLESALE AND DIRECT SALES CHEQUES
+//
+// GET /api/admin/payment-proofs/all-cheques
+//
+// Controller:
+//
+// AdminChequeController.java
+//
+// Supported filters:
+//
+// ?status=ALL
+// ?status=DUE_TODAY
+// ?status=OVERDUE
+// ?status=UPCOMING
+// ?status=UNKNOWN
+//
+// IMPORTANT:
+//
+// Returns the complete response object,
+// not just an array.
+//
+// chequePayments:
+// All wholesale and direct sales cheque
+// payment records.
+//
+// reminders:
+// Filtered active reminders and applicable
+// confirmation review alerts.
+//
+// reviewAlerts:
+// Cheques requiring confirmation review.
+//
+// Existing confirmed cheques such as INV-6
+// remain available in chequePayments.
+//
+// Filtering reminders must not hide records
+// from the complete payment history.
+//
+// No automatic payment confirmation.
+// ==========================================
+
+export async function getAllChequePayments(
+  signal,
+  status = "ALL"
+) {
+
+  const reminderStatus =
+    validReminderFilter(status);
+
+  const query = new URLSearchParams({
+
+    status: reminderStatus,
+  });
+
+  const data = await request(
+
+    `/all-cheques?${query.toString()}`,
+
+    {
+
+      base: PAYMENT_PROOF_BASE,
+
+      method: "GET",
+
+      signal,
+    }
+  );
+
+  return validateCombinedChequeResponse(
+    data
+  );
+}
+
+// ==========================================
+// 15. GET EXISTING DIRECT SALES CHEQUE REMINDERS
+//
+// GET /api/admin/payment-proofs/cheque-reminders
+//
+// This method is provided for backward
+// compatibility and direct sales-only views.
+//
+// The updated backend returns:
+//
+// - Complete direct sales cheque history.
+// - Active clearance reminders.
+// - Confirmation review alerts.
+// - Reminder summary counts and amounts.
+//
+// IMPORTANT:
+//
+// Do not combine this result again with
+// getAllChequePayments().
+//
+// The combined endpoint already contains
+// both wholesale and direct sales cheques.
+// ==========================================
+
+export async function getChequeReminders(
+  signal,
+  status = "ALL"
+) {
+
+  const reminderStatus =
+    validReminderFilter(status);
+
+  const query = new URLSearchParams({
+
+    status: reminderStatus,
+  });
+
+  const data = await request(
+
+    `/cheque-reminders?${query.toString()}`,
+
+    {
+
+      base: PAYMENT_PROOF_BASE,
+
+      method: "GET",
+
+      signal,
+    }
+  );
+
+  // Existing reminder endpoint is
+  // direct sales-only.
+
+  return validateCombinedChequeResponse(
+    data,
+    "DIRECT_SALES"
+  );
+}
+
+// ==========================================
+// 16. EXPORT COMPLETE ADMIN PAYMENT API
 // ==========================================
 
 export const adminPaymentApi = {
@@ -629,7 +1215,7 @@ export const adminPaymentApi = {
   rejectBankTransfer,
 
   // ========================================
-  // NEW CHEQUE PAYMENTS
+  // EXISTING WHOLESALE CHEQUE PAYMENTS
   // ========================================
 
   getChequePayments,
@@ -641,6 +1227,18 @@ export const adminPaymentApi = {
   confirmChequeCleared,
 
   rejectCheque,
+
+  // ========================================
+  // NEW COMBINED CHEQUE PAYMENT HISTORY
+  // ========================================
+
+  getAllChequePayments,
+
+  // ========================================
+  // EXISTING DIRECT SALES REMINDER ENDPOINT
+  // ========================================
+
+  getChequeReminders,
 };
 
 // ==========================================

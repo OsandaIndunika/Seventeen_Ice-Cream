@@ -105,6 +105,9 @@
 
              PostgreSQL entity management and
              existing database repositories.
+
+             Supports both local PostgreSQL and
+             Supabase PostgreSQL.
              ====================================== -->
 
         <dependency>
@@ -125,6 +128,17 @@
 
         <!-- ======================================
              EXISTING POSTGRESQL DATABASE DRIVER
+
+             Supports both database profiles:
+
+             local:
+             Local PostgreSQL database.
+
+             cloud:
+             Supabase PostgreSQL through the
+             Session Pooler with verified SSL.
+
+             No additional Supabase SDK is required.
              ====================================== -->
 
         <dependency>
@@ -275,10 +289,40 @@
             <version>${twelvemonkeys.version}</version>
         </dependency>
 
+        <!-- ======================================
+             NEW: SPRING BOOT ACTUATOR
+
+             Infrastructure support for:
+
+             - Application health monitoring.
+             - Database connectivity monitoring.
+             - Supabase connection health.
+             - Microservices health checks.
+             - Docker container health checks.
+             - Application readiness monitoring.
+             - JVM and application metrics.
+
+             The dependency version is managed by
+             the existing Spring Boot parent.
+
+             Spring Cloud Gateway dependencies
+             will be configured separately inside
+             the independent api-gateway project.
+             ====================================== -->
+
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-actuator</artifactId>
+        </dependency>
+
     </dependencies>
 
     <!-- ==========================================
          EXISTING BUILD CONFIGURATION
+
+         Retains existing Spring Boot executable
+         JAR packaging support for future Docker
+         container deployment.
          ========================================== -->
 
     <build>

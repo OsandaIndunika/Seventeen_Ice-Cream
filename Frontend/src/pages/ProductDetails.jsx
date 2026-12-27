@@ -1747,17 +1747,7 @@ export default function ProductDetails() {
                 No new cart functionality added.
                 ===================================== */}
 
-            <button
-              type="button"
-              disabled
-              className="mt-8 inline-flex w-fit cursor-not-allowed items-center gap-3 rounded-full bg-[#3654FF] px-8 py-3 font-semibold text-white opacity-60"
-            >
-
-              <ShoppingCart size={20} />
-
-              Add to Cart (Coming Soon)
-
-            </button>
+            
 
           </div>
 

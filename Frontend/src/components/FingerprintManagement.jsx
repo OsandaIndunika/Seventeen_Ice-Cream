@@ -1,4 +1,3 @@
-
 import {
   useCallback,
   useEffect,
@@ -53,11 +52,26 @@ const MAX_FINGERPRINT_SLOT = 127;
 const FACTORY_TIME_ZONE = "Asia/Colombo";
 
 // =====================================================
+// FACTORY WORKING HOURS
+//
+// These values are displayed for information only.
+//
+// Actual attendance and overtime calculations are
+// performed by EmployeePayrollService.java.
+// =====================================================
+
+const FACTORY_WORK_START = "8:00 AM";
+const FACTORY_WORK_END = "5:00 PM";
+
+const MAX_SALARY_AMOUNT = 9999999999.99;
+
+// =====================================================
 // EMPLOYEE ROLES
 //
 // Job descriptions, not JWT access roles.
-// Existing functionality preserved.
 // =====================================================
+
+const OUTLET_MANAGER_ROLE = "Outlet Manager";
 
 const EMPLOYEE_ROLES = [
   "Factory Manager",
@@ -65,6 +79,7 @@ const EMPLOYEE_ROLES = [
   "Delivery Person",
   "Sales Representative",
   "Employee",
+  OUTLET_MANAGER_ROLE,
 ];
 
 const SUGGESTED_SLOTS = [
@@ -76,11 +91,14 @@ const SUGGESTED_SLOTS = [
 
 // =====================================================
 // INITIAL EMPLOYEE FORM
+//
+// Updated:
+// overtimeMultiplier -> overtimeHourlyRate
 // =====================================================
 
 const initialEmployeeForm = {
   fullName: "",
-  role: "Production Worker",
+  role: "Employee",
   phone: "",
   address: "",
 
@@ -92,7 +110,7 @@ const initialEmployeeForm = {
   hourlyRate: "",
   monthlyBasicSalary: "",
   standardDailyHours: "8",
-  overtimeMultiplier: "1.5",
+  overtimeHourlyRate: "",
 };
 
 // =====================================================
@@ -113,17 +131,6 @@ const cardClass =
 
 // =====================================================
 // AUTH HELPERS
-//
-// UPDATED:
-//
-// Prefer sessionStorage because the existing staff
-// dashboards use session-based authentication.
-//
-// Fall back to localStorage only when sessionStorage
-// does not contain an authentication record.
-//
-// Do not automatically switch accounts when a token
-// is rejected by Spring Boot.
 // =====================================================
 
 function getAuth() {
@@ -193,12 +200,6 @@ function createApiError(message, status, path) {
 
 // =====================================================
 // API HELPER
-//
-// UPDATED:
-// - Sends valid Bearer authorization.
-// - Prevents accidental Bearer Bearer headers.
-// - Handles outlet shift errors separately.
-// - Does not bypass backend authentication.
 // =====================================================
 
 async function fingerprintRequest(path, options = {}) {
@@ -262,16 +263,12 @@ async function fingerprintRequest(path, options = {}) {
       data?.error ||
       "";
 
-    // ===============================================
-    // 401 UNAUTHORIZED
-    // ===============================================
-
     if (response.status === 401) {
       if (path === "/manager/outlet-shifts") {
         throw createApiError(
           "Outlet shift request was rejected (HTTP 401). " +
-          "Check the JWT authentication and Spring Boot logs. " +
-          "Sign in again if your session has expired.",
+            "Check the JWT authentication and Spring Boot logs. " +
+            "Sign in again if your session has expired.",
           401,
           path
         );
@@ -284,10 +281,6 @@ async function fingerprintRequest(path, options = {}) {
       );
     }
 
-    // ===============================================
-    // 403 FORBIDDEN
-    // ===============================================
-
     if (response.status === 403) {
       throw createApiError(
         backendMessage ||
@@ -297,26 +290,18 @@ async function fingerprintRequest(path, options = {}) {
       );
     }
 
-    // ===============================================
-    // 404 EMPLOYEE REGISTRATION
-    // ===============================================
-
     if (
       response.status === 404 &&
       path === "/manager/employees/with-account"
     ) {
       throw createApiError(
         "Employee account registration endpoint was not found. " +
-        "Add POST /api/fingerprint/manager/employees/with-account " +
-        "to your Spring Boot controller.",
+          "Add POST /api/fingerprint/manager/employees/with-account " +
+          "to your Spring Boot controller.",
         404,
         path
       );
     }
-
-    // ===============================================
-    // 404 OUTLET SHIFT REPORTING
-    // ===============================================
 
     if (
       response.status === 404 &&
@@ -324,16 +309,12 @@ async function fingerprintRequest(path, options = {}) {
     ) {
       throw createApiError(
         "The Outlet Manager shift reporting endpoint was not found. " +
-        "Check GET /api/fingerprint/manager/outlet-shifts " +
-        "in FingerprintManagementController and restart Spring Boot.",
+          "Check GET /api/fingerprint/manager/outlet-shifts " +
+          "in FingerprintManagementController and restart Spring Boot.",
         404,
         path
       );
     }
-
-    // ===============================================
-    // 404 EMPLOYEE REMOVAL
-    // ===============================================
 
     if (
       response.status === 404 &&
@@ -341,16 +322,12 @@ async function fingerprintRequest(path, options = {}) {
     ) {
       throw createApiError(
         "Employee removal endpoint was not found. " +
-        "Check that DELETE /api/fingerprint/manager/employees/{id} " +
-        "is implemented in FingerprintManagementController.",
+          "Check that DELETE /api/fingerprint/manager/employees/{id} " +
+          "is implemented in FingerprintManagementController.",
         404,
         path
       );
     }
-
-    // ===============================================
-    // OTHER BACKEND ERRORS
-    // ===============================================
 
     throw createApiError(
       backendMessage ||
@@ -447,10 +424,7 @@ function formatWorkDuration(value) {
 
   const minutes = Number(value);
 
-  if (
-    !Number.isFinite(minutes) ||
-    minutes < 0
-  ) {
+  if (!Number.isFinite(minutes) || minutes < 0) {
     return "-";
   }
 
@@ -458,13 +432,6 @@ function formatWorkDuration(value) {
     minutes % 60
   )}m`;
 }
-
-// =====================================================
-// UPDATED: FACTORY LOCAL ATTENDANCE DATE
-//
-// Converts timestamps into the Sri Lankan date.
-// Used for attendance date filtering.
-// =====================================================
 
 function getAttendanceDate(value) {
   if (!value) {
@@ -508,7 +475,7 @@ function getAttendanceDate(value) {
 }
 
 // =====================================================
-// NEW: NORMALIZE ATTENDANCE SOURCE
+// SOURCE AND ROLE NORMALIZATION
 // =====================================================
 
 function normalizeSource(value) {
@@ -519,22 +486,43 @@ function normalizeSource(value) {
 }
 
 // =====================================================
-// NEW: IDENTIFY OUTLET SHIFT ROWS
+// NEW: IDENTIFY OUTLET MANAGER
+// =====================================================
+
+function isOutletManagerRole(role) {
+  return normalizeSource(role) === "OUTLET_MANAGER";
+}
+
+// =====================================================
+// NEW: VALIDATE SALARY AMOUNTS
 //
-// The current /manager/attendance backend endpoint
-// uses UNION ALL and includes Outlet Manager rows.
-//
-// The separate /manager/outlet-shifts endpoint also
-// returns these records.
-//
-// This helper identifies rows that should not be
-// added twice to the combined attendance register.
-//
-// Prefer the explicit attendanceSource field when
-// the backend provides one.
-//
-// The role/slot fallback supports the current
-// FingerprintManagementController.java.
+// - Prevent empty inputs becoming zero.
+// - Allow explicitly entered zero.
+// - Prevent negative values.
+// - Allow at most two decimal places.
+// =====================================================
+
+function validMoneyInput(value) {
+  const text = String(value ?? "").trim();
+
+  if (
+    text === "" ||
+    !/^(?:\d+\.?\d{0,2}|\.\d{1,2})$/.test(text)
+  ) {
+    return false;
+  }
+
+  const amount = Number(text);
+
+  return (
+    Number.isFinite(amount) &&
+    amount >= 0 &&
+    amount <= MAX_SALARY_AMOUNT
+  );
+}
+
+// =====================================================
+// IDENTIFY OUTLET SHIFT ROWS
 // =====================================================
 
 function isOutletAttendanceRecord(record) {
@@ -558,9 +546,7 @@ function isOutletAttendanceRecord(record) {
     return false;
   }
 
-  const role = normalizeSource(
-    record?.employeeRole
-  );
+  const role = normalizeSource(record?.employeeRole);
 
   return (
     role === "OUTLET_MANAGER" &&
@@ -569,14 +555,7 @@ function isOutletAttendanceRecord(record) {
 }
 
 // =====================================================
-// NEW: IDENTIFY ACTIVE OUTLET SHIFT
-//
-// Compatible with:
-// - status = ACTIVE
-// - active = true
-// - attendanceStatus = CHECKED_IN
-//
-// A shift with an ending time is not active.
+// IDENTIFY ACTIVE OUTLET SHIFT
 // =====================================================
 
 function isActiveOutletShift(shift) {
@@ -590,9 +569,7 @@ function isActiveOutletShift(shift) {
     return false;
   }
 
-  const status = normalizeSource(
-    shift?.status
-  );
+  const status = normalizeSource(shift?.status);
 
   if (status) {
     return status === "ACTIVE";
@@ -603,23 +580,13 @@ function isActiveOutletShift(shift) {
   }
 
   return (
-    normalizeSource(
-      shift?.attendanceStatus
-    ) === "CHECKED_IN"
+    normalizeSource(shift?.attendanceStatus) ===
+    "CHECKED_IN"
   );
 }
 
 // =====================================================
 // OUTLET MANAGER SHIFT NORMALIZATION
-//
-// UPDATED:
-//
-// Compatible with the corrected
-// FingerprintManagementController.java.
-//
-// Converts outlet shifts into the common attendance
-// register structure without inserting additional
-// rows into PostgreSQL.
 // =====================================================
 
 function normalizeOutletShift(shift) {
@@ -675,12 +642,9 @@ function normalizeOutletShift(shift) {
     shift?.work_minutes ??
     null;
 
-  const status = normalizeSource(
-    shift?.status
-  );
+  const status = normalizeSource(shift?.status);
 
-  const active =
-    isActiveOutletShift(shift);
+  const active = isActiveOutletShift(shift);
 
   let workMinutes = null;
 
@@ -691,26 +655,15 @@ function normalizeOutletShift(shift) {
     Number.isFinite(Number(workMinutesValue)) &&
     Number(workMinutesValue) >= 0
   ) {
-    workMinutes = Math.floor(
-      Number(workMinutesValue)
-    );
-
+    workMinutes = Math.floor(Number(workMinutesValue));
   } else if (
     workSeconds != null &&
     Number.isFinite(workSeconds) &&
     workSeconds >= 0
   ) {
-    workMinutes = Math.floor(
-      workSeconds / 60
-    );
-
+    workMinutes = Math.floor(workSeconds / 60);
   } else if (startedAt) {
-
-    // Fallback duration calculation when the
-    // server does not provide workSeconds.
-
-    const startDate =
-      parseDateTime(startedAt, true);
+    const startDate = parseDateTime(startedAt, true);
 
     const endDate = endedAt
       ? parseDateTime(endedAt, true)
@@ -722,10 +675,8 @@ function normalizeOutletShift(shift) {
       workMinutes = Math.max(
         0,
         Math.floor(
-          (
-            endDate.getTime() -
-            startDate.getTime()
-          ) / 60000
+          (endDate.getTime() - startDate.getTime()) /
+            60000
         )
       );
     }
@@ -734,9 +685,8 @@ function normalizeOutletShift(shift) {
   const completed =
     endedAt != null ||
     status === "COMPLETED" ||
-    normalizeSource(
-      shift?.attendanceStatus
-    ) === "CHECKED_OUT";
+    normalizeSource(shift?.attendanceStatus) ===
+      "CHECKED_OUT";
 
   const attendanceStatus = completed
     ? "CHECKED_OUT"
@@ -745,42 +695,26 @@ function normalizeOutletShift(shift) {
       : status || "UNKNOWN";
 
   return {
-    recordKey:
-      `outlet-shift-${shiftId}`,
+    recordKey: `outlet-shift-${shiftId}`,
 
-    attendanceId:
-      `OS-${shiftId ?? "—"}`,
+    attendanceId: `OS-${shiftId ?? "—"}`,
 
     shiftId,
-
     managerUserId,
-
     employeeId,
 
-    employeeName:
-      managerName,
+    employeeName: managerName,
+    employeeRole: "Outlet Manager",
+    fingerprintSlot: null,
 
-    employeeRole:
-      "Outlet Manager",
-
-    fingerprintSlot:
-      null,
-
-    checkInTime:
-      startedAt,
-
-    checkOutTime:
-      endedAt,
+    checkInTime: startedAt,
+    checkOutTime: endedAt,
 
     workMinutes,
-
     attendanceStatus,
 
-    attendanceType:
-      "OUTLET SHIFT",
-
-    attendanceSource:
-      "OUTLET_SHIFT",
+    attendanceType: "OUTLET SHIFT",
+    attendanceSource: "OUTLET_SHIFT",
 
     outletName:
       shift?.outletName ||
@@ -801,13 +735,12 @@ function normalizeOutletShift(shift) {
           : "UNKNOWN"),
 
     active,
-
     workSeconds,
   };
 }
 
 // =====================================================
-// NEW: VALIDATE ARRAY RESPONSE
+// VALIDATE ARRAY RESPONSE
 // =====================================================
 
 function requireArrayResponse(data, description) {
@@ -821,22 +754,16 @@ function requireArrayResponse(data, description) {
 }
 
 // =====================================================
-// NEW: REMOVE DUPLICATE OUTLET SHIFT IDS
+// REMOVE DUPLICATE OUTLET SHIFT IDS
 // =====================================================
 
 function uniqueOutletShifts(rows) {
   const unique = new Map();
 
   for (const row of rows) {
-    const id =
-      row?.shiftId ??
-      row?.id ??
-      null;
+    const id = row?.shiftId ?? row?.id ?? null;
 
-    if (
-      id == null ||
-      String(id).trim() === ""
-    ) {
+    if (id == null || String(id).trim() === "") {
       throw new Error(
         "Outlet shift response contains a missing shift ID."
       );
@@ -927,25 +854,19 @@ export default function FingerprintManagement() {
   // EMPLOYEE AND DEVICE STATES
   // ===================================================
 
-  const [employees, setEmployees] =
-    useState([]);
+  const [employees, setEmployees] = useState([]);
 
-  const [commands, setCommands] =
-    useState([]);
+  const [commands, setCommands] = useState([]);
 
-  const [recentScans, setRecentScans] =
-    useState([]);
+  const [recentScans, setRecentScans] = useState([]);
 
-  const [loading, setLoading] =
-    useState(true);
+  const [loading, setLoading] = useState(true);
 
-  const [refreshing, setRefreshing] =
-    useState(false);
+  const [refreshing, setRefreshing] = useState(false);
 
   const initialLoad = useRef(true);
 
-  const requestInProgress =
-    useRef(false);
+  const requestInProgress = useRef(false);
 
   // ===================================================
   // FINGERPRINT ATTENDANCE STATES
@@ -969,10 +890,6 @@ export default function FingerprintManagement() {
     outletShiftError,
     setOutletShiftError,
   ] = useState("");
-
-  // NEW:
-  // Distinguishes an unavailable API from a valid
-  // response containing zero outlet shifts.
 
   const [
     outletShiftsLoaded,
@@ -1022,10 +939,20 @@ export default function FingerprintManagement() {
     setEmployeeForm,
   ] = useState(initialEmployeeForm);
 
-  const [
-    showPassword,
-    setShowPassword,
-  ] = useState(false);
+  const [showPassword, setShowPassword] =
+    useState(false);
+
+  // ===================================================
+  // NEW: OUTLET MANAGER REGISTRATION
+  // ===================================================
+
+  const registeringOutletManager =
+    isOutletManagerRole(employeeForm.role);
+
+  const selectedPayType =
+    registeringOutletManager
+      ? "MONTHLY"
+      : employeeForm.payType;
 
   // ===================================================
   // FINGERPRINT ENROLLMENT STATES
@@ -1036,15 +963,11 @@ export default function FingerprintManagement() {
     setSelectedEmployeeId,
   ] = useState("");
 
-  const [
-    selectedSlot,
-    setSelectedSlot,
-  ] = useState("1");
+  const [selectedSlot, setSelectedSlot] =
+    useState("1");
 
-  const [
-    employeeSearch,
-    setEmployeeSearch,
-  ] = useState("");
+  const [employeeSearch, setEmployeeSearch] =
+    useState("");
 
   // ===================================================
   // NOTIFICATIONS AND ACTION STATUS
@@ -1055,35 +978,18 @@ export default function FingerprintManagement() {
     setProcessingAction,
   ] = useState("");
 
-  const [
-    notice,
-    setNotice,
-  ] = useState("");
+  const [notice, setNotice] = useState("");
 
-  const [
-    noticeType,
-    setNoticeType,
-  ] = useState("success");
+  const [noticeType, setNoticeType] =
+    useState("success");
 
-  function showNotice(
-    message,
-    type = "success"
-  ) {
+  function showNotice(message, type = "success") {
     setNotice(message);
     setNoticeType(type);
   }
 
   // ===================================================
   // LOAD EXISTING DATA, ATTENDANCE AND OUTLET SHIFTS
-  //
-  // UPDATED:
-  //
-  // 1. Retrieves all existing employee information.
-  // 2. Retrieves the combined backend attendance.
-  // 3. Retrieves dedicated outlet shift details.
-  // 4. Handles each request independently.
-  // 5. Prevents invalid responses being interpreted
-  //    as successful empty arrays.
   // ===================================================
 
   const loadData = useCallback(
@@ -1106,47 +1012,30 @@ export default function FingerprintManagement() {
           attendanceResult,
           outletShiftResult,
         ] = await Promise.allSettled([
+          fingerprintRequest("/manager/employees"),
 
-          fingerprintRequest(
-            "/manager/employees"
-          ),
+          fingerprintRequest("/manager/commands"),
 
-          fingerprintRequest(
-            "/manager/commands"
-          ),
-
-          fingerprintRequest(
-            "/manager/recent-scans"
-          ),
+          fingerprintRequest("/manager/recent-scans"),
 
           fingerprintRequest(
             "/manager/attendance"
           ).then((data) =>
-            requireArrayResponse(
-              data,
-              "Attendance"
-            )
+            requireArrayResponse(data, "Attendance")
           ),
 
           fingerprintRequest(
             "/manager/outlet-shifts"
           ).then((data) =>
             uniqueOutletShifts(
-              requireArrayResponse(
-                data,
-                "Outlet shift"
-              )
+              requireArrayResponse(data, "Outlet shift")
             )
           ),
         ]);
 
-        // -----------------------------------------------
         // EMPLOYEES
-        // -----------------------------------------------
 
-        if (
-          employeeResult.status === "fulfilled"
-        ) {
+        if (employeeResult.status === "fulfilled") {
           setEmployees(
             Array.isArray(employeeResult.value)
               ? employeeResult.value
@@ -1154,13 +1043,9 @@ export default function FingerprintManagement() {
           );
         }
 
-        // -----------------------------------------------
         // FINGERPRINT COMMANDS
-        // -----------------------------------------------
 
-        if (
-          commandResult.status === "fulfilled"
-        ) {
+        if (commandResult.status === "fulfilled") {
           setCommands(
             Array.isArray(commandResult.value)
               ? commandResult.value
@@ -1168,13 +1053,9 @@ export default function FingerprintManagement() {
           );
         }
 
-        // -----------------------------------------------
         // RECENT FINGERPRINT SCANS
-        // -----------------------------------------------
 
-        if (
-          scanResult.status === "fulfilled"
-        ) {
+        if (scanResult.status === "fulfilled") {
           setRecentScans(
             Array.isArray(scanResult.value)
               ? scanResult.value
@@ -1182,22 +1063,12 @@ export default function FingerprintManagement() {
           );
         }
 
-        // -----------------------------------------------
         // EMPLOYEE ATTENDANCE
-        //
-        // Keep the backend response intact here.
-        // Duplicate outlet rows are filtered later.
-        // -----------------------------------------------
 
-        if (
-          attendanceResult.status === "fulfilled"
-        ) {
-          setAttendanceRecords(
-            attendanceResult.value
-          );
+        if (attendanceResult.status === "fulfilled") {
+          setAttendanceRecords(attendanceResult.value);
 
           setAttendanceError("");
-
         } else {
           if (
             attendanceResult.reason?.status === 401 ||
@@ -1212,16 +1083,10 @@ export default function FingerprintManagement() {
           );
         }
 
-        // -----------------------------------------------
         // OUTLET MANAGER SHIFTS
-        // -----------------------------------------------
 
-        if (
-          outletShiftResult.status === "fulfilled"
-        ) {
-          setOutletShiftRecords(
-            outletShiftResult.value
-          );
+        if (outletShiftResult.status === "fulfilled") {
+          setOutletShiftRecords(outletShiftResult.value);
 
           setOutletShiftsLoaded(true);
 
@@ -1230,12 +1095,7 @@ export default function FingerprintManagement() {
           setOutletShiftsUpdatedAt(
             new Date().toISOString()
           );
-
         } else {
-
-          // Do not display unauthorized data from
-          // an earlier successful request.
-
           if (
             outletShiftResult.reason?.status === 401 ||
             outletShiftResult.reason?.status === 403
@@ -1253,24 +1113,18 @@ export default function FingerprintManagement() {
           );
         }
 
-        // -----------------------------------------------
         // EXISTING API FAILURE HANDLING
-        // -----------------------------------------------
 
         const failedExisting = [
           employeeResult,
           commandResult,
           scanResult,
         ].find(
-          (result) =>
-            result.status === "rejected"
+          (result) => result.status === "rejected"
         );
 
         if (failedExisting) {
-          if (
-            showLoading ||
-            initialLoad.current
-          ) {
+          if (showLoading || initialLoad.current) {
             showNotice(
               failedExisting.reason?.message ||
                 "Failed to refresh fingerprint records.",
@@ -1292,9 +1146,7 @@ export default function FingerprintManagement() {
           attendanceResult.status === "fulfilled" &&
           outletShiftResult.status === "fulfilled"
         );
-
       } finally {
-
         requestInProgress.current = false;
 
         initialLoad.current = false;
@@ -1330,8 +1182,7 @@ export default function FingerprintManagement() {
   const activeEmployees = useMemo(
     () =>
       employees.filter(
-        (employee) =>
-          employee.status === "ACTIVE"
+        (employee) => employee.status === "ACTIVE"
       ),
     [employees]
   );
@@ -1339,8 +1190,7 @@ export default function FingerprintManagement() {
   const enrolledEmployees = useMemo(
     () =>
       employees.filter(
-        (employee) =>
-          employee.fingerprintSlot != null
+        (employee) => employee.fingerprintSlot != null
       ),
     [employees]
   );
@@ -1353,6 +1203,22 @@ export default function FingerprintManagement() {
           command.status === "PROCESSING"
       ),
     [commands]
+  );
+
+  // ===================================================
+  // NEW: FINGERPRINT ELIGIBLE EMPLOYEES
+  //
+  // Outlet Managers use outlet shift attendance.
+  // No fingerprint enrollment is required.
+  // ===================================================
+
+  const fingerprintEligibleEmployees = useMemo(
+    () =>
+      activeEmployees.filter(
+        (employee) =>
+          !isOutletManagerRole(employee.role)
+      ),
+    [activeEmployees]
   );
 
   // ===================================================
@@ -1380,117 +1246,73 @@ export default function FingerprintManagement() {
 
       return text.includes(search);
     });
-  }, [
-    employees,
-    employeeSearch,
-  ]);
+  }, [employees, employeeSearch]);
 
   // ===================================================
-  // NEW: FINGERPRINT-ONLY ATTENDANCE RECORDS
-  //
-  // IMPORTANT DUPLICATION FIX
-  //
-  // /manager/attendance includes fingerprint records
-  // and outlet shifts through UNION ALL.
-  //
-  // Remove the outlet shift rows from this source.
-  // Dedicated outlet shift records are added separately.
+  // FINGERPRINT-ONLY ATTENDANCE RECORDS
   // ===================================================
 
-  const fingerprintAttendanceRecords =
-    useMemo(
-      () =>
-        attendanceRecords.filter(
-          (record) =>
-            !isOutletAttendanceRecord(record)
-        ),
-      [attendanceRecords]
-    );
+  const fingerprintAttendanceRecords = useMemo(
+    () =>
+      attendanceRecords.filter(
+        (record) => !isOutletAttendanceRecord(record)
+      ),
+    [attendanceRecords]
+  );
 
   // ===================================================
-  // NEW: NORMALIZED OUTLET ATTENDANCE RECORDS
-  //
-  // Use the dedicated reporting endpoint as the
-  // authoritative source of outlet information.
+  // NORMALIZED OUTLET ATTENDANCE RECORDS
   // ===================================================
 
-  const normalizedOutletAttendance =
-    useMemo(
-      () =>
-        outletShiftRecords.map(
-          normalizeOutletShift
-        ),
-      [outletShiftRecords]
-    );
+  const normalizedOutletAttendance = useMemo(
+    () => outletShiftRecords.map(normalizeOutletShift),
+    [outletShiftRecords]
+  );
 
   // ===================================================
   // COMBINED ATTENDANCE REGISTER
-  //
-  // UPDATED:
-  //
-  // Fingerprint-only rows + dedicated outlet shifts.
-  //
-  // The same outlet shift is not added twice.
-  //
-  // Distinct React keys are used because a fingerprint
-  // attendance ID and outlet shift ID can be identical.
   // ===================================================
 
-  const combinedAttendanceRecords =
-    useMemo(() => {
+  const combinedAttendanceRecords = useMemo(() => {
+    const fingerprintRows =
+      fingerprintAttendanceRecords.map((record) => ({
+        ...record,
 
-      const fingerprintRows =
-        fingerprintAttendanceRecords.map(
-          (record) => ({
-            ...record,
+        recordKey: `fingerprint-${record.attendanceId}`,
 
-            recordKey:
-              `fingerprint-${record.attendanceId}`,
+        attendanceType: "FINGERPRINT",
 
-            attendanceType:
-              "FINGERPRINT",
+        attendanceSource: "FINGERPRINT",
 
-            attendanceSource:
-              "FINGERPRINT",
+        outletName: "",
 
-            outletName:
-              "",
+        attendanceStatus:
+          record.checkOutTime != null
+            ? "CHECKED_OUT"
+            : "CHECKED_IN",
+      }));
 
-            attendanceStatus:
-              record.checkOutTime != null
-                ? "CHECKED_OUT"
-                : "CHECKED_IN",
-          })
-        );
+    const combined = [
+      ...fingerprintRows,
+      ...normalizedOutletAttendance,
+    ];
 
-      const combined = [
-        ...fingerprintRows,
-        ...normalizedOutletAttendance,
-      ];
+    combined.sort((a, b) => {
+      const dateA = parseDateTime(a.checkInTime, true);
 
-      combined.sort((a, b) => {
-        const dateA = parseDateTime(
-          a.checkInTime,
-          true
-        );
+      const dateB = parseDateTime(b.checkInTime, true);
 
-        const dateB = parseDateTime(
-          b.checkInTime,
-          true
-        );
+      return (
+        (dateB?.getTime() || 0) -
+        (dateA?.getTime() || 0)
+      );
+    });
 
-        return (
-          (dateB?.getTime() || 0) -
-          (dateA?.getTime() || 0)
-        );
-      });
-
-      return combined;
-
-    }, [
-      fingerprintAttendanceRecords,
-      normalizedOutletAttendance,
-    ]);
+    return combined;
+  }, [
+    fingerprintAttendanceRecords,
+    normalizedOutletAttendance,
+  ]);
 
   // ===================================================
   // COMBINED ATTENDANCE SUMMARY
@@ -1514,28 +1336,12 @@ export default function FingerprintManagement() {
     [combinedAttendanceRecords]
   );
 
-  // ===================================================
-  // UPDATED: CURRENTLY ACTIVE OUTLET SHIFTS
-  //
-  // Counts only shifts without an ending time
-  // that are marked as ACTIVE by the backend.
-  // ===================================================
-
-  const outletActiveShiftCount =
-    useMemo(
-      () =>
-        outletShiftRecords.filter(
-          isActiveOutletShift
-        ).length,
-      [outletShiftRecords]
-    );
-
-  // ===================================================
-  // NEW: OUTLET SUMMARY DISPLAY VALUES
-  //
-  // If the API is unavailable, display a dash
-  // instead of a misleading zero.
-  // ===================================================
+  const outletActiveShiftCount = useMemo(
+    () =>
+      outletShiftRecords.filter(isActiveOutletShift)
+        .length,
+    [outletShiftRecords]
+  );
 
   const outletShiftDisplayCount =
     outletShiftsLoaded && !outletShiftError
@@ -1551,60 +1357,50 @@ export default function FingerprintManagement() {
   // ATTENDANCE SEARCH AND FILTERS
   // ===================================================
 
-  const filteredAttendance =
-    useMemo(() => {
-      const search =
-        attendanceSearch.trim().toLowerCase();
+  const filteredAttendance = useMemo(() => {
+    const search =
+      attendanceSearch.trim().toLowerCase();
 
-      return combinedAttendanceRecords.filter(
-        (record) => {
+    return combinedAttendanceRecords.filter(
+      (record) => {
+        const searchable = [
+          record.attendanceId,
+          record.employeeId,
+          record.managerUserId,
+          record.employeeName,
+          record.employeeRole,
+          record.fingerprintSlot,
+          record.attendanceStatus,
+          record.attendanceType,
+          record.outletName,
+        ]
+          .join(" ")
+          .toLowerCase();
 
-          const searchable = [
-            record.attendanceId,
-            record.employeeId,
-            record.managerUserId,
-            record.employeeName,
-            record.employeeRole,
-            record.fingerprintSlot,
-            record.attendanceStatus,
-            record.attendanceType,
-            record.outletName,
-          ]
-            .join(" ")
-            .toLowerCase();
+        const workingDate = record.shiftDate
+          ? getAttendanceDate(record.shiftDate)
+          : getAttendanceDate(record.checkInTime);
 
-          const workingDate =
-            record.shiftDate
-              ? getAttendanceDate(
-                  record.shiftDate
-                )
-              : getAttendanceDate(
-                  record.checkInTime
-                );
-
-          return (
-            searchable.includes(search) &&
-
-            (
-              attendanceStatusFilter === "all" ||
-              record.attendanceStatus ===
-                attendanceStatusFilter
-            ) &&
-
-            (
-              attendanceDateFilter === "" ||
-              workingDate === attendanceDateFilter
-            )
-          );
-        }
-      );
-
-    }, [
-      combinedAttendanceRecords,
-      attendanceSearch,
-      attendanceStatusFilter,
-      attendanceDateFilter,
-    ]);
+        return (
+          searchable.includes(search) &&
+          (
+            attendanceStatusFilter === "all" ||
+            record.attendanceStatus ===
+              attendanceStatusFilter
+          ) &&
+          (
+            attendanceDateFilter === "" ||
+            workingDate === attendanceDateFilter
+          )
+        );
+      }
+    );
+  }, [
+    combinedAttendanceRecords,
+    attendanceSearch,
+    attendanceStatusFilter,
+    attendanceDateFilter,
+  ]);
 
   // ===================================================
   // ENROLLMENT VALIDATION
@@ -1621,20 +1417,18 @@ export default function FingerprintManagement() {
       ? NaN
       : Number(selectedSlot);
 
-  const selectedSlotInDatabase =
-    employees.some(
-      (employee) =>
-        employee.fingerprintSlot != null &&
-        Number(employee.fingerprintSlot) ===
-          selectedSlotNumber
-    );
+  const selectedSlotInDatabase = employees.some(
+    (employee) =>
+      employee.fingerprintSlot != null &&
+      Number(employee.fingerprintSlot) ===
+        selectedSlotNumber
+  );
 
-  const selectedSlotReserved =
-    pendingCommands.some(
-      (command) =>
-        Number(command.fingerprintSlot) ===
-          selectedSlotNumber
-    );
+  const selectedSlotReserved = pendingCommands.some(
+    (command) =>
+      Number(command.fingerprintSlot) ===
+      selectedSlotNumber
+  );
 
   const selectedEmployeeHasCommand =
     pendingCommands.some(
@@ -1646,6 +1440,7 @@ export default function FingerprintManagement() {
   const enrollmentAllowed =
     selectedEmployee &&
     selectedEmployee.status === "ACTIVE" &&
+    !isOutletManagerRole(selectedEmployee.role) &&
     selectedEmployee.fingerprintSlot == null &&
     !selectedEmployeeHasCommand &&
     Number.isInteger(selectedSlotNumber) &&
@@ -1657,9 +1452,72 @@ export default function FingerprintManagement() {
 
   // ===================================================
   // EMPLOYEE FORM HELPERS
+  //
+  // Outlet Manager:
+  //
+  // - Monthly basic salary.
+  // - Standard daily working hours.
+  // - Fixed overtime hourly rate.
+  // - No new login account.
+  // - No fingerprint enrollment.
   // ===================================================
 
   function updateEmployeeForm(field, value) {
+    if (field === "role") {
+      const nextIsOutletManager =
+        isOutletManagerRole(value);
+
+      setEmployeeForm((current) => {
+        const previousIsOutletManager =
+          isOutletManagerRole(current.role);
+
+        if (nextIsOutletManager) {
+          return {
+            ...current,
+
+            role: OUTLET_MANAGER_ROLE,
+
+            createLogin: false,
+
+            email: "",
+            password: "",
+
+            payType: "MONTHLY",
+            hourlyRate: "",
+          };
+        }
+
+        if (previousIsOutletManager) {
+          return {
+            ...current,
+
+            role: value,
+
+            createLogin:
+              initialEmployeeForm.createLogin,
+
+            email: "",
+            password: "",
+
+            payType: initialEmployeeForm.payType,
+            hourlyRate: "",
+            monthlyBasicSalary: "",
+          };
+        }
+
+        return {
+          ...current,
+          role: value,
+        };
+      });
+
+      if (nextIsOutletManager) {
+        setShowPassword(false);
+      }
+
+      return;
+    }
+
     setEmployeeForm((current) => ({
       ...current,
       [field]: value,
@@ -1676,11 +1534,15 @@ export default function FingerprintManagement() {
 
   function closeEmployeeForm() {
     setShowAddEmployee(false);
+
     resetEmployeeForm();
   }
 
   // ===================================================
-  // EMPLOYEE REGISTRATION WITH ACCOUNT + PAY
+  // UPDATED: EMPLOYEE REGISTRATION
+  //
+  // Uses a fixed overtime hourly payment amount
+  // instead of an overtime multiplier.
   // ===================================================
 
   async function createEmployee(event) {
@@ -1690,11 +1552,14 @@ export default function FingerprintManagement() {
       return;
     }
 
-    const fullName =
-      employeeForm.fullName.trim();
+    const fullName = employeeForm.fullName.trim();
 
-    const role =
-      employeeForm.role.trim();
+    const outletManager =
+      isOutletManagerRole(employeeForm.role);
+
+    const role = outletManager
+      ? OUTLET_MANAGER_ROLE
+      : employeeForm.role.trim();
 
     if (!fullName || !role) {
       showNotice(
@@ -1705,10 +1570,28 @@ export default function FingerprintManagement() {
       return;
     }
 
-    if (employeeForm.createLogin) {
+    if (!EMPLOYEE_ROLES.includes(role)) {
+      showNotice(
+        "Select a valid employee role.",
+        "error"
+      );
 
-      const email =
-        employeeForm.email.trim();
+      return;
+    }
+
+    // ===============================================
+    // LOGIN ACCOUNT VALIDATION
+    //
+    // Outlet Managers already have separate
+    // application login accounts.
+    // ===============================================
+
+    const createLogin =
+      !outletManager &&
+      Boolean(employeeForm.createLogin);
+
+    if (createLogin) {
+      const email = employeeForm.email.trim();
 
       if (
         !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
@@ -1721,9 +1604,7 @@ export default function FingerprintManagement() {
         return;
       }
 
-      if (
-        employeeForm.password.length < 12
-      ) {
+      if (employeeForm.password.length < 12) {
         showNotice(
           "The initial password must contain at least 12 characters.",
           "error"
@@ -1733,49 +1614,82 @@ export default function FingerprintManagement() {
       }
     }
 
-    const payType =
-      employeeForm.payType;
+    // ===============================================
+    // SALARY TYPE
+    //
+    // Outlet Manager must use MONTHLY.
+    // ===============================================
 
-    const hourlyRate =
-      Number(employeeForm.hourlyRate);
-
-    const monthlyBasicSalary =
-      Number(
-        employeeForm.monthlyBasicSalary
-      );
-
-    const standardDailyHours =
-      Number(
-        employeeForm.standardDailyHours
-      );
-
-    const overtimeMultiplier =
-      Number(
-        employeeForm.overtimeMultiplier
-      );
+    const payType = outletManager
+      ? "MONTHLY"
+      : employeeForm.payType;
 
     if (
-      !Number.isFinite(standardDailyHours) ||
-      standardDailyHours <= 0 ||
-      standardDailyHours > 24 ||
-      !Number.isFinite(overtimeMultiplier) ||
-      overtimeMultiplier < 1
+      payType !== "HOURLY" &&
+      payType !== "MONTHLY"
     ) {
       showNotice(
-        "Enter valid daily working hours and overtime multiplier.",
+        "Select a valid salary type.",
         "error"
       );
 
       return;
     }
 
+    // ===============================================
+    // STANDARD DAILY WORKING HOURS
+    // ===============================================
+
+    const standardDailyHours = Number(
+      employeeForm.standardDailyHours
+    );
+
+    if (
+      !validMoneyInput(
+        employeeForm.standardDailyHours
+      ) ||
+      standardDailyHours <= 0 ||
+      standardDailyHours > 24
+    ) {
+      showNotice(
+        "Standard daily working hours must be greater than 0 and at most 24, with up to two decimal places.",
+        "error"
+      );
+
+      return;
+    }
+
+    // ===============================================
+    // FIXED OVERTIME HOURLY RATE
+    //
+    // Example:
+    // 750 LKR per overtime hour.
+    // ===============================================
+
+    if (
+      !validMoneyInput(
+        employeeForm.overtimeHourlyRate
+      )
+    ) {
+      showNotice(
+        "Enter a valid overtime hourly payment in LKR. Enter 0 explicitly if overtime is not paid.",
+        "error"
+      );
+
+      return;
+    }
+
+    const overtimeHourlyRate = Number(
+      employeeForm.overtimeHourlyRate
+    );
+
+    // ===============================================
+    // REGULAR HOURLY SALARY VALIDATION
+    // ===============================================
+
     if (
       payType === "HOURLY" &&
-      (
-        employeeForm.hourlyRate === "" ||
-        !Number.isFinite(hourlyRate) ||
-        hourlyRate < 0
-      )
+      !validMoneyInput(employeeForm.hourlyRate)
     ) {
       showNotice(
         "Enter a valid hourly salary rate.",
@@ -1785,12 +1699,16 @@ export default function FingerprintManagement() {
       return;
     }
 
+    // ===============================================
+    // MONTHLY BASIC SALARY VALIDATION
+    //
+    // Includes Outlet Managers.
+    // ===============================================
+
     if (
       payType === "MONTHLY" &&
-      (
-        employeeForm.monthlyBasicSalary === "" ||
-        !Number.isFinite(monthlyBasicSalary) ||
-        monthlyBasicSalary < 0
+      !validMoneyInput(
+        employeeForm.monthlyBasicSalary
       )
     ) {
       showNotice(
@@ -1801,89 +1719,103 @@ export default function FingerprintManagement() {
       return;
     }
 
+    const hourlyRate =
+      payType === "HOURLY"
+        ? Number(employeeForm.hourlyRate)
+        : 0;
+
+    const monthlyBasicSalary =
+      payType === "MONTHLY"
+        ? Number(employeeForm.monthlyBasicSalary)
+        : null;
+
     setProcessingAction("create");
 
     try {
-      const response =
-        await fingerprintRequest(
-          "/manager/employees/with-account",
-          {
-            method: "POST",
+      // =============================================
+      // UPDATED BACKEND REQUEST
+      //
+      // overtimeMultiplier is no longer submitted.
+      //
+      // Backend stores overtimeHourlyRate in:
+      // employee_pay_settings.overtime_hourly_rate
+      // =============================================
 
-            body: JSON.stringify({
-              fullName,
+      const response = await fingerprintRequest(
+        "/manager/employees/with-account",
+        {
+          method: "POST",
 
-              role,
+          body: JSON.stringify({
+            fullName,
 
-              phone:
-                employeeForm.phone.trim(),
+            role,
 
-              address:
-                employeeForm.address.trim(),
+            phone: employeeForm.phone.trim(),
 
-              createLogin:
-                employeeForm.createLogin,
+            address: employeeForm.address.trim(),
 
-              email:
-                employeeForm.createLogin
-                  ? employeeForm.email.trim()
-                  : null,
+            createLogin,
 
-              password:
-                employeeForm.createLogin
-                  ? employeeForm.password
-                  : null,
+            email: createLogin
+              ? employeeForm.email.trim()
+              : null,
 
-              payType,
+            password: createLogin
+              ? employeeForm.password
+              : null,
 
-              hourlyRate:
-                payType === "HOURLY"
-                  ? hourlyRate
-                  : 0,
+            payType,
 
-              monthlyBasicSalary:
-                payType === "MONTHLY"
-                  ? monthlyBasicSalary
-                  : null,
+            hourlyRate,
 
-              standardDailyHours,
+            monthlyBasicSalary,
 
-              overtimeMultiplier,
-            }),
-          }
-        );
+            standardDailyHours,
 
-      const employeeId =
-        response?.employeeId;
-
-      showNotice(
-        `Employee "${fullName}" registered successfully.` +
-          (
-            response?.loginCreated
-              ? " The employee login account was also created."
-              : ""
-          ) +
-          " You can now enroll their fingerprint."
+            overtimeHourlyRate,
+          }),
+        }
       );
+
+      const employeeId = response?.employeeId;
+
+      if (outletManager) {
+        showNotice(
+          `Outlet Manager "${fullName}" registered successfully. ` +
+            "Monthly basic salary, standard daily hours and overtime hourly rate have been saved. " +
+            "No new login account or fingerprint enrollment is required."
+        );
+      } else {
+        showNotice(
+          `Employee "${fullName}" registered successfully.` +
+            (
+              response?.loginCreated
+                ? " The employee login account was also created."
+                : ""
+            ) +
+            " You can now enroll their fingerprint."
+        );
+      }
 
       setShowAddEmployee(false);
 
       resetEmployeeForm();
 
-      if (employeeId != null) {
-        setSelectedEmployeeId(
-          String(employeeId)
-        );
+      // Do not automatically select Outlet Managers
+      // for fingerprint enrollment.
+
+      if (!outletManager && employeeId != null) {
+        setSelectedEmployeeId(String(employeeId));
       }
 
       await loadData();
-
     } catch (error) {
       showNotice(
-        error.message,
+        error.message ||
+          "Failed to register the employee.",
         "error"
       );
-
     } finally {
       setProcessingAction("");
     }
@@ -1894,8 +1826,19 @@ export default function FingerprintManagement() {
   // ===================================================
 
   async function requestEnrollment() {
-    if (!enrollmentAllowed) {
+    if (
+      selectedEmployee &&
+      isOutletManagerRole(selectedEmployee.role)
+    ) {
+      showNotice(
+        "Outlet Managers use outlet shift attendance and do not require fingerprint enrollment.",
+        "error"
+      );
 
+      return;
+    }
+
+    if (!enrollmentAllowed) {
       showNotice(
         "Select an active employee without a fingerprint and choose an unused slot between 1 and 127.",
         "error"
@@ -1904,11 +1847,9 @@ export default function FingerprintManagement() {
       return;
     }
 
-    const employeeId =
-      selectedEmployee.employeeId;
+    const employeeId = selectedEmployee.employeeId;
 
-    const employeeName =
-      selectedEmployee.fullName;
+    const employeeName = selectedEmployee.fullName;
 
     const confirmed = window.confirm(
       `Enroll a fingerprint for ${employeeName} in slot ${selectedSlotNumber}?\n\n` +
@@ -1929,8 +1870,7 @@ export default function FingerprintManagement() {
           method: "POST",
 
           body: JSON.stringify({
-            fingerprintSlot:
-              selectedSlotNumber,
+            fingerprintSlot: selectedSlotNumber,
           }),
         }
       );
@@ -1940,13 +1880,8 @@ export default function FingerprintManagement() {
       );
 
       await loadData();
-
     } catch (error) {
-      showNotice(
-        error.message,
-        "error"
-      );
-
+      showNotice(error.message, "error");
     } finally {
       setProcessingAction("");
     }
@@ -1954,14 +1889,10 @@ export default function FingerprintManagement() {
 
   // ===================================================
   // REMOVE FINGERPRINT
-  //
-  // This only removes the sensor template.
-  // It does NOT remove or archive the employee.
   // ===================================================
 
   async function removeFingerprint(employee) {
-    const slot =
-      employee.fingerprintSlot;
+    const slot = employee.fingerprintSlot;
 
     if (slot == null) {
       return;
@@ -1994,13 +1925,8 @@ export default function FingerprintManagement() {
       );
 
       await loadData();
-
     } catch (error) {
-      showNotice(
-        error.message,
-        "error"
-      );
-
+      showNotice(error.message, "error");
     } finally {
       setProcessingAction("");
     }
@@ -2011,12 +1937,16 @@ export default function FingerprintManagement() {
   // ===================================================
 
   async function deactivateEmployee(employee) {
-
     const confirmed = window.confirm(
       `Deactivate ${employee.fullName}?\n\n` +
         "Fingerprint attendance will no longer be accepted. " +
         "Previous attendance records will be preserved. " +
-        "The employee will remain in the employee list."
+        "The employee will remain in the employee list." +
+        (
+          isOutletManagerRole(employee.role)
+            ? "\n\nAny linked Outlet Manager login will also be disabled."
+            : ""
+        )
     );
 
     if (!confirmed) {
@@ -2040,13 +1970,8 @@ export default function FingerprintManagement() {
       );
 
       await loadData();
-
     } catch (error) {
-      showNotice(
-        error.message,
-        "error"
-      );
-
+      showNotice(error.message, "error");
     } finally {
       setProcessingAction("");
     }
@@ -2054,11 +1979,6 @@ export default function FingerprintManagement() {
 
   // ===================================================
   // REMOVE / ARCHIVE EMPLOYEE
-  //
-  // DELETE /api/fingerprint/manager/employees/{id}
-  //
-  // Archives the employee in the backend.
-  // Does not permanently delete historical records.
   // ===================================================
 
   async function removeEmployee(employee) {
@@ -2083,12 +2003,9 @@ export default function FingerprintManagement() {
       return;
     }
 
-    const employeeId =
-      employee.employeeId;
+    const employeeId = employee.employeeId;
 
-    setProcessingAction(
-      `archive-${employeeId}`
-    );
+    setProcessingAction(`archive-${employeeId}`);
 
     try {
       await fingerprintRequest(
@@ -2107,8 +2024,7 @@ export default function FingerprintManagement() {
       );
 
       setSelectedEmployeeId((current) =>
-        String(current) ===
-        String(employeeId)
+        String(current) === String(employeeId)
           ? ""
           : current
       );
@@ -2118,14 +2034,12 @@ export default function FingerprintManagement() {
       );
 
       await loadData();
-
     } catch (error) {
       showNotice(
         error.message ||
           "Failed to archive the employee.",
         "error"
       );
-
     } finally {
       setProcessingAction("");
     }
@@ -2144,7 +2058,6 @@ export default function FingerprintManagement() {
 
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-
           <div className="mb-2 flex items-center gap-2">
             <Fingerprint
               size={26}
@@ -2174,9 +2087,7 @@ export default function FingerprintManagement() {
           >
             <RefreshCw
               size={16}
-              className={
-                refreshing ? "animate-spin" : ""
-              }
+              className={refreshing ? "animate-spin" : ""}
             />
 
             Refresh
@@ -2184,12 +2095,11 @@ export default function FingerprintManagement() {
 
           <button
             type="button"
-            onClick={() =>
-              setShowAddEmployee(true)
-            }
+            onClick={() => setShowAddEmployee(true)}
             className={primaryButton}
           >
             <UserPlus size={17} />
+
             Add Employee
           </button>
         </div>
@@ -2209,7 +2119,6 @@ export default function FingerprintManagement() {
           }`}
         >
           <div className="flex items-start gap-2">
-
             {noticeType === "error" ? (
               <AlertCircle
                 size={18}
@@ -2240,7 +2149,6 @@ export default function FingerprintManagement() {
       {/* =========================================== */}
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-
         <SummaryCard
           icon={Users}
           label="Total Employees"
@@ -2271,13 +2179,11 @@ export default function FingerprintManagement() {
       </div>
 
       {/* =========================================== */}
-      {/* OUTLET MANAGER SHIFT SUMMARY - UPDATED */}
+      {/* OUTLET MANAGER SHIFT SUMMARY */}
       {/* =========================================== */}
 
       <div className="grid gap-3 sm:grid-cols-2">
-
         <div className={cardClass}>
-
           <div className="mb-3 flex items-center justify-between">
             <span className="text-xs font-semibold text-slate-500">
               Outlet Manager Shift Records
@@ -2300,19 +2206,15 @@ export default function FingerprintManagement() {
                 : "Retrieved from outlet_manager_shifts"}
           </p>
 
-          {!outletShiftError &&
-            outletShiftsUpdatedAt && (
-              <p className="mt-2 text-[11px] text-slate-400">
-                Last updated:{" "}
-                {formatDateTime(
-                  outletShiftsUpdatedAt
-                )}
-              </p>
-            )}
+          {!outletShiftError && outletShiftsUpdatedAt && (
+            <p className="mt-2 text-[11px] text-slate-400">
+              Last updated:{" "}
+              {formatDateTime(outletShiftsUpdatedAt)}
+            </p>
+          )}
         </div>
 
         <div className={cardClass}>
-
           <div className="mb-3 flex items-center justify-between">
             <span className="text-xs font-semibold text-slate-500">
               Currently Active Outlet Shifts
@@ -2355,10 +2257,8 @@ export default function FingerprintManagement() {
 
       {showAddEmployee && (
         <section className={cardClass}>
-
           <div className="mb-5 flex items-start justify-between gap-3">
             <div>
-
               <div className="flex items-center gap-2">
                 <UserPlus
                   size={21}
@@ -2371,8 +2271,9 @@ export default function FingerprintManagement() {
               </div>
 
               <p className="mt-2 text-xs text-slate-500">
-                Create an employee record, configure salary,
-                and optionally create an employee login.
+                {registeringOutletManager
+                  ? "Register an Outlet Manager and configure monthly salary, daily working hours and overtime hourly payment."
+                  : "Create an employee record, configure salary, and optionally create an employee login."}
               </p>
             </div>
 
@@ -2395,7 +2296,6 @@ export default function FingerprintManagement() {
             {/* EMPLOYEE PERSONAL DETAILS */}
 
             <div className="rounded-2xl border border-[#E5EAF5] bg-white p-4 sm:p-5">
-
               <div className="mb-4 flex items-center gap-2">
                 <Users
                   size={18}
@@ -2408,7 +2308,6 @@ export default function FingerprintManagement() {
               </div>
 
               <div className="grid gap-4 sm:grid-cols-2">
-
                 <div>
                   <label className="mb-2 block text-xs font-semibold text-[#17265B]">
                     Full Name *
@@ -2446,16 +2345,11 @@ export default function FingerprintManagement() {
                     }
                     className={inputClass}
                   >
-                    {EMPLOYEE_ROLES.map(
-                      (role) => (
-                        <option
-                          key={role}
-                          value={role}
-                        >
-                          {role}
-                        </option>
-                      )
-                    )}
+                    {EMPLOYEE_ROLES.map((role) => (
+                      <option key={role} value={role}>
+                        {role}
+                      </option>
+                    ))}
                   </select>
                 </div>
 
@@ -2501,159 +2395,158 @@ export default function FingerprintManagement() {
               </div>
             </div>
 
-            {/* EMPLOYEE LOGIN ACCOUNT */}
+            {/* ======================================= */}
+            {/* EMPLOYEE LOGIN ACCOUNT                  */}
+            {/* Hidden completely for Outlet Managers.  */}
+            {/* ======================================= */}
 
-            <div className="rounded-2xl border border-[#E5EAF5] bg-[#F4F7FF] p-4 sm:p-5">
+            {!registeringOutletManager && (
+              <div className="rounded-2xl border border-[#E5EAF5] bg-[#F4F7FF] p-4 sm:p-5">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="flex items-center gap-2">
+                    <LockKeyhole
+                      size={19}
+                      className="text-[#3654FF]"
+                    />
 
-              <div className="flex flex-wrap items-start justify-between gap-3">
-
-                <div className="flex items-center gap-2">
-                  <LockKeyhole
-                    size={19}
-                    className="text-[#3654FF]"
-                  />
-
-                  <h4 className="text-sm font-bold text-[#17265B]">
-                    Employee Login Account
-                  </h4>
-                </div>
-
-                <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-[#17265B]">
-
-                  <input
-                    type="checkbox"
-                    checked={employeeForm.createLogin}
-                    onChange={(event) =>
-                      updateEmployeeForm(
-                        "createLogin",
-                        event.target.checked
-                      )
-                    }
-                    className="h-4 w-4 accent-[#3654FF]"
-                  />
-
-                  Create Login
-                </label>
-              </div>
-
-              <p className="mt-2 text-xs leading-5 text-slate-500">
-                Employees with login accounts can access
-                their own attendance and approved monthly
-                salary through the employee dashboard.
-              </p>
-
-              {employeeForm.createLogin && (
-                <div className="mt-5 grid gap-4 sm:grid-cols-2">
-
-                  <div>
-                    <label className="mb-2 block text-xs font-semibold text-[#17265B]">
-                      Employee Email *
-                    </label>
-
-                    <div className="relative">
-
-                      <Mail
-                        size={17}
-                        className="absolute left-3 top-3 text-slate-400"
-                      />
-
-                      <input
-                        type="email"
-                        required
-                        maxLength={254}
-                        autoComplete="off"
-                        value={employeeForm.email}
-                        onChange={(event) =>
-                          updateEmployeeForm(
-                            "email",
-                            event.target.value
-                          )
-                        }
-                        placeholder="employee@example.com"
-                        className={`${inputClass} pl-10`}
-                      />
-                    </div>
+                    <h4 className="text-sm font-bold text-[#17265B]">
+                      Employee Login Account
+                    </h4>
                   </div>
 
-                  <div>
+                  <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-[#17265B]">
+                    <input
+                      type="checkbox"
+                      checked={employeeForm.createLogin}
+                      onChange={(event) =>
+                        updateEmployeeForm(
+                          "createLogin",
+                          event.target.checked
+                        )
+                      }
+                      className="h-4 w-4 accent-[#3654FF]"
+                    />
 
-                    <label className="mb-2 block text-xs font-semibold text-[#17265B]">
-                      Initial Password *
-                    </label>
-
-                    <div className="relative">
-                      <LockKeyhole
-                        size={17}
-                        className="absolute left-3 top-3 text-slate-400"
-                      />
-
-                      <input
-                        type={
-                          showPassword
-                            ? "text"
-                            : "password"
-                        }
-                        required
-                        minLength={12}
-                        autoComplete="new-password"
-                        value={employeeForm.password}
-                        onChange={(event) =>
-                          updateEmployeeForm(
-                            "password",
-                            event.target.value
-                          )
-                        }
-                        placeholder="At least 12 characters"
-                        className={`${inputClass} pl-10 pr-10`}
-                      />
-
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setShowPassword(
-                            (current) => !current
-                          )
-                        }
-                        aria-label={
-                          showPassword
-                            ? "Hide password"
-                            : "Show password"
-                        }
-                        className="absolute right-3 top-3 text-slate-500 hover:text-[#3654FF]"
-                      >
-                        {showPassword ? (
-                          <EyeOff size={17} />
-                        ) : (
-                          <Eye size={17} />
-                        )}
-                      </button>
-                    </div>
-                  </div>
+                    Create Login
+                  </label>
                 </div>
-              )}
 
-              <div className="mt-4 flex items-start gap-2 rounded-xl border border-[#DAE3FF] bg-white p-3 text-xs leading-5 text-[#526589]">
-
-                <ShieldCheck
-                  size={17}
-                  className="mt-0.5 shrink-0 text-[#3654FF]"
-                />
-
-                <p>
-                  Initial passwords must be securely hashed
-                  in Spring Boot. Employees should change
-                  their password on first login. Existing
-                  Admin, Factory Manager, Sales Manager,
-                  and Delivery Person accounts should be
-                  linked rather than duplicated.
+                <p className="mt-2 text-xs leading-5 text-slate-500">
+                  Employees with login accounts can access
+                  their own attendance and approved monthly
+                  salary through the employee dashboard.
                 </p>
-              </div>
-            </div>
 
-            {/* EMPLOYEE SALARY SETTINGS */}
+                {employeeForm.createLogin && (
+                  <div className="mt-5 grid gap-4 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-2 block text-xs font-semibold text-[#17265B]">
+                        Employee Email *
+                      </label>
+
+                      <div className="relative">
+                        <Mail
+                          size={17}
+                          className="absolute left-3 top-3 text-slate-400"
+                        />
+
+                        <input
+                          type="email"
+                          required
+                          maxLength={254}
+                          autoComplete="off"
+                          value={employeeForm.email}
+                          onChange={(event) =>
+                            updateEmployeeForm(
+                              "email",
+                              event.target.value
+                            )
+                          }
+                          placeholder="employee@example.com"
+                          className={`${inputClass} pl-10`}
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="mb-2 block text-xs font-semibold text-[#17265B]">
+                        Initial Password *
+                      </label>
+
+                      <div className="relative">
+                        <LockKeyhole
+                          size={17}
+                          className="absolute left-3 top-3 text-slate-400"
+                        />
+
+                        <input
+                          type={
+                            showPassword
+                              ? "text"
+                              : "password"
+                          }
+                          required
+                          minLength={12}
+                          autoComplete="new-password"
+                          value={employeeForm.password}
+                          onChange={(event) =>
+                            updateEmployeeForm(
+                              "password",
+                              event.target.value
+                            )
+                          }
+                          placeholder="At least 12 characters"
+                          className={`${inputClass} pl-10 pr-10`}
+                        />
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setShowPassword(
+                              (current) => !current
+                            )
+                          }
+                          aria-label={
+                            showPassword
+                              ? "Hide password"
+                              : "Show password"
+                          }
+                          className="absolute right-3 top-3 text-slate-500 hover:text-[#3654FF]"
+                        >
+                          {showPassword ? (
+                            <EyeOff size={17} />
+                          ) : (
+                            <Eye size={17} />
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                <div className="mt-4 flex items-start gap-2 rounded-xl border border-[#DAE3FF] bg-white p-3 text-xs leading-5 text-[#526589]">
+                  <ShieldCheck
+                    size={17}
+                    className="mt-0.5 shrink-0 text-[#3654FF]"
+                  />
+
+                  <p>
+                    Initial passwords must be securely hashed
+                    in Spring Boot. Employees should change
+                    their password on first login. Existing
+                    Admin, Factory Manager, Sales Manager,
+                    and Delivery Person accounts should be
+                    linked rather than duplicated.
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {/* ======================================= */}
+            {/* UPDATED EMPLOYEE SALARY SETTINGS */}
+            {/* ======================================= */}
 
             <div className="rounded-2xl border border-[#E5EAF5] bg-white p-4 sm:p-5">
-
               <div className="mb-4 flex items-center gap-2">
                 <Wallet
                   size={19}
@@ -2667,35 +2560,51 @@ export default function FingerprintManagement() {
 
               <div className="grid gap-4 sm:grid-cols-2">
 
+                {/* SALARY TYPE */}
+
                 <div>
                   <label className="mb-2 block text-xs font-semibold text-[#17265B]">
                     Salary Type *
                   </label>
 
                   <select
-                    value={employeeForm.payType}
+                    value={selectedPayType}
+                    disabled={registeringOutletManager}
                     onChange={(event) =>
                       updateEmployeeForm(
                         "payType",
                         event.target.value
                       )
                     }
-                    className={inputClass}
+                    className={`${inputClass} ${
+                      registeringOutletManager
+                        ? "cursor-not-allowed bg-slate-50"
+                        : ""
+                    }`}
                   >
-
-                    <option value="HOURLY">
-                      Hourly Salary
-                    </option>
+                    {!registeringOutletManager && (
+                      <option value="HOURLY">
+                        Hourly Salary
+                      </option>
+                    )}
 
                     <option value="MONTHLY">
                       Monthly Basic Salary
                     </option>
                   </select>
+
+                  {registeringOutletManager && (
+                    <p className="mt-2 text-[11px] text-slate-500">
+                      Outlet Managers receive a monthly
+                      basic salary plus earned overtime.
+                    </p>
+                  )}
                 </div>
 
-                {employeeForm.payType === "HOURLY" ? (
-                  <div>
+                {/* REGULAR HOURLY RATE / MONTHLY SALARY */}
 
+                {selectedPayType === "HOURLY" ? (
+                  <div>
                     <label className="mb-2 block text-xs font-semibold text-[#17265B]">
                       Hourly Rate (LKR) *
                     </label>
@@ -2703,6 +2612,7 @@ export default function FingerprintManagement() {
                     <input
                       type="number"
                       min="0"
+                      max={MAX_SALARY_AMOUNT}
                       step="0.01"
                       required
                       value={employeeForm.hourlyRate}
@@ -2725,11 +2635,10 @@ export default function FingerprintManagement() {
                     <input
                       type="number"
                       min="0"
+                      max={MAX_SALARY_AMOUNT}
                       step="0.01"
                       required
-                      value={
-                        employeeForm.monthlyBasicSalary
-                      }
+                      value={employeeForm.monthlyBasicSalary}
                       onChange={(event) =>
                         updateEmployeeForm(
                           "monthlyBasicSalary",
@@ -2742,58 +2651,143 @@ export default function FingerprintManagement() {
                   </div>
                 )}
 
+                {/* STANDARD DAILY WORKING HOURS */}
+
                 <div>
                   <label className="mb-2 block text-xs font-semibold text-[#17265B]">
-                    Standard Daily Hours
+                    Standard Daily Working Hours *
                   </label>
 
                   <input
                     type="number"
-                    min="0.5"
+                    min="0.01"
                     max="24"
-                    step="0.5"
+                    step="0.01"
                     required
-                    value={
-                      employeeForm.standardDailyHours
-                    }
+                    value={employeeForm.standardDailyHours}
                     onChange={(event) =>
                       updateEmployeeForm(
                         "standardDailyHours",
                         event.target.value
                       )
                     }
+                    placeholder="e.g. 8"
                     className={inputClass}
                   />
+
+                  <p className="mt-2 text-[11px] text-slate-500">
+                    Standard paid working hours per day.
+                  </p>
                 </div>
+
+                {/* NEW FIXED OVERTIME HOURLY RATE */}
 
                 <div>
                   <label className="mb-2 block text-xs font-semibold text-[#17265B]">
-                    Overtime Multiplier
+                    Overtime Hourly Rate (LKR) *
                   </label>
 
                   <input
                     type="number"
-                    min="1"
-                    step="0.1"
+                    min="0"
+                    max={MAX_SALARY_AMOUNT}
+                    step="0.01"
                     required
-                    value={
-                      employeeForm.overtimeMultiplier
-                    }
+                    value={employeeForm.overtimeHourlyRate}
                     onChange={(event) =>
                       updateEmployeeForm(
-                        "overtimeMultiplier",
+                        "overtimeHourlyRate",
                         event.target.value
                       )
                     }
+                    placeholder="e.g. 750.00"
                     className={inputClass}
                   />
+
+                  <p className="mt-2 text-[11px] text-slate-500">
+                    Fixed payment for each eligible overtime
+                    hour. Enter 0 if overtime is not paid.
+                  </p>
                 </div>
               </div>
 
+              {/* ===================================== */}
+              {/* NEW: WORKING HOURS AND OT POLICY */}
+              {/* ===================================== */}
+
+              <div className="mt-5 rounded-xl border border-[#DAE3FF] bg-[#F4F7FF] p-4">
+                <div className="mb-3 flex items-center gap-2 text-xs font-bold text-[#17265B]">
+                  <Clock3
+                    size={17}
+                    className="text-[#3654FF]"
+                  />
+
+                  Working Hours & Overtime
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <div className="rounded-xl bg-white p-3">
+                    <p className="text-[11px] text-slate-500">
+                      Regular Work Starts
+                    </p>
+
+                    <p className="mt-1 text-lg font-bold text-[#17265B]">
+                      {FACTORY_WORK_START}
+                    </p>
+                  </div>
+
+                  <div className="rounded-xl bg-white p-3">
+                    <p className="text-[11px] text-slate-500">
+                      Regular Work Ends
+                    </p>
+
+                    <p className="mt-1 text-lg font-bold text-[#17265B]">
+                      {FACTORY_WORK_END}
+                    </p>
+                  </div>
+
+                  <div className="rounded-xl bg-white p-3">
+                    <p className="text-[11px] text-slate-500">
+                      Overtime Starts After
+                    </p>
+
+                    <p className="mt-1 text-lg font-bold text-emerald-700">
+                      {FACTORY_WORK_END}
+                    </p>
+                  </div>
+                </div>
+
+                <p className="mt-3 text-xs leading-5 text-[#526589]">
+                  Overtime is calculated using actual eligible
+                  working time after 5:00 PM in Sri Lanka local
+                  time, rather than hours exceeding the standard
+                  daily working hours.
+                </p>
+
+                <p className="mt-2 text-xs leading-5 text-[#526589]">
+                  Overtime payment = Eligible overtime hours
+                  × Fixed overtime hourly rate.
+                </p>
+
+                {registeringOutletManager ? (
+                  <p className="mt-2 text-xs leading-5 text-purple-700">
+                    Outlet Manager payroll uses completed
+                    outlet work shifts. Earned overtime
+                    payments are added to the monthly
+                    basic salary.
+                  </p>
+                ) : (
+                  <p className="mt-2 text-xs leading-5 text-[#526589]">
+                    Payroll uses completed fingerprint
+                    attendance to determine eligible overtime.
+                  </p>
+                )}
+              </div>
+
+              {/* EXISTING EPF & ETF INFORMATION */}
+
               <div className="mt-5 rounded-xl bg-[#EDF1FF] p-4">
-
                 <div className="mb-2 flex items-center gap-2 text-xs font-bold text-[#17265B]">
-
                   <BadgeCheck
                     size={16}
                     className="text-[#3654FF]"
@@ -2803,9 +2797,7 @@ export default function FingerprintManagement() {
                 </div>
 
                 <div className="grid gap-3 sm:grid-cols-3">
-
                   <div className="rounded-xl bg-white p-3">
-
                     <p className="text-[11px] text-slate-500">
                       Employee EPF
                     </p>
@@ -2820,7 +2812,6 @@ export default function FingerprintManagement() {
                   </div>
 
                   <div className="rounded-xl bg-white p-3">
-
                     <p className="text-[11px] text-slate-500">
                       Employer EPF
                     </p>
@@ -2835,7 +2826,6 @@ export default function FingerprintManagement() {
                   </div>
 
                   <div className="rounded-xl bg-white p-3">
-
                     <p className="text-[11px] text-slate-500">
                       Employer ETF
                     </p>
@@ -2864,7 +2854,6 @@ export default function FingerprintManagement() {
             {/* SAVE ACTIONS */}
 
             <div className="flex flex-wrap gap-3">
-
               <button
                 type="submit"
                 disabled={Boolean(processingAction)}
@@ -2900,11 +2889,8 @@ export default function FingerprintManagement() {
       {/* =========================================== */}
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1.5fr)_minmax(280px,1fr)]">
-
         <section className="rounded-[22px] bg-[#17265B] p-5 text-white shadow-sm">
-
           <div className="mb-5 flex items-center gap-3">
-
             <div className="rounded-xl bg-white/15 p-3">
               <Fingerprint size={24} />
             </div>
@@ -2921,7 +2907,6 @@ export default function FingerprintManagement() {
           </div>
 
           <div className="space-y-4">
-
             <div>
               <label className="mb-2 block text-xs font-semibold text-blue-100">
                 Select Employee
@@ -2936,25 +2921,31 @@ export default function FingerprintManagement() {
                 }
                 className={inputClass}
               >
-
                 <option value="">
                   Select employee
                 </option>
 
-                {activeEmployees.map((employee) => (
-                  <option
-                    key={employee.employeeId}
-                    value={employee.employeeId}
-                  >
-                    #{employee.employeeId} -{" "}
-                    {employee.fullName} ({employee.role})
+                {fingerprintEligibleEmployees.map(
+                  (employee) => (
+                    <option
+                      key={employee.employeeId}
+                      value={employee.employeeId}
+                    >
+                      #{employee.employeeId} -{" "}
+                      {employee.fullName} ({employee.role})
 
-                    {employee.fingerprintSlot != null
-                      ? ` - Slot ${employee.fingerprintSlot}`
-                      : ""}
-                  </option>
-                ))}
+                      {employee.fingerprintSlot != null
+                        ? ` - Slot ${employee.fingerprintSlot}`
+                        : ""}
+                    </option>
+                  )
+                )}
               </select>
+
+              <p className="mt-2 text-[11px] text-blue-200">
+                Outlet Managers use outlet shift attendance
+                and do not require fingerprint enrollment.
+              </p>
             </div>
 
             <div>
@@ -2969,9 +2960,7 @@ export default function FingerprintManagement() {
                 step="1"
                 value={selectedSlot}
                 onChange={(event) =>
-                  setSelectedSlot(
-                    event.target.value
-                  )
+                  setSelectedSlot(event.target.value)
                 }
                 className={inputClass}
               />
@@ -2991,7 +2980,6 @@ export default function FingerprintManagement() {
 
             {selectedEmployee?.fingerprintSlot != null && (
               <div className="rounded-xl bg-white/10 p-3 text-xs text-white">
-
                 This employee already has fingerprint
                 slot{" "}
 
@@ -3012,7 +3000,6 @@ export default function FingerprintManagement() {
             )}
 
             <div className="rounded-xl bg-white/10 p-3 text-xs leading-6 text-blue-100">
-
               <div className="mb-1 flex items-center gap-2 font-semibold">
                 <Wifi size={15} />
 
@@ -3052,7 +3039,6 @@ export default function FingerprintManagement() {
         </section>
 
         <aside className={cardClass}>
-
           <h3 className="text-xl font-bold text-[#17265B]">
             Suggested Fingerprint Slots
           </h3>
@@ -3064,9 +3050,7 @@ export default function FingerprintManagement() {
           </p>
 
           <div className="mt-5 space-y-3">
-
             {SUGGESTED_SLOTS.map((item) => {
-
               const assignedEmployee =
                 employees.find(
                   (employee) =>
@@ -3075,27 +3059,23 @@ export default function FingerprintManagement() {
                       item.slot
                 );
 
-              const reserved =
-                pendingCommands.some(
-                  (command) =>
-                    Number(command.fingerprintSlot) ===
-                      item.slot
-                );
+              const reserved = pendingCommands.some(
+                (command) =>
+                  Number(command.fingerprintSlot) ===
+                    item.slot
+              );
 
               return (
                 <div
                   key={item.slot}
                   className="flex items-center justify-between gap-3 rounded-xl border border-[#E5EAF5] bg-[#F8FAFF] p-3"
                 >
-
                   <div className="flex items-center gap-3">
-
                     <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#EDF1FF] text-sm font-bold text-[#3654FF]">
                       {String(item.slot).padStart(2, "0")}
                     </div>
 
                     <div>
-
                       <p className="text-xs font-bold text-[#17265B]">
                         {item.role}
                       </p>
@@ -3112,17 +3092,13 @@ export default function FingerprintManagement() {
 
                   {assignedEmployee ? (
                     <StatusBadge status="SUCCESS" />
-
                   ) : reserved ? (
                     <StatusBadge status="PENDING" />
-
                   ) : (
                     <button
                       type="button"
                       onClick={() =>
-                        setSelectedSlot(
-                          String(item.slot)
-                        )
+                        setSelectedSlot(String(item.slot))
                       }
                       className="rounded-lg bg-[#EDF1FF] px-3 py-2 text-xs font-semibold text-[#3654FF] hover:bg-[#DDE5FF]"
                     >
@@ -3147,10 +3123,8 @@ export default function FingerprintManagement() {
       {/* =========================================== */}
 
       <section className={cardClass}>
-
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
-
             <h3 className="text-xl font-bold text-[#17265B]">
               Employee Fingerprint Records
             </h3>
@@ -3162,7 +3136,6 @@ export default function FingerprintManagement() {
           </div>
 
           <div className="flex items-center gap-2 rounded-xl border border-[#E5EAF5] px-3">
-
             <Search
               size={16}
               className="text-slate-400"
@@ -3172,9 +3145,7 @@ export default function FingerprintManagement() {
               type="text"
               value={employeeSearch}
               onChange={(event) =>
-                setEmployeeSearch(
-                  event.target.value
-                )
+                setEmployeeSearch(event.target.value)
               }
               placeholder="Search employees"
               className="w-48 max-w-full py-2.5 text-xs text-[#17265B] outline-none"
@@ -3183,13 +3154,9 @@ export default function FingerprintManagement() {
         </div>
 
         <div className="overflow-x-auto">
-
           <table className="w-full min-w-[1000px] text-left text-xs">
-
             <thead>
-
               <tr className="border-b border-[#E5EAF5] text-[10px] uppercase tracking-wider text-slate-500">
-
                 <th className="pb-3 pr-3">
                   Employee ID
                 </th>
@@ -3217,14 +3184,11 @@ export default function FingerprintManagement() {
                 <th className="pb-3 text-right">
                   Actions
                 </th>
-
               </tr>
             </thead>
 
             <tbody>
-
               {filteredEmployees.map((employee) => {
-
                 const hasPendingCommand =
                   pendingCommands.some(
                     (command) =>
@@ -3234,6 +3198,9 @@ export default function FingerprintManagement() {
 
                 const hasFingerprint =
                   employee.fingerprintSlot != null;
+
+                const outletManager =
+                  isOutletManagerRole(employee.role);
 
                 const isArchiving =
                   processingAction ===
@@ -3252,13 +3219,11 @@ export default function FingerprintManagement() {
                     key={employee.employeeId}
                     className="border-b border-slate-100"
                   >
-
                     <td className="py-4 pr-3 font-semibold text-[#3654FF]">
                       #{employee.employeeId}
                     </td>
 
                     <td className="py-4 pr-3">
-
                       <p className="font-semibold text-[#17265B]">
                         {employee.fullName}
                       </p>
@@ -3277,19 +3242,21 @@ export default function FingerprintManagement() {
                     </td>
 
                     <td className="py-4 pr-3">
-                      <StatusBadge
-                        status={employee.status}
-                      />
+                      <StatusBadge status={employee.status} />
                     </td>
 
                     <td className="py-4 pr-3">
-
                       {hasFingerprint ? (
                         <span className="inline-flex items-center gap-2 rounded-lg bg-[#EDF1FF] px-3 py-2 font-bold text-[#3654FF]">
-
                           <Fingerprint size={15} />
 
                           Slot {employee.fingerprintSlot}
+                        </span>
+                      ) : outletManager ? (
+                        <span className="inline-flex items-center gap-2 rounded-lg bg-purple-50 px-3 py-2 font-semibold text-purple-700">
+                          <Clock3 size={14} />
+
+                          Not Required
                         </span>
                       ) : (
                         <span className="text-slate-400">
@@ -3299,11 +3266,13 @@ export default function FingerprintManagement() {
                     </td>
 
                     <td className="py-4">
-
                       <div className="flex justify-end gap-2">
 
+                        {/* ENROLL FINGERPRINT */}
+
                         {employee.status === "ACTIVE" &&
-                          !hasFingerprint && (
+                          !hasFingerprint &&
+                          !outletManager && (
                             <button
                               type="button"
                               onClick={() => {
@@ -3322,6 +3291,8 @@ export default function FingerprintManagement() {
                               Enroll
                             </button>
                           )}
+
+                        {/* REMOVE EXISTING FINGERPRINT */}
 
                         {hasFingerprint && (
                           <button
@@ -3349,6 +3320,8 @@ export default function FingerprintManagement() {
                           </button>
                         )}
 
+                        {/* DEACTIVATE EMPLOYEE */}
+
                         {employee.status === "ACTIVE" && (
                           <button
                             type="button"
@@ -3362,7 +3335,6 @@ export default function FingerprintManagement() {
                             title="Deactivate employee"
                             className="inline-flex items-center gap-1 rounded-lg bg-red-100 px-3 py-2 text-[11px] font-semibold text-red-700 hover:bg-red-200 disabled:opacity-50"
                           >
-
                             {isDeactivating ? (
                               <Loader2
                                 size={13}
@@ -3390,7 +3362,6 @@ export default function FingerprintManagement() {
                           title="Archive employee and preserve historical records"
                           className="inline-flex items-center gap-1 rounded-lg bg-red-700 px-3 py-2 text-[11px] font-semibold text-white transition hover:bg-red-800 disabled:cursor-not-allowed disabled:opacity-50"
                         >
-
                           {isArchiving ? (
                             <Loader2
                               size={13}
@@ -3412,7 +3383,6 @@ export default function FingerprintManagement() {
 
           {loading && (
             <div className="flex items-center justify-center gap-2 py-10 text-sm text-slate-500">
-
               <Loader2
                 size={18}
                 className="animate-spin"
@@ -3422,12 +3392,11 @@ export default function FingerprintManagement() {
             </div>
           )}
 
-          {!loading &&
-            filteredEmployees.length === 0 && (
-              <p className="py-10 text-center text-sm text-slate-500">
-                No employees found.
-              </p>
-            )}
+          {!loading && filteredEmployees.length === 0 && (
+            <p className="py-10 text-center text-sm text-slate-500">
+              No employees found.
+            </p>
+          )}
         </div>
 
         <p className="mt-4 text-[11px] text-slate-400">
@@ -3446,17 +3415,13 @@ export default function FingerprintManagement() {
       </section>
 
       {/* =========================================== */}
-      {/* COMBINED ATTENDANCE REGISTER - UPDATED */}
+      {/* COMBINED ATTENDANCE REGISTER */}
       {/* =========================================== */}
 
       <section className={cardClass}>
-
         <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
-
           <div>
-
             <div className="flex items-center gap-2">
-
               <CalendarDays
                 size={23}
                 className="text-[#3654FF]"
@@ -3481,16 +3446,13 @@ export default function FingerprintManagement() {
         {/* ATTENDANCE SOURCE LEGEND */}
 
         <div className="mb-5 flex flex-wrap gap-3 text-xs">
-
           <span className="inline-flex items-center gap-2 rounded-lg bg-[#EDF1FF] px-3 py-2 font-semibold text-[#3654FF]">
-
             <Fingerprint size={15} />
 
             Factory Fingerprint Attendance
           </span>
 
           <span className="inline-flex items-center gap-2 rounded-lg bg-purple-50 px-3 py-2 font-semibold text-purple-700">
-
             <Clock3 size={15} />
 
             Outlet Manager Work Shifts
@@ -3504,7 +3466,6 @@ export default function FingerprintManagement() {
             role="alert"
             className="mb-5 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-4 text-xs text-red-700"
           >
-
             <AlertCircle
               size={17}
               className="shrink-0"
@@ -3526,21 +3487,19 @@ export default function FingerprintManagement() {
           </div>
         )}
 
-        {/* UPDATED OUTLET SHIFT ENDPOINT ERROR */}
+        {/* OUTLET SHIFT ENDPOINT ERROR */}
 
         {outletShiftError && (
           <div
             role="alert"
             className="mb-5 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-800"
           >
-
             <AlertCircle
               size={17}
               className="shrink-0"
             />
 
             <div className="flex-1">
-
               <p className="font-bold">
                 Outlet Manager shift records are unavailable
               </p>
@@ -3575,13 +3534,10 @@ export default function FingerprintManagement() {
                 disabled={refreshing}
                 className="mt-3 inline-flex items-center gap-2 rounded-lg border border-amber-300 bg-white px-3 py-2 font-semibold text-amber-800 disabled:opacity-50"
               >
-
                 <RefreshCw
                   size={14}
                   className={
-                    refreshing
-                      ? "animate-spin"
-                      : ""
+                    refreshing ? "animate-spin" : ""
                   }
                 />
 
@@ -3594,11 +3550,8 @@ export default function FingerprintManagement() {
         {/* COMBINED ATTENDANCE SUMMARY */}
 
         <div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-
           <div className="rounded-xl bg-[#EDF1FF] p-4">
-
             <p className="flex items-center gap-2 text-xs font-semibold text-[#3654FF]">
-
               <ClipboardList size={17} />
 
               Total Records
@@ -3616,9 +3569,7 @@ export default function FingerprintManagement() {
           </div>
 
           <div className="rounded-xl bg-emerald-50 p-4">
-
             <p className="flex items-center gap-2 text-xs font-semibold text-emerald-700">
-
               <LogIn size={17} />
 
               Currently Checked In
@@ -3630,9 +3581,7 @@ export default function FingerprintManagement() {
           </div>
 
           <div className="rounded-xl bg-blue-50 p-4">
-
             <p className="flex items-center gap-2 text-xs font-semibold text-blue-700">
-
               <LogOut size={17} />
 
               Checked Out
@@ -3644,9 +3593,7 @@ export default function FingerprintManagement() {
           </div>
 
           <div className="rounded-xl bg-purple-50 p-4">
-
             <p className="flex items-center gap-2 text-xs font-semibold text-purple-700">
-
               <Clock3 size={17} />
 
               Active Outlet Shifts
@@ -3661,9 +3608,7 @@ export default function FingerprintManagement() {
         {/* ATTENDANCE FILTERS */}
 
         <div className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_175px_185px]">
-
           <div className="flex items-center gap-2 rounded-xl border border-[#E5EAF5] bg-white px-3">
-
             <Search
               size={16}
               className="text-slate-400"
@@ -3673,9 +3618,7 @@ export default function FingerprintManagement() {
               type="text"
               value={attendanceSearch}
               onChange={(event) =>
-                setAttendanceSearch(
-                  event.target.value
-                )
+                setAttendanceSearch(event.target.value)
               }
               placeholder="Search employee, role, ID or outlet"
               className="w-full py-3 text-xs text-[#17265B] outline-none"
@@ -3691,7 +3634,6 @@ export default function FingerprintManagement() {
             }
             className={inputClass}
           >
-
             <option value="all">
               All Attendance
             </option>
@@ -3709,9 +3651,7 @@ export default function FingerprintManagement() {
             type="date"
             value={attendanceDateFilter}
             onChange={(event) =>
-              setAttendanceDateFilter(
-                event.target.value
-              )
+              setAttendanceDateFilter(event.target.value)
             }
             title="Filter by check-in or shift start date"
             className={inputClass}
@@ -3721,13 +3661,9 @@ export default function FingerprintManagement() {
         {/* COMBINED ATTENDANCE TABLE */}
 
         <div className="overflow-x-auto">
-
           <table className="w-full min-w-[1250px] text-left text-xs">
-
             <thead>
-
               <tr className="border-b border-[#E5EAF5] text-[10px] uppercase tracking-wider text-slate-500">
-
                 <th className="pb-3 pr-3">
                   Record ID
                 </th>
@@ -3767,14 +3703,11 @@ export default function FingerprintManagement() {
                 <th className="pb-3">
                   Status
                 </th>
-
               </tr>
             </thead>
 
             <tbody>
-
               {filteredAttendance.map((record) => {
-
                 const isOutletShift =
                   record.attendanceType ===
                   "OUTLET SHIFT";
@@ -3799,7 +3732,6 @@ export default function FingerprintManagement() {
                     {/* RECORD ID */}
 
                     <td className="py-4 pr-3 font-semibold text-[#3654FF]">
-
                       {isOutletShift
                         ? record.attendanceId
                         : `#${record.attendanceId}`}
@@ -3808,13 +3740,11 @@ export default function FingerprintManagement() {
                     {/* EMPLOYEE / MANAGER */}
 
                     <td className="py-4 pr-3">
-
                       <p className="font-semibold text-[#17265B]">
                         {record.employeeName || "—"}
                       </p>
 
                       <p className="mt-1 text-[11px] text-slate-400">
-
                         {isOutletShift
                           ? `Manager account #${record.managerUserId ?? "—"}`
                           : `Employee #${record.employeeId ?? "—"}`}
@@ -3837,17 +3767,14 @@ export default function FingerprintManagement() {
                     {/* RECORD TYPE */}
 
                     <td className="py-4 pr-3">
-
                       {isOutletShift ? (
                         <span className="inline-flex items-center gap-1 rounded-lg bg-purple-50 px-3 py-2 font-semibold text-purple-700">
-
                           <Clock3 size={13} />
 
                           Outlet Shift
                         </span>
                       ) : (
                         <span className="inline-flex items-center gap-1 rounded-lg bg-[#EDF1FF] px-3 py-2 font-semibold text-[#3654FF]">
-
                           <Fingerprint size={13} />
 
                           Fingerprint
@@ -3858,7 +3785,6 @@ export default function FingerprintManagement() {
                     {/* OUTLET */}
 
                     <td className="py-4 pr-3 text-slate-600">
-
                       {isOutletShift
                         ? record.outletName
                         : "Factory"}
@@ -3867,11 +3793,9 @@ export default function FingerprintManagement() {
                     {/* FINGERPRINT SLOT */}
 
                     <td className="py-4 pr-3">
-
                       {!isOutletShift &&
                       record.fingerprintSlot != null ? (
                         <span className="inline-flex items-center gap-1 rounded-lg bg-[#EDF1FF] px-3 py-2 font-semibold text-[#3654FF]">
-
                           <Fingerprint size={14} />
 
                           Slot {record.fingerprintSlot}
@@ -3886,7 +3810,6 @@ export default function FingerprintManagement() {
                     {/* CHECK-IN / SHIFT START */}
 
                     <td className="whitespace-nowrap py-4 pr-3">
-
                       <div
                         className={
                           "flex items-center gap-2 font-medium " +
@@ -3897,7 +3820,6 @@ export default function FingerprintManagement() {
                           )
                         }
                       >
-
                         {isOutletShift ? (
                           <Clock3 size={15} />
                         ) : (
@@ -3909,39 +3831,31 @@ export default function FingerprintManagement() {
                         )}
                       </div>
 
-                      {isOutletShift &&
-                        record.shiftDate && (
-                          <p className="mt-1 text-[10px] text-slate-400">
-                            Shift date:{" "}
-                            {getAttendanceDate(
-                              record.shiftDate
-                            )}
-                          </p>
-                        )}
+                      {isOutletShift && record.shiftDate && (
+                        <p className="mt-1 text-[10px] text-slate-400">
+                          Shift date:{" "}
+                          {getAttendanceDate(record.shiftDate)}
+                        </p>
+                      )}
                     </td>
 
                     {/* CHECK-OUT / SHIFT END */}
 
                     <td className="whitespace-nowrap py-4 pr-3">
-
                       {checkedOut ? (
                         <div className="flex items-center gap-2 font-medium text-[#3654FF]">
-
                           <LogOut size={15} />
 
                           {formatAttendanceDateTime(
                             record.checkOutTime
                           )}
                         </div>
-
                       ) : currentlyActive ? (
                         <span className="rounded-lg bg-amber-50 px-3 py-2 text-[11px] font-semibold text-amber-700">
-
                           {isOutletShift
                             ? "Shift in progress"
                             : "Not checked out yet"}
                         </span>
-
                       ) : (
                         <span className="text-slate-400">
                           —
@@ -3952,10 +3866,8 @@ export default function FingerprintManagement() {
                     {/* WORK DURATION */}
 
                     <td className="py-4 pr-3">
-
                       {checkedOut ? (
                         <span className="inline-flex items-center gap-2 font-bold text-[#17265B]">
-
                           <Timer
                             size={15}
                             className="text-[#3654FF]"
@@ -3965,14 +3877,9 @@ export default function FingerprintManagement() {
                             record.workMinutes
                           )}
                         </span>
-
-                      ) : isOutletShift &&
-                          currentlyActive ? (
-
+                      ) : isOutletShift && currentlyActive ? (
                         <div>
-
                           <span className="inline-flex items-center gap-2 font-bold text-emerald-700">
-
                             <Timer size={15} />
 
                             {formatWorkDuration(
@@ -3984,10 +3891,8 @@ export default function FingerprintManagement() {
                             Working — last refresh
                           </p>
                         </div>
-
                       ) : (
                         <span className="text-slate-400">
-
                           {currentlyActive
                             ? "In progress"
                             : "—"}
@@ -3998,19 +3903,15 @@ export default function FingerprintManagement() {
                     {/* STATUS */}
 
                     <td className="py-4">
-
                       <StatusBadge
-                        status={
-                          record.attendanceStatus
-                        }
+                        status={record.attendanceStatus}
                       />
 
-                      {isOutletShift &&
-                        currentlyActive && (
-                          <p className="mt-1 text-[10px] font-semibold text-emerald-600">
-                            On Duty
-                          </p>
-                        )}
+                      {isOutletShift && currentlyActive && (
+                        <p className="mt-1 text-[10px] font-semibold text-emerald-600">
+                          On Duty
+                        </p>
+                      )}
                     </td>
                   </tr>
                 );
@@ -4020,7 +3921,6 @@ export default function FingerprintManagement() {
 
           {loading && (
             <div className="flex items-center justify-center gap-2 py-10 text-sm text-slate-500">
-
               <Loader2
                 size={18}
                 className="animate-spin"
@@ -4035,7 +3935,6 @@ export default function FingerprintManagement() {
             !outletShiftError &&
             filteredAttendance.length === 0 && (
               <div className="py-10 text-center">
-
                 <Clock3
                   size={28}
                   className="mx-auto mb-3 text-slate-300"
@@ -4060,7 +3959,6 @@ export default function FingerprintManagement() {
         {/* ATTENDANCE FOOTER */}
 
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-
           <p className="text-[11px] text-slate-400">
             Showing {filteredAttendance.length} of{" "}
             {combinedAttendanceRecords.length} combined records.
@@ -4074,9 +3972,7 @@ export default function FingerprintManagement() {
             type="button"
             onClick={() => {
               setAttendanceSearch("");
-
               setAttendanceStatusFilter("all");
-
               setAttendanceDateFilter("");
             }}
             className="text-xs font-semibold text-[#3654FF] hover:text-[#17265B]"
@@ -4088,9 +3984,7 @@ export default function FingerprintManagement() {
         {/* OUTLET SHIFT DATA SOURCE INFORMATION */}
 
         <div className="mt-5 rounded-xl border border-purple-100 bg-purple-50 p-4">
-
           <div className="flex items-center gap-2 text-xs font-bold text-purple-800">
-
             <Clock3 size={16} />
 
             Outlet Manager Shift Integration
@@ -4121,9 +4015,7 @@ export default function FingerprintManagement() {
         {/* FINGERPRINT ATTENDANCE INFORMATION */}
 
         <div className="mt-5 rounded-xl bg-[#EDF1FF] p-4">
-
           <div className="flex items-center gap-2 text-xs font-bold text-[#17265B]">
-
             <ShieldCheck size={16} />
 
             Automatic Fingerprint Check-In and Check-Out
@@ -4149,13 +4041,9 @@ export default function FingerprintManagement() {
       {/* =========================================== */}
 
       <section className="rounded-[22px] bg-[#17265B] p-5 text-white shadow-sm">
-
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-
           <div>
-
             <div className="flex items-center gap-2">
-
               <ClipboardList size={21} />
 
               <h3 className="text-xl font-bold">
@@ -4175,13 +4063,9 @@ export default function FingerprintManagement() {
         </div>
 
         <div className="overflow-x-auto">
-
           <table className="w-full min-w-[750px] text-left text-xs">
-
             <thead>
-
               <tr className="border-b border-white/20 text-[10px] uppercase tracking-wider text-blue-200">
-
                 <th className="pb-3 pr-3">
                   Command
                 </th>
@@ -4209,18 +4093,15 @@ export default function FingerprintManagement() {
                 <th className="pb-3">
                   Message
                 </th>
-
               </tr>
             </thead>
 
             <tbody>
-
               {commands.map((command) => (
                 <tr
                   key={command.commandId}
                   className="border-b border-white/15"
                 >
-
                   <td className="py-4 pr-3">
                     #{command.commandId}
                   </td>
@@ -4238,15 +4119,11 @@ export default function FingerprintManagement() {
                   </td>
 
                   <td className="py-4 pr-3">
-                    <StatusBadge
-                      status={command.status}
-                    />
+                    <StatusBadge status={command.status} />
                   </td>
 
                   <td className="whitespace-nowrap py-4 pr-3 text-blue-200">
-                    {formatDateTime(
-                      command.requestedAt
-                    )}
+                    {formatDateTime(command.requestedAt)}
                   </td>
 
                   <td className="py-4 text-blue-100">
@@ -4257,12 +4134,11 @@ export default function FingerprintManagement() {
             </tbody>
           </table>
 
-          {!loading &&
-            commands.length === 0 && (
-              <p className="py-8 text-center text-xs text-blue-200">
-                No fingerprint commands have been submitted yet.
-              </p>
-            )}
+          {!loading && commands.length === 0 && (
+            <p className="py-8 text-center text-xs text-blue-200">
+              No fingerprint commands have been submitted yet.
+            </p>
+          )}
         </div>
       </section>
 
@@ -4271,13 +4147,9 @@ export default function FingerprintManagement() {
       {/* =========================================== */}
 
       <section className={cardClass}>
-
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-
           <div>
-
             <div className="flex items-center gap-2">
-
               <Activity
                 size={21}
                 className="text-[#3654FF]"
@@ -4300,13 +4172,9 @@ export default function FingerprintManagement() {
         </div>
 
         <div className="overflow-x-auto">
-
           <table className="w-full min-w-[730px] text-left text-xs">
-
             <thead>
-
               <tr className="border-b border-[#E5EAF5] text-[10px] uppercase tracking-wider text-slate-500">
-
                 <th className="pb-3 pr-3">
                   Scan ID
                 </th>
@@ -4334,18 +4202,15 @@ export default function FingerprintManagement() {
                 <th className="pb-3">
                   Attendance ID
                 </th>
-
               </tr>
             </thead>
 
             <tbody>
-
               {recentScans.map((scan) => (
                 <tr
                   key={scan.scanId}
                   className="border-b border-slate-100"
                 >
-
                   <td className="py-4 pr-3 text-[#3654FF]">
                     #{scan.scanId}
                   </td>
@@ -4363,15 +4228,11 @@ export default function FingerprintManagement() {
                   </td>
 
                   <td className="py-4 pr-3">
-                    <StatusBadge
-                      status={scan.action}
-                    />
+                    <StatusBadge status={scan.action} />
                   </td>
 
                   <td className="whitespace-nowrap py-4 pr-3 text-slate-600">
-                    {formatDateTime(
-                      scan.scannedAt
-                    )}
+                    {formatDateTime(scan.scannedAt)}
                   </td>
 
                   <td className="py-4 text-slate-600">
@@ -4382,13 +4243,12 @@ export default function FingerprintManagement() {
             </tbody>
           </table>
 
-          {!loading &&
-            recentScans.length === 0 && (
-              <p className="py-10 text-center text-xs text-slate-500">
-                No fingerprint attendance scans
-                have been recorded yet.
-              </p>
-            )}
+          {!loading && recentScans.length === 0 && (
+            <p className="py-10 text-center text-xs text-slate-500">
+              No fingerprint attendance scans
+              have been recorded yet.
+            </p>
+          )}
         </div>
       </section>
 
@@ -4397,9 +4257,7 @@ export default function FingerprintManagement() {
       {/* =========================================== */}
 
       <div className="rounded-xl border border-[#DDE5FF] bg-[#EDF1FF] p-4 text-xs leading-6 text-[#17265B]">
-
         <div className="mb-1 flex items-center gap-2 font-bold">
-
           <ShieldCheck size={16} />
 
           Employee and Fingerprint Data Protection

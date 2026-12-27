@@ -1,4 +1,3 @@
-
 package com.seventeen.project.service;
 
 import java.math.BigDecimal;
@@ -16,6 +15,9 @@ public class PayrollCalculationService {
 
     // =====================================================
     // EXISTING EPF AND ETF RATES
+    //
+    // Original application contribution settings
+    // preserved without modification.
     // =====================================================
 
     private static final BigDecimal EPF_EMPLOYEE_RATE =
@@ -27,12 +29,15 @@ public class PayrollCalculationService {
     private static final BigDecimal ETF_EMPLOYER_RATE =
             new BigDecimal("0.03");
 
+    private static final BigDecimal ZERO =
+            BigDecimal.ZERO;
+
     // =====================================================
-    // DAILY OWN-LUNCH ALLOWANCE
+    // EXISTING DAILY OWN-LUNCH ALLOWANCE
     //
     // OWN:
     // Employee brings food from home.
-    // Rs. 150 if completed attendance exists.
+    // Rs. 150 for an eligible completed attendance day.
     //
     // COMPANY:
     // Factory provides employee lunch.
@@ -41,125 +46,209 @@ public class PayrollCalculationService {
     // PENDING:
     // No lunch choice submitted.
     // Rs. 0 allowance.
+    //
+    // OUTLET MANAGER:
+    // Factory employee lunch allowance is not applicable.
     // =====================================================
 
     private static final BigDecimal LUNCH_ALLOWANCE_RATE =
             new BigDecimal("150.00");
 
     // =====================================================
-    // DATABASE CONNECTION
+    // OUTLET MANAGER EMPLOYEE ROLE
+    //
+    // Compatible with:
+    //
+    // Outlet Manager
+    // OUTLET_MANAGER
+    // outlet manager
+    // Outlet   Manager
+    //
+    // Role normalization matches:
+    //
+    // ManagerPayrollController.java
+    // EmployeePayrollService.java
+    //
+    // No login account modifications are performed.
+    // =====================================================
+
+    private static final String OUTLET_MANAGER_ROLE =
+            "OUTLET_MANAGER";
+
+    // =====================================================
+    // EXISTING DATABASE CONNECTION
     // =====================================================
 
     private final JdbcTemplate jdbc;
 
     // =====================================================
-    // CONSTRUCTOR
+    // EXISTING CONSTRUCTOR
     // =====================================================
 
     public PayrollCalculationService(
             JdbcTemplate jdbc
     ) {
+
         this.jdbc = jdbc;
     }
 
     // =====================================================
     // EXISTING PAYROLL RESULT
     //
-    // Preserved for backward compatibility.
+    // Original response structure preserved.
     // =====================================================
 
     public record PayrollResult(
+
             BigDecimal regularHours,
+
             BigDecimal overtimeHours,
+
             BigDecimal regularPay,
+
             BigDecimal overtimePay,
+
             BigDecimal epfEligibleEarnings,
+
             BigDecimal grossSalary,
+
             BigDecimal epfEmployee,
+
             BigDecimal epfEmployer,
+
             BigDecimal etfEmployer,
+
             BigDecimal netSalary
+
     ) {}
 
     // =====================================================
-    // LUNCH ALLOWANCE RESULT
-    //
-    // Number of qualifying OWN lunch days
-    // and their total earned allowance.
+    // EXISTING LUNCH ALLOWANCE RESULT
     // =====================================================
 
     public record LunchAllowanceResult(
+
             long employeeId,
+
             YearMonth month,
+
             int eligibleOwnLunchDays,
+
             BigDecimal lunchAllowance
+
     ) {}
 
     // =====================================================
-    // PAYROLL RESULT INCLUDING LUNCH
+    // EXISTING PAYROLL RESULT INCLUDING LUNCH
     //
-    // All fields preserved for EmployeePayrollService
-    // and EmployeeDashboard.
+    // All existing fields preserved for compatibility
+    // with the following files:
+    //
+    // EmployeePayrollService.java
+    // PayrollManagement.jsx
+    // EmployeeDashboard.jsx
+    // AdminSalarySummary.jsx
+    //
+    // Supports hourly-paid employees, monthly-paid
+    // employees and Outlet Managers.
     // =====================================================
 
     public record PayrollWithLunchResult(
+
             BigDecimal regularHours,
+
             BigDecimal overtimeHours,
+
             BigDecimal regularPay,
+
             BigDecimal overtimePay,
+
             BigDecimal otherEarnings,
+
             BigDecimal lunchAllowance,
+
             int eligibleOwnLunchDays,
+
             BigDecimal epfEligibleEarnings,
+
             BigDecimal grossSalary,
+
             BigDecimal epfEmployee,
+
             BigDecimal epfEmployer,
+
             BigDecimal etfEmployer,
+
             BigDecimal otherDeductions,
+
             BigDecimal netSalary
+
     ) {}
 
     // =====================================================
-    // MONEY FORMATTER
+    // EXISTING MONEY FORMATTER
+    //
+    // Payment values rounded to two decimal places.
     // =====================================================
 
     private BigDecimal money(
             BigDecimal amount
     ) {
+
         return amount.setScale(
+
                 2,
+
                 RoundingMode.HALF_UP
         );
     }
 
     // =====================================================
-    // VALIDATION HELPERS
+    // EXISTING NONNEGATIVE VALUE VALIDATION
     // =====================================================
 
     private void validateNonNegative(
+
             BigDecimal value,
+
             String field
+
     ) {
+
         if (value == null) {
+
             throw new IllegalArgumentException(
                     field + " cannot be null"
             );
         }
 
         if (value.signum() < 0) {
+
             throw new IllegalArgumentException(
                     field + " cannot be negative"
             );
         }
     }
 
+    // =====================================================
+    // EXISTING LEGACY OVERTIME MULTIPLIER VALIDATION
+    //
+    // Retained for older payroll calculation methods.
+    //
+    // Fixed-rate overtime does not use this multiplier.
+    // =====================================================
+
     private void validateMultiplier(
             BigDecimal overtimeMultiplier
     ) {
-        if (overtimeMultiplier == null ||
+
+        if (
+                overtimeMultiplier == null ||
+
                 overtimeMultiplier.compareTo(
                         BigDecimal.ONE
-                ) < 0) {
+                ) < 0
+        ) {
 
             throw new IllegalArgumentException(
                     "Overtime multiplier must be at least 1"
@@ -168,295 +257,698 @@ public class PayrollCalculationService {
     }
 
     // =====================================================
+    // FIXED OVERTIME HOURLY RATE VALIDATION
+    //
+    // A configured zero overtime rate is allowed.
+    //
+    // Missing overtime rates must not silently become zero.
+    // =====================================================
+
+    private void validateOvertimeHourlyRate(
+            BigDecimal overtimeHourlyRate
+    ) {
+
+        validateNonNegative(
+
+                overtimeHourlyRate,
+
+                "Overtime hourly rate"
+        );
+    }
+
+    // =====================================================
+    // CALCULATE FIXED OVERTIME PAYMENT
+    //
+    // Formula:
+    //
+    // Overtime payment =
+    // Eligible overtime hours x fixed overtime hourly rate
+    //
+    // Example:
+    //
+    // 2.5 hours x Rs. 250 = Rs. 625.00
+    //
+    // No additional overtime multiplier is applied.
+    //
+    // The main EmployeePayrollService calculates
+    // exact payment amounts using worked seconds.
+    //
+    // This helper remains available to other existing
+    // payroll calculation methods.
+    // =====================================================
+
+    public BigDecimal calculateFixedOvertimePay(
+
+            BigDecimal overtimeHours,
+
+            BigDecimal overtimeHourlyRate
+
+    ) {
+
+        validateNonNegative(
+
+                overtimeHours,
+
+                "Overtime hours"
+        );
+
+        validateOvertimeHourlyRate(
+                overtimeHourlyRate
+        );
+
+        return money(
+
+                overtimeHours.multiply(
+                        overtimeHourlyRate
+                )
+        );
+    }
+
+    // =====================================================
     // EXISTING: CALCULATE HOURLY PAY
     //
-    // Existing signature and result preserved.
+    // LEGACY MULTIPLIER-BASED METHOD.
     //
-    // No lunch allowance is added here because
-    // this method is used by older payroll flows.
+    // Existing signature, salary formulas,
+    // validation and response structure preserved.
+    //
+    // No lunch allowance is included here.
     // =====================================================
 
     public PayrollResult calculateHourlyPay(
+
             BigDecimal regularHours,
+
             BigDecimal overtimeHours,
+
             BigDecimal hourlyRate,
+
             BigDecimal overtimeMultiplier,
+
             BigDecimal epfEligibleAllowances,
+
             BigDecimal otherGrossEarnings,
+
             BigDecimal otherDeductions
+
     ) {
 
-        if (regularHours == null ||
+        // =============================================
+        // EXISTING PAYROLL VALIDATION
+        // =============================================
+
+        if (
+                regularHours == null ||
+
                 overtimeHours == null ||
+
                 hourlyRate == null ||
+
                 overtimeMultiplier == null ||
+
                 epfEligibleAllowances == null ||
+
                 otherGrossEarnings == null ||
-                otherDeductions == null) {
+
+                otherDeductions == null
+        ) {
 
             throw new IllegalArgumentException(
                     "Payroll values cannot be null"
             );
         }
 
-        if (regularHours.signum() < 0 ||
+        if (
+                regularHours.signum() < 0 ||
+
                 overtimeHours.signum() < 0 ||
+
                 hourlyRate.signum() < 0 ||
+
                 overtimeMultiplier.compareTo(
                         BigDecimal.ONE
                 ) < 0 ||
+
                 epfEligibleAllowances.signum() < 0 ||
+
                 otherGrossEarnings.signum() < 0 ||
-                otherDeductions.signum() < 0) {
+
+                otherDeductions.signum() < 0
+        ) {
 
             throw new IllegalArgumentException(
                     "Invalid payroll values"
             );
         }
 
-        // =================================================
-        // REGULAR PAY
-        // =================================================
+        // =============================================
+        // EXISTING REGULAR PAY
+        // =============================================
 
-        BigDecimal regularPay = money(
-                regularHours.multiply(
-                        hourlyRate
-                )
-        );
+        BigDecimal regularPay =
+                money(
 
-        // =================================================
-        // OVERTIME PAY
-        // =================================================
+                        regularHours.multiply(
+                                hourlyRate
+                        )
+                );
 
-        BigDecimal overtimePay = money(
-                overtimeHours
-                        .multiply(hourlyRate)
-                        .multiply(overtimeMultiplier)
-        );
+        // =============================================
+        // EXISTING LEGACY OVERTIME PAY
+        // =============================================
 
-        // =================================================
-        // EPF / ETF ELIGIBLE EARNINGS
-        //
-        // Existing contribution-base policy preserved.
-        // =================================================
+        BigDecimal overtimePay =
+                money(
 
-        BigDecimal epfEligibleEarnings = money(
-                regularPay.add(
-                        epfEligibleAllowances
-                )
-        );
+                        overtimeHours
+                                .multiply(hourlyRate)
+                                .multiply(overtimeMultiplier)
+                );
 
-        // =================================================
-        // GROSS SALARY
-        // =================================================
+        // =============================================
+        // EXISTING CONTRIBUTION BASE
+        // =============================================
 
-        BigDecimal grossSalary = money(
-                epfEligibleEarnings
-                        .add(overtimePay)
-                        .add(otherGrossEarnings)
-        );
+        BigDecimal epfEligibleEarnings =
+                money(
 
-        // =================================================
-        // EMPLOYEE EPF - 8%
-        // =================================================
+                        regularPay.add(
+                                epfEligibleAllowances
+                        )
+                );
 
-        BigDecimal employeeEPF = money(
-                epfEligibleEarnings.multiply(
-                        EPF_EMPLOYEE_RATE
-                )
-        );
+        // =============================================
+        // EXISTING GROSS SALARY
+        // =============================================
 
-        // =================================================
-        // EMPLOYER EPF - 12%
-        // =================================================
+        BigDecimal grossSalary =
+                money(
 
-        BigDecimal employerEPF = money(
-                epfEligibleEarnings.multiply(
-                        EPF_EMPLOYER_RATE
-                )
-        );
+                        epfEligibleEarnings
+                                .add(overtimePay)
+                                .add(otherGrossEarnings)
+                );
 
-        // =================================================
-        // EMPLOYER ETF - 3%
-        // =================================================
+        // =============================================
+        // EXISTING EMPLOYEE EPF
+        // =============================================
 
-        BigDecimal employerETF = money(
-                epfEligibleEarnings.multiply(
-                        ETF_EMPLOYER_RATE
-                )
-        );
+        BigDecimal employeeEPF =
+                money(
 
-        // =================================================
-        // NET SALARY
-        // =================================================
+                        epfEligibleEarnings.multiply(
+                                EPF_EMPLOYEE_RATE
+                        )
+                );
 
-        BigDecimal netSalary = money(
-                grossSalary
-                        .subtract(employeeEPF)
-                        .subtract(otherDeductions)
-        );
+        // =============================================
+        // EXISTING EMPLOYER EPF
+        // =============================================
+
+        BigDecimal employerEPF =
+                money(
+
+                        epfEligibleEarnings.multiply(
+                                EPF_EMPLOYER_RATE
+                        )
+                );
+
+        // =============================================
+        // EXISTING EMPLOYER ETF
+        // =============================================
+
+        BigDecimal employerETF =
+                money(
+
+                        epfEligibleEarnings.multiply(
+                                ETF_EMPLOYER_RATE
+                        )
+                );
+
+        // =============================================
+        // EXISTING NET SALARY
+        // =============================================
+
+        BigDecimal netSalary =
+                money(
+
+                        grossSalary
+                                .subtract(employeeEPF)
+                                .subtract(otherDeductions)
+                );
 
         return new PayrollResult(
+
                 regularHours,
+
                 overtimeHours,
+
                 regularPay,
+
                 overtimePay,
+
                 epfEligibleEarnings,
+
                 grossSalary,
+
                 employeeEPF,
+
                 employerEPF,
+
                 employerETF,
+
                 netSalary
         );
     }
 
     // =====================================================
-    // CALCULATE MONTHLY OWN-LUNCH ALLOWANCE
+    // HOURLY PAY WITH FIXED OVERTIME HOURLY RATE
     //
-    // COMPATIBLE WITH TODAY-ONLY LUNCH SELECTION.
+    // Regular pay:
+    // Regular hours x registered hourly rate.
     //
-    // IMPORTANT:
+    // Overtime pay:
+    // Overtime hours x fixed overtime hourly rate.
     //
-    // Employees submit choices only for TODAY.
+    // Existing contribution formulas preserved.
     //
-    // Payroll must calculate allowances using
-    // ALL SAVED CHOICES from the selected month.
+    // No lunch allowance is included in this method.
+    // =====================================================
+
+    public PayrollResult calculateHourlyPayWithFixedOvertimeRate(
+
+            BigDecimal regularHours,
+
+            BigDecimal overtimeHours,
+
+            BigDecimal hourlyRate,
+
+            BigDecimal overtimeHourlyRate,
+
+            BigDecimal epfEligibleAllowances,
+
+            BigDecimal otherGrossEarnings,
+
+            BigDecimal otherDeductions
+
+    ) {
+
+        // =============================================
+        // VALIDATE PAYROLL VALUES
+        // =============================================
+
+        validateNonNegative(
+
+                regularHours,
+
+                "Regular hours"
+        );
+
+        validateNonNegative(
+
+                overtimeHours,
+
+                "Overtime hours"
+        );
+
+        validateNonNegative(
+
+                hourlyRate,
+
+                "Hourly rate"
+        );
+
+        validateOvertimeHourlyRate(
+                overtimeHourlyRate
+        );
+
+        validateNonNegative(
+
+                epfEligibleAllowances,
+
+                "EPF eligible allowances"
+        );
+
+        validateNonNegative(
+
+                otherGrossEarnings,
+
+                "Other gross earnings"
+        );
+
+        validateNonNegative(
+
+                otherDeductions,
+
+                "Other deductions"
+        );
+
+        // =============================================
+        // REGULAR PAYMENT
+        // =============================================
+
+        BigDecimal regularPay =
+                money(
+
+                        regularHours.multiply(
+                                hourlyRate
+                        )
+                );
+
+        // =============================================
+        // FIXED OVERTIME PAYMENT
+        // =============================================
+
+        BigDecimal overtimePay =
+                calculateFixedOvertimePay(
+
+                        overtimeHours,
+
+                        overtimeHourlyRate
+                );
+
+        // =============================================
+        // EXISTING CONTRIBUTION BASE
+        // =============================================
+
+        BigDecimal epfEligibleEarnings =
+                money(
+
+                        regularPay.add(
+                                epfEligibleAllowances
+                        )
+                );
+
+        // =============================================
+        // GROSS SALARY
+        // =============================================
+
+        BigDecimal grossSalary =
+                money(
+
+                        epfEligibleEarnings
+                                .add(overtimePay)
+                                .add(otherGrossEarnings)
+                );
+
+        // =============================================
+        // EMPLOYEE EPF
+        // =============================================
+
+        BigDecimal employeeEPF =
+                money(
+
+                        epfEligibleEarnings.multiply(
+                                EPF_EMPLOYEE_RATE
+                        )
+                );
+
+        // =============================================
+        // EMPLOYER EPF
+        // =============================================
+
+        BigDecimal employerEPF =
+                money(
+
+                        epfEligibleEarnings.multiply(
+                                EPF_EMPLOYER_RATE
+                        )
+                );
+
+        // =============================================
+        // EMPLOYER ETF
+        // =============================================
+
+        BigDecimal employerETF =
+                money(
+
+                        epfEligibleEarnings.multiply(
+                                ETF_EMPLOYER_RATE
+                        )
+                );
+
+        // =============================================
+        // NET SALARY
+        // =============================================
+
+        BigDecimal netSalary =
+                money(
+
+                        grossSalary
+                                .subtract(employeeEPF)
+                                .subtract(otherDeductions)
+                );
+
+        return new PayrollResult(
+
+                regularHours,
+
+                overtimeHours,
+
+                regularPay,
+
+                overtimePay,
+
+                epfEligibleEarnings,
+
+                grossSalary,
+
+                employeeEPF,
+
+                employerEPF,
+
+                employerETF,
+
+                netSalary
+        );
+    }
+
+    // =====================================================
+    // UPDATED: CALCULATE MONTHLY OWN-LUNCH ALLOWANCE
     //
-    // Example:
+    // Existing factory employee rules:
     //
-    // 2026-11-24 OWN + attendance = Rs.150
-    // 2026-11-25 COMPANY = Rs.0
-    // 2026-11-26 OWN + no checkout = Rs.0
+    // 1. Employee must have an OWN lunch choice.
     //
-    // Rules:
+    // 2. Lunch date must be within the selected month.
     //
-    // 1. Employee must have a saved OWN choice.
-    // 2. Lunch date must be within selected month.
-    // 3. Completed attendance must exist on that date.
-    // 4. Each lunch date counts only once.
+    // 3. Completed fingerprint attendance must exist.
+    //
+    // 4. Each qualifying lunch date counts once.
+    //
     // 5. COMPANY and missing choices earn nothing.
     //
-    // The query uses the existing PostgreSQL tables:
+    // IMPORTANT OUTLET MANAGER RULE:
     //
-    // public.employee_lunch_choices
-    // public.attendance
+    // If the employment role is OUTLET_MANAGER:
     //
-    // It assumes check-in times use the factory's
-    // Sri Lanka local calendar dates.
+    // eligibleOwnLunchDays = 0
+    // lunchAllowance = 0.00
+    //
+    // This remains true even when the Outlet Manager:
+    //
+    // - Has historical fingerprint attendance.
+    // - Has an existing fingerprint slot.
+    // - Has historical lunch choices.
+    // - Has completed Outlet Manager shifts.
+    //
+    // Employee role is obtained from public.employee.
+    //
+    // No dependency on fingerprint assignment,
+    // app_users.id or Outlet Manager account details.
     // =====================================================
 
     @Transactional(readOnly = true)
     public LunchAllowanceResult calculateLunchAllowance(
+
             long employeeId,
+
             YearMonth selectedMonth
+
     ) {
 
         // =============================================
-        // VALIDATE EMPLOYEE
+        // VALIDATE EMPLOYEE ID
         // =============================================
 
         if (employeeId <= 0) {
+
             throw new IllegalArgumentException(
                     "Invalid employee ID"
             );
         }
 
         // =============================================
-        // VALIDATE MONTH
+        // VALIDATE PAYROLL MONTH
         // =============================================
 
         if (selectedMonth == null) {
+
             throw new IllegalArgumentException(
                     "Payroll month is required"
             );
         }
 
         // =============================================
-        // CALCULATE MONTH RANGE
+        // EXISTING MONTH DATE RANGE
         // =============================================
 
         LocalDate monthStart =
                 selectedMonth.atDay(1);
 
         LocalDate nextMonthStart =
-                selectedMonth.plusMonths(1).atDay(1);
+                selectedMonth
+                        .plusMonths(1)
+                        .atDay(1);
 
         // =============================================
-        // COUNT ELIGIBLE OWN-LUNCH DAYS
+        // UPDATED LUNCH ELIGIBILITY QUERY
         //
-        // EXISTS prevents multiple attendance
-        // sessions on the same day from creating
-        // multiple allowances.
+        // CASE checks the employee role first.
         //
-        // COUNT(DISTINCT lunch_date) provides
-        // additional protection against duplicates.
+        // Outlet Manager:
+        // Return zero eligible lunch days.
+        //
+        // Other employees:
+        // Execute the existing lunch eligibility
+        // calculation.
+        //
+        // The same role normalization is used in
+        // ManagerPayrollController and
+        // EmployeePayrollService.
+        //
+        // No employee IDs are hardcoded.
         // =============================================
 
-        Integer eligibleDays = jdbc.queryForObject(
-                """
-                SELECT COUNT(
-                    DISTINCT l.lunch_date
-                )::INTEGER
+        Integer eligibleDays =
+                jdbc.queryForObject(
+                        """
+                        SELECT
 
-                FROM public.employee_lunch_choices l
+                            CASE
 
-                WHERE l.employee_id = ?
+                                WHEN EXISTS (
 
-                  AND l.lunch_date >= ?
+                                    SELECT 1
 
-                  AND l.lunch_date < ?
+                                    FROM public.employee e
 
-                  AND UPPER(TRIM(l.lunch_choice)) = 'OWN'
+                                    WHERE e.id = ?
 
-                  AND EXISTS (
+                                      AND UPPER(
+                                          REPLACE(
+                                              TRIM(
+                                                  REGEXP_REPLACE(
+                                                      COALESCE(
+                                                          e.role::TEXT,
+                                                          ''
+                                                      ),
+                                                      '[[:space:]]+',
+                                                      ' ',
+                                                      'g'
+                                                  )
+                                              ),
+                                              ' ',
+                                              '_'
+                                          )
+                                      ) = ?
 
-                      SELECT 1
+                                )
 
-                      FROM public.attendance a
+                                THEN 0
 
-                      WHERE a.employee_id =
-                            l.employee_id
+                                ELSE (
 
-                        AND a.check_in_time::date =
-                            l.lunch_date
+                                    SELECT COUNT(
+                                        DISTINCT l.lunch_date
+                                    )::INTEGER
 
-                        AND a.check_out_time IS NOT NULL
+                                    FROM public.employee_lunch_choices l
 
-                        AND a.check_out_time >
-                            a.check_in_time
-                  )
-                """,
-                Integer.class,
-                employeeId,
-                Date.valueOf(monthStart),
-                Date.valueOf(nextMonthStart)
-        );
+                                    WHERE l.employee_id = ?
+
+                                      AND l.lunch_date >= ?
+
+                                      AND l.lunch_date < ?
+
+                                      AND UPPER(
+                                          TRIM(l.lunch_choice)
+                                      ) = 'OWN'
+
+                                      AND EXISTS (
+
+                                          SELECT 1
+
+                                          FROM public.attendance a
+
+                                          WHERE a.employee_id =
+                                                l.employee_id
+
+                                            AND a.check_in_time::date =
+                                                l.lunch_date
+
+                                            AND a.check_out_time
+                                                IS NOT NULL
+
+                                            AND a.check_out_time >
+                                                a.check_in_time
+                                      )
+                                )
+
+                            END
+                        """,
+
+                        Integer.class,
+
+                        employeeId,
+
+                        OUTLET_MANAGER_ROLE,
+
+                        employeeId,
+
+                        Date.valueOf(monthStart),
+
+                        Date.valueOf(nextMonthStart)
+                );
 
         // =============================================
-        // HANDLE EMPTY RESULT
+        // EXISTING EMPTY RESULT HANDLING
         // =============================================
 
         int days =
+
                 eligibleDays == null
+
                         ? 0
+
                         : eligibleDays;
 
         // =============================================
-        // CALCULATE EARNED LUNCH ALLOWANCE
+        // EXISTING LUNCH ALLOWANCE CALCULATION
         //
-        // Eligible days x Rs.150
+        // Ordinary employees:
+        // Eligible days x Rs. 150.
+        //
+        // Outlet Managers:
+        // 0 x Rs. 150 = Rs. 0.00.
         // =============================================
 
-        BigDecimal allowance = money(
-                LUNCH_ALLOWANCE_RATE.multiply(
-                        BigDecimal.valueOf(days)
-                )
-        );
+        BigDecimal allowance =
+                money(
+
+                        LUNCH_ALLOWANCE_RATE.multiply(
+                                BigDecimal.valueOf(days)
+                        )
+                );
 
         return new LunchAllowanceResult(
+
                 employeeId,
+
                 selectedMonth,
+
                 days,
+
                 allowance
         );
     }
@@ -464,30 +956,47 @@ public class PayrollCalculationService {
     // =====================================================
     // COMMON PAYROLL CALCULATION WITH LUNCH
     //
-    // Used by:
+    // Supports all existing payroll flows:
     //
-    // calculateHourlyPayWithLunch()
-    // calculateMonthlyPayWithLunch()
+    // - Legacy hourly payroll
+    // - Fixed-rate hourly payroll
+    // - Monthly employee payroll
+    // - Outlet Manager monthly payroll
     //
-    // The lunch allowance is added only once
-    // to monthly gross salary.
+    // This method receives already calculated regular
+    // salary and overtime payment amounts.
     //
-    // Inputs must NOT already include lunch
-    // allowance in epfEligibleAllowances or
-    // otherGrossEarnings.
+    // No additional overtime calculation is performed.
+    //
+    // Existing contribution and deduction formulas
+    // are preserved.
+    //
+    // Lunch allowance is returned separately and
+    // must not be included in other earnings again.
     // =====================================================
 
     private PayrollWithLunchResult calculateWithLunch(
+
             long employeeId,
+
             YearMonth selectedMonth,
+
             BigDecimal regularHours,
+
             BigDecimal overtimeHours,
+
             BigDecimal regularPay,
+
             BigDecimal overtimePay,
+
             BigDecimal epfEligibleAllowances,
+
             BigDecimal otherGrossEarnings,
+
             BigDecimal otherDeductions,
+
             boolean lunchEpfEligible
+
     ) {
 
         // =============================================
@@ -495,12 +1004,14 @@ public class PayrollCalculationService {
         // =============================================
 
         if (employeeId <= 0) {
+
             throw new IllegalArgumentException(
                     "Invalid employee ID"
             );
         }
 
         if (selectedMonth == null) {
+
             throw new IllegalArgumentException(
                     "Payroll month is required"
             );
@@ -511,50 +1022,74 @@ public class PayrollCalculationService {
         // =============================================
 
         validateNonNegative(
+
                 regularHours,
+
                 "Regular hours"
         );
 
         validateNonNegative(
+
                 overtimeHours,
+
                 "Overtime hours"
         );
 
         validateNonNegative(
+
                 regularPay,
+
                 "Regular pay"
         );
 
         validateNonNegative(
+
                 overtimePay,
+
                 "Overtime pay"
         );
 
         validateNonNegative(
+
                 epfEligibleAllowances,
+
                 "EPF eligible allowances"
         );
 
         validateNonNegative(
+
                 otherGrossEarnings,
+
                 "Other gross earnings"
         );
 
         validateNonNegative(
+
                 otherDeductions,
+
                 "Other deductions"
         );
 
         // =============================================
-        // CALCULATE EARNED LUNCH ALLOWANCE
+        // UPDATED FACTORY LUNCH ALLOWANCE
         //
-        // Only saved OWN lunch selections with
-        // completed fingerprint attendance.
+        // Employee role determines lunch eligibility.
+        //
+        // Outlet Managers always receive zero factory
+        // lunch allowance from this calculation.
+        //
+        // The lunchEpfEligible flag only controls
+        // whether an existing lunch allowance is
+        // included in the contribution base.
+        //
+        // It does not determine lunch entitlement.
         // =============================================
 
         LunchAllowanceResult lunch =
                 calculateLunchAllowance(
+
                         employeeId,
+
                         selectedMonth
                 );
 
@@ -562,12 +1097,16 @@ public class PayrollCalculationService {
                 lunch.lunchAllowance();
 
         // =============================================
-        // EPF / ETF CONTRIBUTION BASE
+        // EXISTING EPF / ETF CONTRIBUTION BASE
         //
-        // Existing rules preserved.
+        // Original application policy preserved:
         //
-        // Lunch allowance inclusion is controlled
-        // by the lunchEpfEligible setting.
+        // Regular pay
+        // + EPF eligible allowances
+        // + Lunch allowance when configured
+        //
+        // Overtime payment remains separate under
+        // the existing application policy.
         // =============================================
 
         BigDecimal epfEligibleEarnings =
@@ -583,122 +1122,187 @@ public class PayrollCalculationService {
                     );
         }
 
-        epfEligibleEarnings = money(
-                epfEligibleEarnings
-        );
+        epfEligibleEarnings =
+                money(
+                        epfEligibleEarnings
+                );
 
         // =============================================
-        // OTHER EARNINGS
+        // EXISTING OTHER EARNINGS
         //
-        // Lunch allowance remains a separate field.
+        // Lunch allowance is retained separately.
         // =============================================
 
-        BigDecimal otherEarnings = money(
-                epfEligibleAllowances.add(
-                        otherGrossEarnings
-                )
-        );
+        BigDecimal otherEarnings =
+                money(
+
+                        epfEligibleAllowances.add(
+                                otherGrossEarnings
+                        )
+                );
 
         // =============================================
         // GROSS SALARY
         //
-        // Lunch allowance is included once only.
+        // Regular pay
+        // + Already calculated overtime payment
+        // + Eligible allowances
+        // + Other gross earnings
+        // + Lunch allowance
+        //
+        // Outlet Manager example:
+        //
+        // Monthly basic salary = Rs. 30,000
+        // Eligible overtime = 10 hours
+        // Registered OT rate = Rs. 250
+        // Overtime payment = Rs. 2,500
+        // Lunch allowance = Rs. 0
+        // Gross salary = Rs. 32,500
+        //
+        // Example salary values are illustrative only.
+        // Actual values are received from the caller.
         // =============================================
 
-        BigDecimal grossSalary = money(
-                regularPay
-                        .add(overtimePay)
-                        .add(epfEligibleAllowances)
-                        .add(otherGrossEarnings)
-                        .add(lunchAllowance)
-        );
+        BigDecimal grossSalary =
+                money(
+
+                        regularPay
+                                .add(overtimePay)
+                                .add(epfEligibleAllowances)
+                                .add(otherGrossEarnings)
+                                .add(lunchAllowance)
+                );
 
         // =============================================
-        // EMPLOYEE EPF - 8%
+        // EXISTING EMPLOYEE EPF
         // =============================================
 
-        BigDecimal employeeEPF = money(
-                epfEligibleEarnings.multiply(
-                        EPF_EMPLOYEE_RATE
-                )
-        );
+        BigDecimal employeeEPF =
+                money(
+
+                        epfEligibleEarnings.multiply(
+                                EPF_EMPLOYEE_RATE
+                        )
+                );
 
         // =============================================
-        // EMPLOYER EPF - 12%
+        // EXISTING EMPLOYER EPF
         // =============================================
 
-        BigDecimal employerEPF = money(
-                epfEligibleEarnings.multiply(
-                        EPF_EMPLOYER_RATE
-                )
-        );
+        BigDecimal employerEPF =
+                money(
+
+                        epfEligibleEarnings.multiply(
+                                EPF_EMPLOYER_RATE
+                        )
+                );
 
         // =============================================
-        // EMPLOYER ETF - 3%
+        // EXISTING EMPLOYER ETF
         // =============================================
 
-        BigDecimal employerETF = money(
-                epfEligibleEarnings.multiply(
-                        ETF_EMPLOYER_RATE
-                )
-        );
+        BigDecimal employerETF =
+                money(
+
+                        epfEligibleEarnings.multiply(
+                                ETF_EMPLOYER_RATE
+                        )
+                );
 
         // =============================================
-        // NET SALARY
+        // EXISTING NET SALARY
+        //
+        // Gross salary
+        // - Employee EPF
+        // - Other deductions
         //
         // Employer contributions are not deducted
-        // from the employee's salary.
+        // from employee net salary.
         // =============================================
 
-        BigDecimal netSalary = money(
-                grossSalary
-                        .subtract(employeeEPF)
-                        .subtract(otherDeductions)
-        );
+        BigDecimal netSalary =
+                money(
+
+                        grossSalary
+                                .subtract(employeeEPF)
+                                .subtract(otherDeductions)
+                );
 
         // =============================================
-        // COMPLETE RESULT
+        // RETURN COMPLETE PAYROLL RESULT
         //
-        // Existing response fields preserved.
+        // All existing response fields and their
+        // order are preserved.
+        //
+        // Regular pay and overtime pay are preserved
+        // without recalculation or additional multiplier.
         // =============================================
 
         return new PayrollWithLunchResult(
+
                 regularHours,
+
                 overtimeHours,
+
                 money(regularPay),
+
                 money(overtimePay),
+
                 otherEarnings,
+
                 lunchAllowance,
+
                 lunch.eligibleOwnLunchDays(),
+
                 epfEligibleEarnings,
+
                 grossSalary,
+
                 employeeEPF,
+
                 employerEPF,
+
                 employerETF,
+
                 money(otherDeductions),
+
                 netSalary
         );
     }
 
     // =====================================================
-    // HOURLY PAY WITH LUNCH
+    // EXISTING HOURLY PAY WITH LUNCH
     //
-    // Used by EmployeePayrollService.
+    // LEGACY MULTIPLIER-BASED METHOD.
     //
-    // Existing signature preserved.
+    // Existing public method signature preserved.
+    //
+    // Existing callers continue to work without
+    // modifications.
     // =====================================================
 
     public PayrollWithLunchResult calculateHourlyPayWithLunch(
+
             long employeeId,
+
             YearMonth selectedMonth,
+
             BigDecimal regularHours,
+
             BigDecimal overtimeHours,
+
             BigDecimal hourlyRate,
+
             BigDecimal overtimeMultiplier,
+
             BigDecimal epfEligibleAllowances,
+
             BigDecimal otherGrossEarnings,
+
             BigDecimal otherDeductions,
+
             boolean lunchEpfEligible
+
     ) {
 
         // =============================================
@@ -706,17 +1310,23 @@ public class PayrollCalculationService {
         // =============================================
 
         validateNonNegative(
+
                 regularHours,
+
                 "Regular hours"
         );
 
         validateNonNegative(
+
                 overtimeHours,
+
                 "Overtime hours"
         );
 
         validateNonNegative(
+
                 hourlyRate,
+
                 "Hourly rate"
         );
 
@@ -725,77 +1335,451 @@ public class PayrollCalculationService {
         );
 
         // =============================================
-        // REGULAR PAY
+        // EXISTING REGULAR PAY
         // =============================================
 
-        BigDecimal regularPay = money(
-                regularHours.multiply(
-                        hourlyRate
-                )
-        );
+        BigDecimal regularPay =
+                money(
+
+                        regularHours.multiply(
+                                hourlyRate
+                        )
+                );
 
         // =============================================
-        // OVERTIME PAY
+        // EXISTING LEGACY OVERTIME PAY
         // =============================================
 
-        BigDecimal overtimePay = money(
-                overtimeHours
-                        .multiply(hourlyRate)
-                        .multiply(overtimeMultiplier)
-        );
+        BigDecimal overtimePay =
+                money(
+
+                        overtimeHours
+                                .multiply(hourlyRate)
+                                .multiply(overtimeMultiplier)
+                );
 
         // =============================================
-        // CALCULATE PAYROLL INCLUDING LUNCH
+        // EXISTING COMMON PAYROLL CALCULATION
         // =============================================
 
         return calculateWithLunch(
+
                 employeeId,
+
                 selectedMonth,
+
                 regularHours,
+
                 overtimeHours,
+
                 regularPay,
+
                 overtimePay,
+
                 epfEligibleAllowances,
+
                 otherGrossEarnings,
+
                 otherDeductions,
+
                 lunchEpfEligible
         );
     }
 
     // =====================================================
-    // MONTHLY PAY WITH LUNCH
+    // HOURLY PAY WITH FIXED OVERTIME RATE AND LUNCH
     //
-    // Used by EmployeePayrollService.
+    // Regular pay:
+    // Actual regular hours x regular hourly rate.
     //
-    // Existing signature preserved.
+    // Overtime pay:
+    // Eligible overtime hours x fixed overtime hourly rate.
     //
-    // Monthly salary and overtime are calculated
+    // Existing method signature preserved.
+    //
+    // Contributions, deductions and lunch eligibility
+    // are calculated using the shared method.
+    // =====================================================
+
+    public PayrollWithLunchResult
+            calculateHourlyPayWithFixedOvertimeRateAndLunch(
+
+                    long employeeId,
+
+                    YearMonth selectedMonth,
+
+                    BigDecimal regularHours,
+
+                    BigDecimal overtimeHours,
+
+                    BigDecimal hourlyRate,
+
+                    BigDecimal overtimeHourlyRate,
+
+                    BigDecimal epfEligibleAllowances,
+
+                    BigDecimal otherGrossEarnings,
+
+                    BigDecimal otherDeductions,
+
+                    boolean lunchEpfEligible
+
+            ) {
+
+        // =============================================
+        // VALIDATE HOURS AND SALARY RATES
+        // =============================================
+
+        validateNonNegative(
+
+                regularHours,
+
+                "Regular hours"
+        );
+
+        validateNonNegative(
+
+                overtimeHours,
+
+                "Overtime hours"
+        );
+
+        validateNonNegative(
+
+                hourlyRate,
+
+                "Hourly rate"
+        );
+
+        validateOvertimeHourlyRate(
+                overtimeHourlyRate
+        );
+
+        // =============================================
+        // REGULAR PAYMENT
+        // =============================================
+
+        BigDecimal regularPay =
+                money(
+
+                        regularHours.multiply(
+                                hourlyRate
+                        )
+                );
+
+        // =============================================
+        // FIXED OVERTIME PAYMENT
+        // =============================================
+
+        BigDecimal overtimePay =
+                calculateFixedOvertimePay(
+
+                        overtimeHours,
+
+                        overtimeHourlyRate
+                );
+
+        // =============================================
+        // EXISTING COMMON PAYROLL CALCULATION
+        // =============================================
+
+        return calculateWithLunch(
+
+                employeeId,
+
+                selectedMonth,
+
+                regularHours,
+
+                overtimeHours,
+
+                regularPay,
+
+                overtimePay,
+
+                epfEligibleAllowances,
+
+                otherGrossEarnings,
+
+                otherDeductions,
+
+                lunchEpfEligible
+        );
+    }
+
+    // =====================================================
+    // MONTHLY PAY WITH FIXED OVERTIME RATE AND LUNCH
+    //
+    // MONTHLY EMPLOYEES:
+    //
+    // Regular pay = registered monthly basic salary.
+    //
+    // Overtime pay =
+    // eligible overtime hours x fixed overtime hourly rate.
+    //
+    // OUTLET MANAGERS:
+    //
+    // Eligible hours originate from completed
+    // outlet_manager_shifts, calculated externally
     // by EmployeePayrollService.
+    //
+    // Lunch allowance is automatically excluded
+    // by calculateLunchAllowance().
+    //
+    // No equivalent monthly hourly rate is calculated.
+    // No overtime multiplier is applied.
+    // No automatic basic salary prorating is introduced.
+    //
+    // Existing method signature preserved.
+    // =====================================================
+
+    public PayrollWithLunchResult
+            calculateMonthlyPayWithFixedOvertimeRateAndLunch(
+
+                    long employeeId,
+
+                    YearMonth selectedMonth,
+
+                    BigDecimal regularHours,
+
+                    BigDecimal overtimeHours,
+
+                    BigDecimal monthlyBasicSalary,
+
+                    BigDecimal overtimeHourlyRate,
+
+                    BigDecimal epfEligibleAllowances,
+
+                    BigDecimal otherGrossEarnings,
+
+                    BigDecimal otherDeductions,
+
+                    boolean lunchEpfEligible
+
+            ) {
+
+        // =============================================
+        // VALIDATE MONTHLY SALARY SETTINGS
+        // =============================================
+
+        validateNonNegative(
+
+                regularHours,
+
+                "Regular hours"
+        );
+
+        validateNonNegative(
+
+                overtimeHours,
+
+                "Overtime hours"
+        );
+
+        validateNonNegative(
+
+                monthlyBasicSalary,
+
+                "Monthly basic salary"
+        );
+
+        validateOvertimeHourlyRate(
+                overtimeHourlyRate
+        );
+
+        // =============================================
+        // FULL MONTHLY BASIC SALARY
+        // =============================================
+
+        BigDecimal regularPay =
+                money(
+                        monthlyBasicSalary
+                );
+
+        // =============================================
+        // FIXED OVERTIME PAYMENT
+        // =============================================
+
+        BigDecimal overtimePay =
+                calculateFixedOvertimePay(
+
+                        overtimeHours,
+
+                        overtimeHourlyRate
+                );
+
+        // =============================================
+        // FINAL PAYROLL CALCULATION
+        // =============================================
+
+        return calculateWithLunch(
+
+                employeeId,
+
+                selectedMonth,
+
+                regularHours,
+
+                overtimeHours,
+
+                regularPay,
+
+                overtimePay,
+
+                epfEligibleAllowances,
+
+                otherGrossEarnings,
+
+                otherDeductions,
+
+                lunchEpfEligible
+        );
+    }
+
+    // =====================================================
+    // PAYROLL WITH EXPLICIT APPROVED PAY AMOUNTS
+    //
+    // Shared entry point for hourly and monthly
+    // employee payroll.
+    //
+    // Includes Outlet Manager payroll.
+    //
+    // EmployeePayrollService calculates the following:
+    //
+    // - Actual regular hours.
+    // - Actual eligible overtime hours.
+    // - Regular salary.
+    // - Exact overtime payment.
+    //
+    // This method must not recalculate the supplied
+    // salary amounts using rounded working hours.
+    //
+    // Existing contribution and deduction formulas
+    // are reused.
+    // =====================================================
+
+    public PayrollWithLunchResult
+            calculatePayWithApprovedAmountsAndLunch(
+
+                    long employeeId,
+
+                    YearMonth selectedMonth,
+
+                    BigDecimal regularHours,
+
+                    BigDecimal overtimeHours,
+
+                    BigDecimal regularPay,
+
+                    BigDecimal overtimePay,
+
+                    BigDecimal epfEligibleAllowances,
+
+                    BigDecimal otherGrossEarnings,
+
+                    BigDecimal otherDeductions,
+
+                    boolean lunchEpfEligible
+
+            ) {
+
+        return calculateWithLunch(
+
+                employeeId,
+
+                selectedMonth,
+
+                regularHours,
+
+                overtimeHours,
+
+                regularPay,
+
+                overtimePay,
+
+                epfEligibleAllowances,
+
+                otherGrossEarnings,
+
+                otherDeductions,
+
+                lunchEpfEligible
+        );
+    }
+
+    // =====================================================
+    // EXISTING MONTHLY PAY WITH LUNCH
+    //
+    // IMPORTANT:
+    //
+    // Public method signature preserved for compatibility
+    // with EmployeePayrollService.java.
+    //
+    // The updated EmployeePayrollService calls this
+    // method for both hourly and monthly employees,
+    // including Outlet Managers.
+    //
+    // The regular and overtime payment amounts have
+    // already been calculated by EmployeePayrollService.
+    //
+    // This method therefore does not:
+    //
+    // - Recalculate regular salary.
+    // - Recalculate overtime payment.
+    // - Multiply overtime payment again.
+    // - Calculate a monthly hourly rate.
+    // - Prorate monthly salary.
+    //
+    // Only the existing payroll contribution,
+    // lunch allowance and deduction formulas are applied.
+    //
+    // Outlet Manager lunch allowance is always zero.
     // =====================================================
 
     public PayrollWithLunchResult calculateMonthlyPayWithLunch(
+
             long employeeId,
+
             YearMonth selectedMonth,
+
             BigDecimal regularHours,
+
             BigDecimal overtimeHours,
+
             BigDecimal regularPay,
+
             BigDecimal overtimePay,
+
             BigDecimal epfEligibleAllowances,
+
             BigDecimal otherGrossEarnings,
+
             BigDecimal otherDeductions,
+
             boolean lunchEpfEligible
+
     ) {
 
-        return calculateWithLunch(
+        return calculatePayWithApprovedAmountsAndLunch(
+
                 employeeId,
+
                 selectedMonth,
+
                 regularHours,
+
                 overtimeHours,
+
                 regularPay,
+
                 overtimePay,
+
                 epfEligibleAllowances,
+
                 otherGrossEarnings,
+
                 otherDeductions,
+
                 lunchEpfEligible
         );
     }
