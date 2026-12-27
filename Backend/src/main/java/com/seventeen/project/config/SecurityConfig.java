@@ -9,16 +9,20 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
+
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
+
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
+
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 
@@ -33,6 +37,10 @@ import java.util.List;
 @EnableMethodSecurity
 public class SecurityConfig {
 
+    // ==========================================
+    // EXISTING SECURITY FILTERS
+    // ==========================================
+
     @Autowired
     private JwtAuthenticationFilter jwtAuthenticationFilter;
 
@@ -43,31 +51,39 @@ public class SecurityConfig {
     // ==========================================
     // SECURITY FILTER CHAIN
     //
-    // Existing role permissions preserved.
+    // All existing role permissions preserved.
     //
     // UPDATED:
     //
-    // Spring Boot Actuator health endpoints
-    // support unauthenticated health monitoring.
+    // Admin-only combined cheque payment history:
     //
-    // Required for future microservices,
-    // API Gateway monitoring and Docker
-    // container health checks.
+    // GET /api/admin/payment-proofs/all-cheques
     //
-    // Only the three explicitly authorized
-    // health endpoints are publicly accessible.
+    // Includes:
     //
-    // All other Actuator endpoints are denied.
+    // - Wholesale cheque payments.
+    // - Direct sales cheque payments.
+    // - Confirmed cheque payment history.
+    // - Pending and approved cheques.
+    // - Cheque clearance reminders.
+    // - Confirmation review alerts.
     //
-    // Shared manual shop locations are available
-    // to all authorized DELIVERY_PERSON accounts,
-    // regardless of the selected delivery vehicle.
+    // Existing direct sales reminder endpoint:
     //
-    // Existing shop registration functionality
-    // remains unchanged.
+    // GET /api/admin/payment-proofs/cheque-reminders
     //
-    // All unrelated endpoint permissions remain
-    // unchanged.
+    // Both endpoints remain read-only.
+    //
+    // Existing payment proof, approval, rejection
+    // and clearance operations remain unchanged.
+    //
+    // No automatic cheque clearance.
+    // No automatic payment confirmation.
+    // No automatic invoice balance changes.
+    //
+    // All existing chatbot checkout, attendance,
+    // payroll, lunch, leave, outlet POS, stock
+    // and delivery permissions preserved.
     // ==========================================
 
     @Bean
@@ -165,44 +181,10 @@ public class SecurityConfig {
                 .permitAll()
 
                 // ==========================================
-                // NEW: MICROSERVICES HEALTH MONITORING
+                // EXISTING MICROSERVICES HEALTH MONITORING
                 //
-                // Spring Boot Actuator endpoints.
-                //
-                // Allow health monitoring without requiring
-                // a JWT token or an authenticated user.
-                //
-                // Supported endpoints:
-                //
-                // GET /actuator/health
-                //
-                // Overall application health, including
-                // configured database health indicators.
-                //
-                // GET /actuator/health/liveness
-                //
-                // Checks whether the application process
-                // is alive.
-                //
-                // GET /actuator/health/readiness
-                //
-                // Checks whether the application is ready
-                // to receive requests, including database
-                // connectivity when configured.
-                //
-                // Supports:
-                //
-                // - Local PostgreSQL.
-                // - Supabase PostgreSQL.
-                // - Future API Gateway monitoring.
-                // - Docker container health checks.
-                // - Future microservices monitoring.
-                //
-                // No business endpoint permissions
-                // are modified.
-                //
-                // Must remain before the general
-                // /actuator/** deny rule.
+                // PostgreSQL, Supabase, API Gateway
+                // and Docker health checks.
                 // ==========================================
 
                 .requestMatchers(
@@ -214,28 +196,7 @@ public class SecurityConfig {
                 .permitAll()
 
                 // ==========================================
-                // NEW: PROTECT OTHER ACTUATOR ENDPOINTS
-                //
-                // Do not expose internal application
-                // configuration or sensitive information.
-                //
-                // Examples:
-                //
-                // /actuator/env
-                // /actuator/beans
-                // /actuator/configprops
-                // /actuator/metrics
-                // /actuator/mappings
-                // /actuator/loggers
-                // /actuator/heapdump
-                // /actuator/threaddump
-                // /actuator/shutdown
-                //
-                // Only the three GET health endpoints
-                // authorized above remain accessible.
-                //
-                // Existing global OPTIONS and ERROR
-                // dispatch permissions remain unchanged.
+                // PROTECT OTHER ACTUATOR ENDPOINTS
                 // ==========================================
 
                 .requestMatchers(
@@ -414,6 +375,8 @@ public class SecurityConfig {
                 // ==============================
                 // EXISTING EMPLOYEE
                 // LUNCH MANAGEMENT
+                //
+                // Outlet Manager is not added here.
                 // ==============================
 
                 .requestMatchers(
@@ -493,11 +456,12 @@ public class SecurityConfig {
                 )
                 .denyAll()
 
-                // ==============================
-                // EXISTING EMPLOYEE PAYROLL
+                // ==========================================
+                // EXISTING EMPLOYEE PERSONAL PAYROLL
                 //
-                // Original role permissions preserved.
-                // ==============================
+                // Employee ownership validation remains
+                // inside the existing payroll service.
+                // ==========================================
 
                 .requestMatchers(
                     HttpMethod.GET,
@@ -508,7 +472,8 @@ public class SecurityConfig {
                     "ADMIN",
                     "FACTORY_MANAGER",
                     "SALES_MANAGER",
-                    "DELIVERY_PERSON"
+                    "DELIVERY_PERSON",
+                    "OUTLET_MANAGER"
                 )
 
                 // ==============================
@@ -604,9 +569,6 @@ public class SecurityConfig {
                 // ==========================================
                 // BLOCK PREVIOUS FACTORY MANAGER
                 // COOLROOM STOCK OVERVIEW API
-                //
-                // Independent Factory Manager delivery
-                // coolroom stock access remains unchanged.
                 // ==========================================
 
                 .requestMatchers(
@@ -747,6 +709,169 @@ public class SecurityConfig {
                 .denyAll()
 
                 // ==========================================
+                // NEW: ADMIN COMBINED CHEQUE PAYMENT HISTORY
+                //
+                // GET /api/admin/payment-proofs/all-cheques
+                //
+                // Controller:
+                //
+                // AdminChequeController.java
+                //
+                // Existing payment sources:
+                //
+                // WHOLESALE:
+                // public.wholesale_payment_records
+                //
+                // DIRECT_SALES:
+                // public.sales_bill_payment_proofs
+                //
+                // The endpoint retrieves complete cheque
+                // payment history from both sources.
+                //
+                // Includes:
+                //
+                // - Pending Admin approval.
+                // - Approved awaiting clearance.
+                // - Confirmed payments.
+                // - Rejected payments.
+                // - Other existing payment statuses.
+                // - Actual vehicle registration numbers.
+                // - Actual recorded cheque dates.
+                // - Upcoming clearance reminders.
+                // - Due today and overdue reminders.
+                // - Confirmation review alerts.
+                //
+                // Only authenticated ADMIN users have
+                // permission to retrieve this information.
+                //
+                // No cheque records are created or modified.
+                //
+                // Must remain before /api/admin/**.
+                // ==========================================
+
+                .requestMatchers(
+                    HttpMethod.GET,
+                    "/api/admin/payment-proofs/all-cheques"
+                )
+                .hasRole("ADMIN")
+
+                // ==========================================
+                // NEW: KEEP COMBINED CHEQUE HISTORY READ-ONLY
+                //
+                // Block unsupported HTTP operations on
+                // the exact combined cheque endpoint
+                // and its descendants.
+                //
+                // POST
+                // PUT
+                // PATCH
+                // DELETE
+                //
+                // Existing global OPTIONS permission
+                // remains available for CORS preflight.
+                //
+                // Do not deny the complete
+                // /api/admin/payment-proofs/** namespace.
+                //
+                // Existing payment operations must
+                // remain available.
+                // ==========================================
+
+                .requestMatchers(
+                    "/api/admin/payment-proofs/all-cheques",
+                    "/api/admin/payment-proofs/all-cheques/**"
+                )
+                .denyAll()
+
+                // ==========================================
+                // EXISTING ADMIN CHEQUE CLEARANCE REMINDERS
+                //
+                // GET /api/admin/payment-proofs/cheque-reminders
+                //
+                // This existing endpoint remains available
+                // for backward compatibility.
+                //
+                // Existing direct sales cheque records are
+                // retrieved from:
+                //
+                // public.sales_bill_payment_proofs
+                //
+                // Reminder categories:
+                //
+                // - DUE_TODAY
+                // - OVERDUE
+                // - UPCOMING
+                // - UNKNOWN
+                //
+                // Existing payment statuses remain unchanged.
+                //
+                // SALES_MANAGER, FACTORY_MANAGER,
+                // OUTLET_MANAGER, DELIVERY_PERSON,
+                // EMPLOYEE and WHOLESALE users cannot
+                // access this Admin endpoint.
+                //
+                // Must remain before /api/admin/**.
+                // ==========================================
+
+                .requestMatchers(
+                    HttpMethod.GET,
+                    "/api/admin/payment-proofs/cheque-reminders"
+                )
+                .hasRole("ADMIN")
+
+                // ==========================================
+                // KEEP ADMIN CHEQUE REMINDERS READ-ONLY
+                //
+                // Existing proof retrieval, approval,
+                // rejection and actual bank clearance
+                // operations are not affected.
+                // ==========================================
+
+                .requestMatchers(
+                    "/api/admin/payment-proofs/cheque-reminders",
+                    "/api/admin/payment-proofs/cheque-reminders/**"
+                )
+                .denyAll()
+
+                // ==========================================
+                // EXISTING ADMIN CUSTOMER PURCHASE MANAGEMENT
+                //
+                // Wholesale and Sales Manager customer
+                // purchases, shop histories, original
+                // prices and batch traceability.
+                // ==========================================
+
+                .requestMatchers(
+                    HttpMethod.GET,
+
+                    "/api/admin/customer-purchases",
+
+                    "/api/admin/customer-purchases/dashboard",
+
+                    "/api/admin/customer-purchases/shops",
+
+                    "/api/admin/customer-purchases/shops/{source}/{shopKey}",
+
+                    "/api/admin/customer-purchases/shops/{source}/{shopKey}/purchases",
+
+                    "/api/admin/customer-purchases/{source}/{purchaseId:[0-9]+}",
+
+                    "/api/admin/customer-purchases/purchases/{source}/{purchaseId:[0-9]+}"
+                )
+                .hasRole("ADMIN")
+
+                // ==========================================
+                // KEEP ADMIN CUSTOMER PURCHASE MANAGEMENT
+                // READ-ONLY
+                // ==========================================
+
+                .requestMatchers(
+                    "/api/admin/customer-purchases",
+                    "/api/admin/customer-purchases/**"
+                )
+                .denyAll()
+
+                // ==========================================
                 // EXISTING ADMIN DAILY CASH SETTLEMENT
                 // ==========================================
 
@@ -763,9 +888,6 @@ public class SecurityConfig {
 
                 // ==========================================
                 // EXISTING ADMIN PHYSICAL CASH CONFIRMATION
-                //
-                // Supports full and partial handovers,
-                // shortages and excess cash.
                 // ==========================================
 
                 .requestMatchers(
@@ -776,9 +898,6 @@ public class SecurityConfig {
 
                 // ==========================================
                 // EXISTING ADMIN CASH SETTLEMENT REVERSAL
-                //
-                // Audited reversal.
-                // Original receipts remain in history.
                 // ==========================================
 
                 .requestMatchers(
@@ -872,6 +991,73 @@ public class SecurityConfig {
                 )
                 .hasRole("WHOLESALE")
 
+                // ==========================================
+                // EXISTING WHOLESALE CHATBOT CHECKOUT CONTEXT
+                //
+                // Only authenticated WHOLESALE customers
+                // may retrieve their own checkout context.
+                // ==========================================
+
+                .requestMatchers(
+                    HttpMethod.GET,
+                    "/api/wholesale/checkout/context"
+                )
+                .hasRole("WHOLESALE")
+
+                // ==========================================
+                // EXISTING WHOLESALE CHATBOT ORDER QUOTATION
+                //
+                // Backend remains responsible for:
+                //
+                // - Customer eligibility.
+                // - Product/flavour validation.
+                // - Minimum quantities.
+                // - Current catalogue prices.
+                // - Delivery information.
+                // - Payment method eligibility.
+                // - Planned credit cash amount.
+                //
+                // Quotation generation does not create
+                // or confirm an order.
+                // ==========================================
+
+                .requestMatchers(
+                    HttpMethod.POST,
+                    "/api/wholesale/checkout/quote"
+                )
+                .hasRole("WHOLESALE")
+
+                // ==========================================
+                // EXISTING WHOLESALE CHATBOT ORDER CONFIRMATION
+                //
+                // Existing quotation ownership, expiry,
+                // pricing and duplicate order validation
+                // remain inside backend services.
+                //
+                // Order status: PLACED
+                // Payment status: PENDING
+                //
+                // No automatic payment confirmation.
+                // No automatic cheque clearance.
+                // ==========================================
+
+                .requestMatchers(
+                    HttpMethod.POST,
+                    "/api/wholesale/checkout/confirm"
+                )
+                .hasRole("WHOLESALE")
+
+                // ==========================================
+                // PROTECT UNLISTED WHOLESALE
+                // CHECKOUT OPERATIONS
+                // ==========================================
+
+                .requestMatchers(
+                    "/api/wholesale/checkout",
+                    "/api/wholesale/checkout/**"
+                )
+                .denyAll()
+
                 // ==============================
                 // EXISTING WHOLESALE
                 // ORDER CREATION
@@ -897,6 +1083,9 @@ public class SecurityConfig {
                 // ==============================
                 // EXISTING WHOLESALE
                 // CUSTOMER PAYMENTS
+                //
+                // Payment validation remains inside
+                // WholesalePaymentService.
                 // ==============================
 
                 .requestMatchers(
@@ -904,9 +1093,38 @@ public class SecurityConfig {
                 )
                 .hasRole("WHOLESALE")
 
+                // ==========================================
+                // EXISTING WHOLESALE CUSTOMER
+                // INVOICE MANAGEMENT
+                //
+                // Customer ownership validation remains
+                // inside the existing invoice service.
+                // ==========================================
+
+                .requestMatchers(
+                    HttpMethod.GET,
+                    "/api/wholesale/invoices",
+                    "/api/wholesale/invoices/summary",
+                    "/api/wholesale/invoices/{orderId:[0-9]+}"
+                )
+                .hasRole("WHOLESALE")
+
+                // ==========================================
+                // KEEP WHOLESALE INVOICES READ-ONLY
+                // ==========================================
+
+                .requestMatchers(
+                    "/api/wholesale/invoices",
+                    "/api/wholesale/invoices/**"
+                )
+                .denyAll()
+
                 // ==============================
                 // EXISTING ADMIN
                 // WHOLESALE MANAGEMENT
+                //
+                // Cheque and bank transfer
+                // management permissions preserved.
                 // ==============================
 
                 .requestMatchers(
@@ -986,9 +1204,15 @@ public class SecurityConfig {
                 // EXISTING SALES BILLING AND
                 // DIRECT SALES PAYMENT ENDPOINTS
                 //
-                // Billing, inventory deductions,
-                // cash collections, credit collections,
-                // bank slips and cheques remain unchanged.
+                // Existing Sales Manager cheque submission
+                // remains available.
+                //
+                // Cheque amount, cheque number, issuing bank,
+                // cheque date and proof submission continue
+                // through existing endpoints.
+                //
+                // Sales Managers cannot access either
+                // Admin-only cheque history endpoint.
                 // ==========================================
 
                 .requestMatchers(
@@ -1001,7 +1225,7 @@ public class SecurityConfig {
                 // EXISTING SALES MANAGER ENDPOINTS
                 //
                 // Wholesale payments, product returns,
-                // billing and outlet supply preserved.
+                // sales billing and outlet supply.
                 // ==============================
 
                 .requestMatchers(
@@ -1016,16 +1240,6 @@ public class SecurityConfig {
                 // EXISTING OUTLET MANAGER
                 // SAVED INVOICE HISTORY
                 //
-                // GET /api/outlet/pos/invoices
-                //
-                // GET /api/outlet/pos/invoices/{saleId}
-                //
-                // Invoice details remain available
-                // for viewing and PDF generation.
-                //
-                // Existing ownership validation remains
-                // inside the invoice service.
-                //
                 // Must remain before /api/outlet/pos/**.
                 // ==========================================
 
@@ -1038,9 +1252,6 @@ public class SecurityConfig {
 
                 // ==========================================
                 // KEEP OUTLET INVOICE HISTORY READ-ONLY
-                //
-                // Existing POST /api/outlet/pos/sales
-                // remains available independently.
                 // ==========================================
 
                 .requestMatchers(
@@ -1051,8 +1262,6 @@ public class SecurityConfig {
 
                 // ==========================================
                 // EXISTING OUTLET MANAGER DAILY REPORT
-                //
-                // Cash-only daily retail sales reporting.
                 //
                 // Business date: Asia/Colombo.
                 // ==========================================
@@ -1074,28 +1283,6 @@ public class SecurityConfig {
                 // ==========================================
                 // EXISTING OUTLET MANAGER
                 // ADVANCED SALES REPORTS
-                //
-                // Supported reports:
-                //
-                // - Sales dashboard.
-                // - Sales summary.
-                // - Daily sales.
-                // - Best-selling products.
-                // - Authorized outlet information.
-                //
-                // Product categories:
-                //
-                // ALL
-                // PACKAGED
-                // SERVING
-                //
-                // Ranking methods:
-                //
-                // QUANTITY
-                // REVENUE
-                //
-                // Existing outlet ownership validation
-                // remains inside the reporting service.
                 // ==========================================
 
                 .requestMatchers(
@@ -1110,8 +1297,6 @@ public class SecurityConfig {
 
                 // ==========================================
                 // KEEP ADVANCED OUTLET REPORTS READ-ONLY
-                //
-                // Must remain before /api/outlet/pos/**.
                 // ==========================================
 
                 .requestMatchers(
@@ -1124,18 +1309,15 @@ public class SecurityConfig {
                 // EXISTING OUTLET MANAGER
                 // ENDPOINTS
                 //
-                // Existing operations preserved:
-                //
-                // - Freezer inventory.
-                // - Batch-wise freezer inventory.
-                // - Packaged retail products.
-                // - Cone and waffle serving options.
-                // - Creating retail sales.
-                // - CASH-only retail payments.
-                // - Existing receipt-key validation.
-                // - Stock transfers.
-                // - Outlet stock supply.
-                // - Outlet Manager work shifts.
+                // Freezer inventory.
+                // Batch-wise freezer inventory.
+                // Packaged retail products.
+                // Cone and waffle serving options.
+                // Retail sales.
+                // Cash payments.
+                // Stock transfers.
+                // Outlet stock supply.
+                // Outlet Manager shifts.
                 // ==============================
 
                 .requestMatchers(
@@ -1146,61 +1328,30 @@ public class SecurityConfig {
                 .hasRole("OUTLET_MANAGER")
 
                 // ==========================================
-                // NEW: SHARED DELIVERY PERSON SHOP LOCATIONS
-                //
-                // Controller:
-                //
-                // DeliveryShopVisitController.java
-                //
-                // Database:
-                //
-                // public.delivery_person_shop_visits
-                //
-                // Frontend:
-                //
-                // DeliveryShopVisits.jsx
-                //
-                // Supported endpoint:
-                //
-                // GET /api/delivery/shop-visits
-                //
-                // All authorized delivery persons
-                // can retrieve previously registered
-                // manual shop locations.
-                //
-                // Shop visibility is independent of:
-                //
-                // 1. Current delivery person user ID.
-                //
-                // 2. Original delivery person user ID.
-                //
-                // 3. Current selected delivery vehicle.
-                //
-                // 4. Original registration vehicle.
-                //
-                // Both delivery vehicles:
-                //
-                // LA-2398
-                // LA-2099
-                //
-                // can access the shared shop locations.
-                //
-                // IMPORTANT:
-                //
-                // The controller still verifies:
-                //
-                // - Authenticated JWT principal.
-                // - DELIVERY_PERSON role.
-                // - Enabled delivery person account.
-                //
-                // Shared retrieval does not grant access
-                // to unauthenticated users or other roles.
-                //
-                // Original registration information
-                // remains unchanged in PostgreSQL.
-                //
-                // Must remain before the general
-                // /api/delivery/** authorization rule.
+                // EXISTING DELIVERY PERSON
+                // SELECTED VEHICLE RETRIEVAL
+                // ==========================================
+
+                .requestMatchers(
+                    HttpMethod.GET,
+                    "/api/delivery/vehicles/selected"
+                )
+                .hasRole("DELIVERY_PERSON")
+
+                // ==========================================
+                // EXISTING DELIVERY PERSON
+                // LIVE VEHICLE GPS LOCATION UPDATES
+                // ==========================================
+
+                .requestMatchers(
+                    HttpMethod.POST,
+                    "/api/delivery/vehicles/location"
+                )
+                .hasRole("DELIVERY_PERSON")
+
+                // ==========================================
+                // EXISTING SHARED DELIVERY PERSON
+                // SHOP LOCATIONS
                 // ==========================================
 
                 .requestMatchers(
@@ -1210,39 +1361,7 @@ public class SecurityConfig {
                 .hasRole("DELIVERY_PERSON")
 
                 // ==========================================
-                // NEW: MANUAL SHOP VISIT REGISTRATION
-                //
-                // POST /api/delivery/shop-visits
-                //
-                // Authorized role:
-                //
-                // DELIVERY_PERSON
-                //
-                // Existing registration fields:
-                //
-                // - Shop name.
-                // - Shop address.
-                // - Contact person.
-                // - Phone number.
-                // - Latitude.
-                // - Longitude.
-                // - Vehicle number.
-                // - Visit notes.
-                //
-                // The original delivery person user ID
-                // is obtained from the authenticated
-                // principal by the controller.
-                //
-                // Newly registered shop locations
-                // become available to other authorized
-                // delivery persons after refreshing.
-                //
-                // No wholesale order is created.
-                //
-                // No vehicle stock is modified.
-                //
-                // Existing vehicle-specific wholesale
-                // order assignment remains unchanged.
+                // EXISTING MANUAL SHOP VISIT REGISTRATION
                 // ==========================================
 
                 .requestMatchers(
@@ -1252,27 +1371,7 @@ public class SecurityConfig {
                 .hasRole("DELIVERY_PERSON")
 
                 // ==========================================
-                // NEW: BLOCK UNSUPPORTED SHOP VISIT OPERATIONS
-                //
-                // Currently supported:
-                //
-                // GET  /api/delivery/shop-visits
-                // POST /api/delivery/shop-visits
-                //
-                // Prevent unlisted operations:
-                //
-                // - PUT
-                // - PATCH
-                // - DELETE
-                // - Unlisted nested shop visit endpoints.
-                //
-                // Existing saved shop records cannot
-                // be edited or deleted through this API.
-                //
-                // CORS OPTIONS requests remain permitted
-                // by the earlier preflight rule.
-                //
-                // Must remain before /api/delivery/**.
+                // BLOCK UNSUPPORTED SHOP VISIT OPERATIONS
                 // ==========================================
 
                 .requestMatchers(
@@ -1284,25 +1383,14 @@ public class SecurityConfig {
                 // ==========================================
                 // EXISTING DELIVERY PERSON ENDPOINTS
                 //
-                // Existing functionality preserved:
-                //
-                // - Delivery vehicle selection.
-                // - Selected vehicle retrieval.
-                // - Changing delivery vehicle.
-                // - GPS location transmission.
-                // - Wholesale order claiming.
-                // - Delivery status updates.
-                // - Ordered product sizes.
-                // - Wholesale shop location retrieval.
-                //
-                // Shared manual shop visits are
-                // authorized explicitly above.
-                //
-                // Wholesale orders remain associated
-                // with their existing assigned vehicles.
-                //
-                // No ADMIN or SALES_MANAGER permission
-                // is added to Delivery Person endpoints.
+                // Vehicle selection.
+                // Selected vehicle retrieval.
+                // Clearing vehicle selection.
+                // GPS transmission.
+                // Wholesale order claiming.
+                // Delivery status updates.
+                // Ordered product sizes.
+                // Wholesale shop locations.
                 // ==========================================
 
                 .requestMatchers(
@@ -1313,16 +1401,26 @@ public class SecurityConfig {
                 // ==========================================
                 // EXISTING GENERAL ADMIN ENDPOINTS
                 //
-                // All remaining administrative
-                // endpoints remain ADMIN-only.
+                // All existing Admin-specific restrictions
+                // remain in their original order.
                 //
-                // Factory Manager exceptions:
+                // Existing Admin operations preserved:
                 //
-                // /api/admin/banners/**
-                // /api/admin/coolrooms/**
+                // - Wholesale cheque payments.
+                // - Direct sales payments.
+                // - Bank transfer verification.
+                // - Payment proof retrieval.
+                // - Cheque approval.
+                // - Cheque rejection.
+                // - Manual bank clearance confirmation.
                 //
-                // Specific restrictions remain above
-                // this general matcher.
+                // Combined cheque history and reminder
+                // permissions appear above this matcher.
+                //
+                // IMPORTANT:
+                //
+                // Do not move this matcher above the
+                // specific read-only endpoint rules.
                 // ==========================================
 
                 .requestMatchers(
@@ -1332,6 +1430,8 @@ public class SecurityConfig {
 
                 // ==============================
                 // ALL REMAINING ENDPOINTS
+                //
+                // Existing authenticated fallback.
                 // ==============================
 
                 .anyRequest().authenticated()
@@ -1351,8 +1451,8 @@ public class SecurityConfig {
             // ==================================
             // MANDATORY PASSWORD CHANGE FILTER
             //
-            // Existing employee password
-            // enforcement remains unchanged.
+            // Existing employee password enforcement
+            // remains unchanged.
             // ==================================
 
             .addFilterAfter(
@@ -1378,10 +1478,16 @@ public class SecurityConfig {
     //
     // http://localhost:5173
     //
-    // Existing allowed methods already support
-    // shared manual shop retrieval and registration.
+    // Combined Admin cheque payments and
+    // reminder endpoints use the existing:
     //
-    // No additional CORS configuration required.
+    // GET
+    // OPTIONS
+    // Authorization
+    // Accept
+    //
+    // No additional CORS origins or headers
+    // are required for the existing frontend.
     // ==========================================
 
     @Bean
@@ -1481,9 +1587,6 @@ public class SecurityConfig {
     // ==========================================
     // DISABLE AUTOMATIC MANDATORY PASSWORD
     // CHANGE FILTER REGISTRATION
-    //
-    // Preserve existing password change
-    // behavior and filter ordering.
     // ==========================================
 
     @Bean

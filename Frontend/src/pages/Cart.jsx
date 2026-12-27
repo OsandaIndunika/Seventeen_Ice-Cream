@@ -1,13 +1,16 @@
-
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
 
-import { Link, useNavigate } from "react-router-dom";
+import {
+  Link,
+  useNavigate,
+} from "react-router-dom";
 
 import {
   ShoppingCart,
@@ -39,17 +42,50 @@ const WHOLESALE_PRICE_URL =
 
 const PRICE_REFRESH_INTERVAL = 10000;
 
+const PRICE_REQUEST_TIMEOUT = 15000;
+
 const WHOLESALE_MINIMUM = 5;
 
 // =====================================================
-// PRICE HELPERS
+// PRODUCT DISPLAY NAME FALLBACKS
+//
+// Used only when a product name is not supplied by
+// the chatbot, CartContext or wholesale catalogue.
+//
+// No hardcoded prices are introduced.
+// =====================================================
+
+const PRODUCT_NAMES = Object.freeze({
+  "ice-cream-cup": "Ice Cream Cup",
+
+  "ice-packet": "Ice Packet",
+
+  popsicle: "Popsicle",
+
+  "500ml-tub": "500ml Ice Cream Tub",
+
+  "1l-tub": "1L Ice Cream Tub",
+
+  "2l-tub": "2L Ice Cream Tub",
+
+  "4l-bag": "4L Ice Cream Bag",
+
+  "yoghurt-drink": "Yoghurt Drink",
+});
+
+// =====================================================
+// EXISTING PRICE FORMATTER
 // =====================================================
 
 function formatPrice(amount) {
   if (
     amount === null ||
     amount === undefined ||
-    amount === "" ||
+    (
+      typeof amount !== "number" &&
+      typeof amount !== "string"
+    ) ||
+    String(amount).trim() === "" ||
     !Number.isFinite(Number(amount))
   ) {
     return "Unavailable";
@@ -65,7 +101,7 @@ function formatPrice(amount) {
 }
 
 // =====================================================
-// NORMALIZE PRODUCT ID
+// EXISTING NORMALIZE PRODUCT ID
 // =====================================================
 
 function normalizeProductId(value) {
@@ -75,12 +111,14 @@ function normalizeProductId(value) {
 }
 
 // =====================================================
-// NORMALIZE FLAVOUR
+// EXISTING NORMALIZE FLAVOUR
 //
-// Matches Shop.jsx, ProductDetails.jsx and
-// CartContext.jsx.
+// Compatible with:
 //
-// Existing yoghurt compatibility preserved.
+// Shop.jsx
+// ProductDetails.jsx
+// CartContext.jsx
+// ChatbotWidget.jsx
 // =====================================================
 
 function normalizeFlavour(productId, flavour) {
@@ -101,12 +139,92 @@ function normalizeFlavour(productId, flavour) {
 }
 
 // =====================================================
-// VALIDATE WHOLESALE PRICE
+// NEW: SAFE DISPLAY TEXT HELPER
+// =====================================================
+
+function getDisplayText(...values) {
+  for (const value of values) {
+    if (
+      typeof value === "string" &&
+      value.trim()
+    ) {
+      return value.trim();
+    }
+  }
+
+  return "";
+}
+
+// =====================================================
+// NEW: RESOLVE PRODUCT DISPLAY NAME
 //
-// Prices must be positive and contain no more
-// than two decimal places.
+// Normal website products may use item.name.
 //
-// Missing or invalid prices are not accepted.
+// Chatbot products may use item.productName.
+//
+// Catalogue information is used as a display fallback.
+// =====================================================
+
+function getProductDisplayName(item, record = null) {
+  const productId =
+    normalizeProductId(
+      record?.productId ??
+      item.productId
+    );
+
+  const name = getDisplayText(
+    item.name,
+    item.productName
+  );
+
+  // Replace the generic fallback only when more
+  // specific product information is available.
+
+  if (
+    name &&
+    name.toLowerCase() !== "ice cream"
+  ) {
+    return name;
+  }
+
+  return (
+    getDisplayText(
+      record?.productName,
+      record?.name,
+      PRODUCT_NAMES[productId],
+      name
+    ) ||
+    "Ice Cream"
+  );
+}
+
+// =====================================================
+// EXISTING NORMALIZE CART QUANTITY
+// =====================================================
+
+function normalizeQuantity(value) {
+  if (
+    value === null ||
+    value === undefined ||
+    (
+      typeof value !== "number" &&
+      typeof value !== "string"
+    ) ||
+    String(value).trim() === ""
+  ) {
+    return null;
+  }
+
+  const quantity =
+    Number(value);
+
+  return Number.isSafeInteger(quantity)
+    ? quantity
+    : null;
+}
+
+// =====================================================
+// EXISTING WHOLESALE PRICE VALIDATION
 // =====================================================
 
 function validPrice(value) {
@@ -116,16 +234,14 @@ function validPrice(value) {
     (
       typeof value !== "number" &&
       typeof value !== "string"
-    )
+    ) ||
+    String(value).trim() === ""
   ) {
     return false;
   }
 
-  if (String(value).trim() === "") {
-    return false;
-  }
-
-  const amount = Number(value);
+  const amount =
+    Number(value);
 
   if (
     !Number.isFinite(amount) ||
@@ -134,7 +250,8 @@ function validPrice(value) {
     return false;
   }
 
-  const cents = Math.round(amount * 100);
+  const cents =
+    Math.round(amount * 100);
 
   return (
     Number.isSafeInteger(cents) &&
@@ -144,7 +261,7 @@ function validPrice(value) {
 }
 
 // =====================================================
-// CONVERT PRICE TO INTEGER CENTS
+// EXISTING CONVERT PRICE TO INTEGER CENTS
 // =====================================================
 
 function priceToCents(value) {
@@ -152,24 +269,28 @@ function priceToCents(value) {
     return null;
   }
 
-  return Math.round(Number(value) * 100);
+  return Math.round(
+    Number(value) * 100
+  );
 }
 
 // =====================================================
-// MONEY CALCULATION
-//
-// Calculate monetary totals using integer cents
-// to reduce floating-point calculation errors.
+// EXISTING MONEY CALCULATION
 // =====================================================
 
-function calculateLineTotalCents(price, quantity) {
-  const priceCents = priceToCents(price);
+function calculateLineTotalCents(
+  price,
+  quantity
+) {
+  const priceCents =
+    priceToCents(price);
 
-  const count = Number(quantity);
+  const count =
+    normalizeQuantity(quantity);
 
   if (
     priceCents === null ||
-    !Number.isSafeInteger(count) ||
+    count === null ||
     count <= 0
   ) {
     return null;
@@ -181,18 +302,6 @@ function calculateLineTotalCents(price, quantity) {
   return Number.isSafeInteger(totalCents)
     ? totalCents
     : null;
-}
-
-function calculateLineTotal(price, quantity) {
-  const totalCents =
-    calculateLineTotalCents(
-      price,
-      quantity
-    );
-
-  return totalCents === null
-    ? null
-    : totalCents / 100;
 }
 
 // =====================================================
@@ -212,9 +321,7 @@ function getStoredAuth() {
 }
 
 // =====================================================
-// GET AUTHENTICATION TOKEN
-//
-// Supports existing Seventeen authentication formats.
+// EXISTING AUTHENTICATION TOKEN
 // =====================================================
 
 function getAuthToken(auth) {
@@ -236,16 +343,38 @@ function getAuthToken(auth) {
 }
 
 // =====================================================
-// VALIDATE WHOLESALE PRICE RESPONSE
+// EXISTING AUTHENTICATION ROLE
+// =====================================================
+
+function getAuthRole(auth) {
+  return String(
+    auth?.user?.role ||
+    auth?.role ||
+    ""
+  )
+    .trim()
+    .toUpperCase()
+    .replace(/^ROLE_/, "");
+}
+
+// =====================================================
+// EXISTING WHOLESALE MINIMUM REQUIREMENT
+// =====================================================
+
+function requiresWholesaleMinimum(auth) {
+  return (
+    !getAuthToken(auth) ||
+    getAuthRole(auth) === "WHOLESALE"
+  );
+}
+
+// =====================================================
+// EXISTING WHOLESALE PRICE RESPONSE VALIDATION
 //
-// Prices are retrieved from:
+// All selling prices originate from the current
+// wholesale price catalogue.
 //
-// public.wholesale_price_catalog
-//
-// Each product ID and flavour must identify
-// exactly one selling price.
-//
-// No fallback to products.js static prices.
+// Product display metadata is preserved if available.
 // =====================================================
 
 function validatePriceResponse(data) {
@@ -282,14 +411,14 @@ function validatePriceResponse(data) {
       continue;
     }
 
-    const productId = normalizeProductId(
-      record.productId
-    );
+    const productId =
+      normalizeProductId(record.productId);
 
-    const flavour = normalizeFlavour(
-      record.productId,
-      record.flavour
-    );
+    const flavour =
+      normalizeFlavour(
+        record.productId,
+        record.flavour
+      );
 
     const price =
       record.unitPrice ??
@@ -305,10 +434,11 @@ function validatePriceResponse(data) {
       );
     }
 
-    const key = JSON.stringify([
-      productId,
-      flavour,
-    ]);
+    const key =
+      JSON.stringify([
+        productId,
+        flavour,
+      ]);
 
     if (seen.has(key)) {
       throw new Error(
@@ -321,17 +451,11 @@ function validatePriceResponse(data) {
     validatedPrices.push({
       ...record,
 
-      // Preserve actual database product ID.
-
       productId:
         String(record.productId).trim(),
 
-      // Preserve actual database flavour.
-
       flavour:
         String(record.flavour).trim(),
-
-      // Normalize selling price.
 
       unitPrice:
         Number(price),
@@ -348,31 +472,20 @@ function validatePriceResponse(data) {
 }
 
 // =====================================================
-// FIND CURRENT CART ITEM PRICE
+// UPDATED: FIND CURRENT CART ITEM PRICE
 //
-// Modern cart records contain:
+// Supports normal website cart items and products
+// transferred from the AI chatbot.
 //
-// item.id:
-// Unique product/flavour cart ID.
+// Match using original product ID and flavour.
 //
-// item.productId:
-// Original PostgreSQL product ID.
-//
-// item.selectedFlavour:
-// Selected production flavour.
-//
-// item.flavour:
-// Alternative flavour field.
-//
-// item.unitPrice / item.price:
-// Previously stored selling price.
-//
-// Existing legacy cart items are also supported.
-//
-// No fallback to old static product prices.
+// Existing legacy and yoghurt compatibility retained.
 // =====================================================
 
-function findCurrentPrice(item, wholesalePrices) {
+function findCurrentPrice(
+  item,
+  wholesalePrices
+) {
   if (
     !item ||
     typeof item !== "object" ||
@@ -388,31 +501,30 @@ function findCurrentPrice(item, wholesalePrices) {
     normalizeProductId(item.productId);
 
   const selectedFlavour =
-    item.selectedFlavour ||
-    item.flavour ||
-    "";
-
-  // Check whether the saved product ID exists
-  // in the current wholesale catalogue.
+    getDisplayText(
+      item.selectedFlavour,
+      item.flavour
+    );
 
   const hasKnownProductId =
     Boolean(originalProductId) &&
     wholesalePrices.some(
       (record) =>
-        normalizeProductId(record.productId) ===
-        originalProductId
+        normalizeProductId(
+          record.productId
+        ) === originalProductId
     );
 
-  const matchingPrices = wholesalePrices.filter(
-    (record) => {
-
+  const matchingPrices =
+    wholesalePrices.filter((record) => {
       if (record.active === false) {
         return false;
       }
 
-      const productId = normalizeProductId(
-        record.productId
-      );
+      const productId =
+        normalizeProductId(
+          record.productId
+        );
 
       const catalogueFlavour =
         normalizeFlavour(
@@ -438,28 +550,20 @@ function findCurrentPrice(item, wholesalePrices) {
         ].includes(cartId);
 
       // =============================================
-      // STANDARD CART RECORD
-      //
-      // Match both product ID and selected flavour.
-      //
-      // Vanilla, Chocolate and Fruit & Nut are
-      // priced separately.
+      // STANDARD WEBSITE OR CHATBOT CART RECORD
       // =============================================
 
       if (hasKnownProductId) {
-
         if (originalProductId !== productId) {
           return false;
         }
 
         if (cartFlavour) {
           return (
-            cartFlavour === catalogueFlavour
+            cartFlavour ===
+            catalogueFlavour
           );
         }
-
-        // Older records may store the selected
-        // flavour only inside the unique cart ID.
 
         return (
           cartId === expectedCartId ||
@@ -468,13 +572,7 @@ function findCurrentPrice(item, wholesalePrices) {
       }
 
       // =============================================
-      // LEGACY CART RECORD VALIDATION
-      //
-      // Some previously stored cart items may use
-      // a combined product/flavour ID as productId.
-      //
-      // Only accept it when the original identity
-      // can be verified against the catalogue.
+      // EXISTING LEGACY CART RECORD VALIDATION
       // =============================================
 
       if (
@@ -492,8 +590,6 @@ function findCurrentPrice(item, wholesalePrices) {
         return false;
       }
 
-      // Legacy cart record using original product ID.
-
       if (cartId === productId) {
         return (
           Boolean(cartFlavour) &&
@@ -501,16 +597,12 @@ function findCurrentPrice(item, wholesalePrices) {
         );
       }
 
-      // Legacy cart record using product/flavour ID.
-
       if (cartId === expectedCartId) {
         return (
           !cartFlavour ||
           cartFlavour === catalogueFlavour
         );
       }
-
-      // Existing yoghurt cart ID compatibility.
 
       if (yoghurtLegacyId) {
         return (
@@ -520,16 +612,16 @@ function findCurrentPrice(item, wholesalePrices) {
       }
 
       return false;
-    }
-  );
+    });
 
-  // Prevent using ambiguous or missing prices.
+  // Reject ambiguous or unavailable prices.
 
   if (matchingPrices.length !== 1) {
     return null;
   }
 
-  const record = matchingPrices[0];
+  const record =
+    matchingPrices[0];
 
   const rawPrice =
     record.unitPrice ??
@@ -540,39 +632,67 @@ function findCurrentPrice(item, wholesalePrices) {
   }
 
   return {
-    productId: record.productId,
+    productId:
+      record.productId,
 
-    flavour: record.flavour,
+    flavour:
+      record.flavour,
 
-    unitPrice: Number(rawPrice),
+    unitPrice:
+      Number(rawPrice),
+
+    // NEW: Optional display information.
+    //
+    // These values are not required for pricing.
+
+    productName:
+      getDisplayText(
+        record.productName,
+        record.name
+      ),
+
+    size:
+      getDisplayText(record.size),
+
+    unit:
+      getDisplayText(record.unit),
+
+    image:
+      getDisplayText(
+        record.image,
+        record.imageUrl
+      ),
   };
 }
 
 // =====================================================
-// REPRICE CART ITEMS
+// UPDATED: REPRICE CART ITEMS
 //
-// This function does not modify existing CartContext
-// data or saved localStorage records.
+// IMPORTANT:
 //
-// It creates a current-price view of the cart.
+// CartContext is the single source of cart information.
 //
-// Quantities, cart IDs, product images, descriptions
-// and other existing fields are preserved.
+// ChatbotWidget transfers the products into CartContext.
 //
-// Supports both price and unitPrice.
+// Cart.jsx does not import, merge or add the same
+// chatbot selection again.
+//
+// All products remain visible even when their latest
+// prices cannot temporarily be retrieved.
 // =====================================================
 
-function repriceCartItems(cart, wholesalePrices) {
+function repriceCartItems(
+  cart,
+  wholesalePrices
+) {
   return cart.map((item) => {
-
     const currentPriceRecord =
       findCurrentPrice(
         item,
         wholesalePrices
       );
 
-    // Prefer unitPrice when provided by
-    // the updated CartContext.
+    // Support both chatbot and website price fields.
 
     const originalPrice =
       item.unitPrice ??
@@ -604,8 +724,58 @@ function repriceCartItems(cart, wholesalePrices) {
       priceToCents(previousPrice) !==
         priceToCents(currentPrice);
 
+    // ===============================================
+    // NORMALIZED DISPLAY INFORMATION
+    //
+    // The original CartContext item ID is preserved.
+    //
+    // Existing chatbotQuantity tracking is also
+    // preserved through the object spread.
+    //
+    // This does not change the stored cart.
+    // ===============================================
+
     return {
       ...item,
+
+      name:
+        getProductDisplayName(
+          item,
+          currentPriceRecord
+        ),
+
+      size:
+        getDisplayText(
+          item.size,
+          currentPriceRecord?.size
+        ),
+
+      unit:
+        getDisplayText(
+          item.unit,
+          currentPriceRecord?.unit
+        ),
+
+      image:
+        getDisplayText(
+          item.image,
+          item.imageUrl,
+          currentPriceRecord?.image
+        ),
+
+      selectedFlavour:
+        getDisplayText(
+          item.selectedFlavour,
+          item.flavour,
+          currentPriceRecord?.flavour
+        ),
+
+      flavour:
+        getDisplayText(
+          item.flavour,
+          item.selectedFlavour,
+          currentPriceRecord?.flavour
+        ),
 
       originalPrice:
         previousPrice,
@@ -634,21 +804,18 @@ function repriceCartItems(cart, wholesalePrices) {
 }
 
 // =====================================================
-// CALCULATE CURRENT CART TOTAL
-//
-// Uses each individual product/flavour price.
-//
-// Does not use stale CartContext cartTotal values.
+// EXISTING CALCULATE CURRENT CART TOTAL
 // =====================================================
 
 function calculateCurrentCartTotal(items) {
   let totalCents = 0;
 
   for (const item of items) {
-
     if (
       !item.priceAvailable ||
-      !Number.isSafeInteger(item.lineTotalCents)
+      !Number.isSafeInteger(
+        item.lineTotalCents
+      )
     ) {
       return null;
     }
@@ -661,19 +828,17 @@ function calculateCurrentCartTotal(items) {
       return null;
     }
 
-    totalCents += item.lineTotalCents;
+    totalCents +=
+      item.lineTotalCents;
   }
 
   return totalCents / 100;
 }
 
 // =====================================================
-// PRICE SNAPSHOT
+// EXISTING PRICE SNAPSHOT
 //
-// Compare individual flavour prices before checkout.
-//
-// Comparing only the subtotal is insufficient because
-// different price changes could cancel each other.
+// Compare individual product/flavour prices.
 // =====================================================
 
 function priceSnapshot(items) {
@@ -694,9 +859,7 @@ function priceSnapshot(items) {
 
           Number(item.quantity),
 
-          priceToCents(
-            item.currentPrice
-          ),
+          priceToCents(item.currentPrice),
         ])
       )
       .sort()
@@ -704,10 +867,10 @@ function priceSnapshot(items) {
 }
 
 // =====================================================
-// CART CONTENT SNAPSHOT
+// EXISTING CART CONTENT SNAPSHOT
 //
-// Detect changes to cart items or quantities during
-// final price verification.
+// Detect normal website or chatbot cart updates
+// during checkout verification.
 // =====================================================
 
 function cartContentSnapshot(items) {
@@ -735,12 +898,67 @@ function cartContentSnapshot(items) {
 }
 
 // =====================================================
-// INDIVIDUAL CART ITEM
+// NEW: PRODUCT IMAGE DISPLAY
 //
-// Existing design and quantity controls preserved.
+// Chatbot selections may not contain an image.
 //
-// Displays latest Admin-controlled wholesale price
-// for the selected product and flavour.
+// Use the original image, catalogue image or the
+// existing ice cream icon.
+//
+// Broken image URLs also use the existing icon.
+// =====================================================
+
+function CartProductImage({
+  image,
+  name,
+}) {
+  const [
+    failedImage,
+    setFailedImage,
+  ] = useState(null);
+
+  const imageSource =
+    getDisplayText(image);
+
+  const canDisplayImage =
+    Boolean(imageSource) &&
+    failedImage !== imageSource;
+
+  return (
+    <div className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-[#EAF0FF]">
+
+      {canDisplayImage ? (
+        <img
+          src={imageSource}
+          alt={name}
+          loading="lazy"
+          onError={() =>
+            setFailedImage(imageSource)
+          }
+          className="h-full w-full object-cover"
+        />
+      ) : (
+        <IceCreamCone
+          size={32}
+          className="text-[#3654FF]"
+        />
+      )}
+
+    </div>
+  );
+}
+
+// =====================================================
+// UPDATED INDIVIDUAL CART ITEM
+//
+// Supports products selected through:
+//
+// Shop.jsx
+// ProductDetails.jsx
+// AI Chatbot
+//
+// All quantity updates and removals are performed
+// through the same global CartContext.
 // =====================================================
 
 function CartItem({
@@ -752,82 +970,157 @@ function CartItem({
   pricesError,
   checkoutChecking,
 }) {
+  const [
+    quantityInput,
+    setQuantityInput,
+  ] = useState(null);
 
-  const remaining = Math.max(
-    0,
-    WHOLESALE_MINIMUM -
-      Number(item.quantity)
-  );
+  const currentQuantity =
+    normalizeQuantity(item.quantity);
+
+  const remaining =
+    Math.max(
+      0,
+      WHOLESALE_MINIMUM -
+        Number(item.quantity)
+    );
 
   const displayFlavour =
     item.resolvedFlavour ||
     item.selectedFlavour ||
     item.flavour;
 
+  const displayName =
+    getProductDisplayName(item);
+
+  // ===================================================
+  // EXISTING DIRECT QUANTITY INPUT
+  // ===================================================
+
+  function handleQuantityInput(value) {
+    if (checkoutChecking) {
+      return;
+    }
+
+    if (value === "") {
+      setQuantityInput("");
+
+      return;
+    }
+
+    const quantity =
+      normalizeQuantity(value);
+
+    if (
+      quantity === null ||
+      quantity < 1
+    ) {
+      return;
+    }
+
+    setQuantityInput(null);
+
+    updateQuantity(
+      item.id,
+      quantity
+    );
+  }
+
+  // ===================================================
+  // RESET EMPTY OR INVALID INPUT
+  // ===================================================
+
+  function handleQuantityBlur() {
+    setQuantityInput(null);
+  }
+
+  // ===================================================
+  // EXISTING DECREASE QUANTITY
+  // ===================================================
+
+  function handleDecrease() {
+    if (
+      checkoutChecking ||
+      currentQuantity === null
+    ) {
+      return;
+    }
+
+    setQuantityInput(null);
+
+    updateQuantity(
+      item.id,
+      currentQuantity - 1
+    );
+  }
+
+  // ===================================================
+  // EXISTING INCREASE QUANTITY
+  // ===================================================
+
+  function handleIncrease() {
+    if (
+      checkoutChecking ||
+      currentQuantity === null ||
+      currentQuantity >=
+        Number.MAX_SAFE_INTEGER
+    ) {
+      return;
+    }
+
+    setQuantityInput(null);
+
+    updateQuantity(
+      item.id,
+      currentQuantity + 1
+    );
+  }
+
+  // ===================================================
+  // CART ITEM RENDER
+  // ===================================================
+
   return (
-    <div className="grid gap-4 rounded-3xl border border-[#E5E9F5] bg-white p-4 transition hover:shadow-sm sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center lg:grid-cols-[minmax(0,1fr)_120px_150px_130px_36px]">
+    <div className="grid gap-4 rounded-3xl border border-[#E5E9F5] bg-white p-4 transition hover:shadow-sm sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center lg:grid-cols-[minmax(0,1fr)_120px_180px_130px_36px]">
 
       {/* PRODUCT INFORMATION */}
 
       <div className="flex min-w-0 items-center gap-4">
 
-        <div className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-[#EAF0FF]">
-
-          {item.image ? (
-
-            <img
-              src={item.image}
-              alt={item.name}
-              className="h-full w-full object-cover"
-            />
-
-          ) : (
-
-            <IceCreamCone
-              size={32}
-              className="text-[#3654FF]"
-            />
-
-          )}
-
-        </div>
+        <CartProductImage
+          image={item.image}
+          name={displayName}
+        />
 
         <div className="min-w-0">
 
-          <h3 className="font-bold text-[#17265B]">
-            {item.name}
+          <h3 className="break-words font-bold text-[#17265B]">
+            {displayName}
           </h3>
 
           {item.size && (
-
             <p className="mt-1 text-xs text-slate-500">
               Size: {item.size}
             </p>
-
           )}
 
           {displayFlavour && (
-
             <p className="mt-1 text-xs font-semibold text-[#3654FF]">
               Flavour: {displayFlavour}
             </p>
-
           )}
 
           {item.unit && (
-
             <p className="mt-1 text-xs text-slate-400">
               Unit: {item.unit}
             </p>
-
           )}
 
-          {/* PRICE CHANGE NOTIFICATION */}
+          {/* EXISTING PRICE CHANGE NOTIFICATION */}
 
           {item.priceChanged &&
             !pricesLoading &&
             !pricesError && (
-
               <span className="mt-2 inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-1 text-[10px] font-semibold text-amber-700">
 
                 <RefreshCw size={12} />
@@ -835,17 +1128,16 @@ function CartItem({
                 Price Updated
 
               </span>
-
             )}
 
           {!pricesLoading &&
             !pricesError &&
             !item.priceAvailable && (
-
               <p className="mt-2 text-xs font-semibold text-red-600">
-                Current wholesale price unavailable.
-              </p>
 
+                Current wholesale price unavailable.
+
+              </p>
             )}
 
         </div>
@@ -861,40 +1153,36 @@ function CartItem({
         </span>
 
         {pricesLoading ? (
-
           <span className="text-xs text-slate-500">
             Loading...
           </span>
-
         ) : pricesError ||
           !item.priceAvailable ? (
-
           <span className="text-xs font-semibold text-red-600">
             Unavailable
           </span>
-
         ) : (
-
           <div>
 
             {item.priceChanged && (
-
               <p className="mb-1 text-xs text-slate-400 line-through">
+
                 {formatPrice(
                   item.originalPrice
                 )}
-              </p>
 
+              </p>
             )}
 
             <span className="font-semibold text-[#17265B]">
+
               {formatPrice(
                 item.currentPrice
               )}
+
             </span>
 
           </div>
-
         )}
 
       </div>
@@ -903,55 +1191,92 @@ function CartItem({
 
       <div className="flex flex-col items-start lg:items-center">
 
-        <div className="flex items-center rounded-full border border-[#E5E9F5] bg-white">
+        <div className="flex items-center overflow-hidden rounded-full border border-[#E5E9F5] bg-white">
+
+          {/* DECREASE QUANTITY */}
 
           <button
             type="button"
-            onClick={() =>
-              updateQuantity(
-                item.id,
-                Number(item.quantity) - 1
-              )
+            onClick={handleDecrease}
+            disabled={
+              checkoutChecking ||
+              currentQuantity === null
             }
-            disabled={checkoutChecking}
-            aria-label={`Decrease ${item.name}`}
-            className="rounded-l-full px-3 py-2 text-[#3654FF] hover:bg-[#EAF0FF] disabled:opacity-50"
+            aria-label={`Decrease ${displayName} quantity`}
+            className="rounded-l-full px-3 py-2 text-[#3654FF] hover:bg-[#EAF0FF] disabled:cursor-not-allowed disabled:opacity-50"
           >
-
             <Minus size={16} />
-
           </button>
 
-          <span className="min-w-9 text-center text-sm font-bold text-[#17265B]">
-            {item.quantity}
-          </span>
+          {/* DIRECT QUANTITY INPUT */}
+
+          <input
+            type="number"
+            min="1"
+            max={Number.MAX_SAFE_INTEGER}
+            step="1"
+            inputMode="numeric"
+
+            value={
+              quantityInput === null
+                ? item.quantity
+                : quantityInput
+            }
+
+            onChange={(event) =>
+              handleQuantityInput(
+                event.target.value
+              )
+            }
+
+            onBlur={handleQuantityBlur}
+
+            onKeyDown={(event) => {
+              if (
+                event.key === "Enter" ||
+                event.key === "Escape"
+              ) {
+                event.preventDefault();
+
+                event.currentTarget.blur();
+              }
+            }}
+
+            disabled={checkoutChecking}
+
+            aria-label={`${displayName} quantity`}
+
+            className="h-9 w-20 border-x border-[#E5E9F5] bg-white text-center text-sm font-bold text-[#17265B] outline-none focus:bg-[#F5F7FF] disabled:opacity-50"
+          />
+
+          {/* INCREASE QUANTITY */}
 
           <button
             type="button"
-            onClick={() =>
-              updateQuantity(
-                item.id,
-                Number(item.quantity) + 1
-              )
+            onClick={handleIncrease}
+            disabled={
+              checkoutChecking ||
+              currentQuantity === null ||
+              currentQuantity >=
+                Number.MAX_SAFE_INTEGER
             }
-            disabled={checkoutChecking}
-            aria-label={`Increase ${item.name}`}
-            className="rounded-r-full px-3 py-2 text-[#3654FF] hover:bg-[#EAF0FF] disabled:opacity-50"
+            aria-label={`Increase ${displayName} quantity`}
+            className="rounded-r-full px-3 py-2 text-[#3654FF] hover:bg-[#EAF0FF] disabled:cursor-not-allowed disabled:opacity-50"
           >
-
             <Plus size={16} />
-
           </button>
 
         </div>
 
+        {/* WHOLESALE MINIMUM REMINDER */}
+
         {showWholesaleMinimum &&
           remaining > 0 && (
-
             <span className="mt-2 text-xs text-amber-600">
-              Add {remaining} more
-            </span>
 
+              Add {remaining} more
+
+            </span>
           )}
 
       </div>
@@ -964,7 +1289,10 @@ function CartItem({
           Line Total:
         </span>
 
-        <strong className="text-base text-[#3654FF]">
+        <strong
+          className="break-words text-base text-[#3654FF]"
+          aria-live="polite"
+        >
 
           {pricesLoading
             ? "Loading..."
@@ -977,7 +1305,7 @@ function CartItem({
 
       </div>
 
-      {/* EXISTING REMOVE BUTTON */}
+      {/* REMOVE PRODUCT */}
 
       <button
         type="button"
@@ -985,12 +1313,10 @@ function CartItem({
           removeFromCart(item.id)
         }
         disabled={checkoutChecking}
-        aria-label={`Remove ${item.name}`}
-        className="flex h-9 w-9 items-center justify-center rounded-full text-red-500 transition hover:bg-red-50 disabled:opacity-50"
+        aria-label={`Remove ${displayName}`}
+        className="flex h-9 w-9 items-center justify-center rounded-full text-red-500 transition hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
       >
-
         <Trash2 size={18} />
-
       </button>
 
     </div>
@@ -999,16 +1325,31 @@ function CartItem({
 
 // =====================================================
 // MAIN CART PAGE
+//
+// The entire shopping cart is obtained from CartContext.
+//
+// No independent chatbot cart is created in this page.
+//
+// Products synchronized by ChatbotWidget.jsx appear
+// through the same React context used by website items.
 // =====================================================
 
 export default function Cart() {
-
-  const navigate = useNavigate();
+  const navigate =
+    useNavigate();
 
   // ===================================================
-  // EXISTING CART CONTEXT INTERFACE
+  // EXISTING GLOBAL CART CONTEXT
   //
-  // No new CartContext functions are required.
+  // IMPORTANT:
+  //
+  // Do not maintain another local copy of cart items.
+  //
+  // Do not call addToCart() inside this component
+  // to import chatbot products.
+  //
+  // The transfer is already handled by ChatbotWidget
+  // and CartContext before navigating to /cart.
   // ===================================================
 
   const {
@@ -1020,7 +1361,7 @@ export default function Cart() {
   } = useCart();
 
   // ===================================================
-  // EXISTING CONFIRMATION STATE
+  // EXISTING CLEAR CART CONFIRMATION STATE
   // ===================================================
 
   const [
@@ -1029,7 +1370,7 @@ export default function Cart() {
   ] = useState(false);
 
   // ===================================================
-  // CURRENT WHOLESALE PRICE STATES
+  // EXISTING WHOLESALE PRICE STATES
   // ===================================================
 
   const [
@@ -1073,246 +1414,256 @@ export default function Cart() {
   ] = useState("");
 
   // ===================================================
-  // REQUEST REFERENCES
-  //
-  // Prevent overlapping price requests.
-  //
-  // Prevent duplicate checkout operations.
-  //
-  // Track latest cart contents during verification.
+  // EXISTING REQUEST REFERENCES
   // ===================================================
 
-  const requestRef = useRef(null);
+  const requestRef =
+    useRef(null);
 
-  const mountedRef = useRef(false);
+  const mountedRef =
+    useRef(false);
 
-  const checkoutRef = useRef(false);
+  const checkoutRef =
+    useRef(false);
 
-  const latestCartRef = useRef(cart);
+  const latestCartRef =
+    useRef(cart);
 
-  useEffect(() => {
-    latestCartRef.current = cart;
+  // ===================================================
+  // UPDATED LATEST CART REFERENCE
+  //
+  // Automatically receives normal website changes
+  // and newly synchronized chatbot products.
+  // ===================================================
+
+  useLayoutEffect(() => {
+    latestCartRef.current =
+      cart;
   }, [cart]);
 
   // ===================================================
   // EXISTING AUTHENTICATION AND ROLE
   // ===================================================
 
-  const auth = getStoredAuth();
+  const auth =
+    getStoredAuth();
 
-  const role = String(
-    auth?.user?.role ||
-    auth?.role ||
-    ""
-  )
-    .trim()
-    .toUpperCase()
-    .replace(/^ROLE_/, "");
-
-  const isWholesale =
-    role === "WHOLESALE";
+  const showWholesaleMinimum =
+    requiresWholesaleMinimum(auth);
 
   const hasCartItems =
     cart.length > 0;
 
   // ===================================================
-  // LOAD CURRENT WHOLESALE PRICES
-  //
-  // Public API:
+  // EXISTING LOAD CURRENT WHOLESALE PRICES
   //
   // GET /api/public/wholesale-prices
   //
-  // No JWT required for reading public prices.
+  // Includes:
   //
-  // PostgreSQL remains the authoritative price source.
-  //
-  // No cached selling prices are used.
+  // - Initial loading.
+  // - Automatic refresh.
+  // - Manual refresh.
+  // - Checkout verification.
+  // - Request cancellation.
+  // - Request timeout.
   // ===================================================
 
-  const loadWholesalePrices = useCallback(
-    ({
-      initial = false,
-      forceFresh = false,
-    } = {}) => {
-
-      if (!mountedRef.current) {
-        return Promise.resolve(null);
-      }
-
-      // Reuse an existing background request.
-      //
-      // Final checkout verification explicitly
-      // requests a fresh catalogue response.
-
-      if (requestRef.current) {
-
-        if (!forceFresh) {
-          return requestRef.current.promise;
+  const loadWholesalePrices =
+    useCallback(
+      ({
+        initial = false,
+        forceFresh = false,
+      } = {}) => {
+        if (!mountedRef.current) {
+          return Promise.resolve(null);
         }
 
-        requestRef.current.controller.abort();
+        // Reuse an existing background request.
 
-        requestRef.current = null;
-      }
-
-      const controller =
-        new AbortController();
-
-      const currentRequest = {
-        controller,
-        promise: null,
-      };
-
-      requestRef.current =
-        currentRequest;
-
-      if (initial) {
-        setPricesLoading(true);
-      }
-
-      setPricesRefreshing(true);
-
-      const runRequest = async () => {
-
-        try {
-
-          const response = await fetch(
-            WHOLESALE_PRICE_URL,
-            {
-              method: "GET",
-
-              headers: {
-                Accept: "application/json",
-              },
-
-              cache: "no-store",
-
-              signal: controller.signal,
-            }
-          );
-
-          if (!response.ok) {
-            throw new Error(
-              `Unable to load wholesale prices (HTTP ${response.status}).`
-            );
+        if (requestRef.current) {
+          if (!forceFresh) {
+            return requestRef.current.promise;
           }
 
-          const data =
-            await response.json();
+          requestRef.current.controller.abort();
 
-          const validatedPrices =
-            validatePriceResponse(data);
-
-          if (
-            !mountedRef.current ||
-            controller.signal.aborted ||
-            requestRef.current !==
-              currentRequest
-          ) {
-            return null;
-          }
-
-          // Replace old catalogue prices with
-          // the latest committed database values.
-
-          setWholesalePrices(
-            validatedPrices
-          );
-
-          setPricesLoaded(true);
-
-          setPricesError("");
-
-          setLastUpdated(
-            new Date().toISOString()
-          );
-
-          return validatedPrices;
-
-        } catch (error) {
-
-          if (
-            error?.name !== "AbortError" &&
-            mountedRef.current &&
-            !controller.signal.aborted &&
-            requestRef.current ===
-              currentRequest
-          ) {
-
-            // Do not display obsolete prices as
-            // verified current selling prices.
-            //
-            // Existing cart contents are preserved.
-
-            setWholesalePrices([]);
-
-            setPricesLoaded(false);
-
-            setPricesError(
-              error?.message ||
-              "Unable to retrieve current wholesale prices."
-            );
-
-            setLastUpdated(null);
-          }
-
-          return null;
-
-        } finally {
-
-          if (
-            requestRef.current ===
-            currentRequest
-          ) {
-
-            requestRef.current = null;
-
-            if (
-              mountedRef.current &&
-              !controller.signal.aborted
-            ) {
-
-              setPricesLoading(false);
-
-              setPricesRefreshing(false);
-            }
-          }
+          requestRef.current = null;
         }
-      };
 
-      currentRequest.promise =
-        runRequest();
+        const controller =
+          new AbortController();
 
-      return currentRequest.promise;
-    },
+        const currentRequest = {
+          controller,
 
-    []
-  );
+          promise: null,
+        };
+
+        requestRef.current =
+          currentRequest;
+
+        if (initial) {
+          setPricesLoading(true);
+        }
+
+        setPricesRefreshing(true);
+
+        // REQUEST TIMEOUT
+
+        let timedOut = false;
+
+        const timeout =
+          window.setTimeout(() => {
+            timedOut = true;
+
+            controller.abort();
+          }, PRICE_REQUEST_TIMEOUT);
+
+        const runRequest =
+          async () => {
+            try {
+              const response =
+                await fetch(
+                  WHOLESALE_PRICE_URL,
+                  {
+                    method: "GET",
+
+                    headers: {
+                      Accept: "application/json",
+                    },
+
+                    cache: "no-store",
+
+                    signal:
+                      controller.signal,
+                  }
+                );
+
+              if (!response.ok) {
+                throw new Error(
+                  `Unable to load wholesale prices (HTTP ${response.status}).`
+                );
+              }
+
+              const data =
+                await response.json();
+
+              const validatedPrices =
+                validatePriceResponse(data);
+
+              // Ignore stale requests.
+
+              if (
+                !mountedRef.current ||
+                requestRef.current !==
+                  currentRequest
+              ) {
+                return null;
+              }
+
+              if (controller.signal.aborted) {
+                if (timedOut) {
+                  throw new Error(
+                    "Price verification timed out. Please retry."
+                  );
+                }
+
+                return null;
+              }
+
+              // Save only the current catalogue.
+              //
+              // Do not overwrite the selected cart
+              // products or their quantities.
+
+              setWholesalePrices(
+                validatedPrices
+              );
+
+              setPricesLoaded(true);
+
+              setPricesError("");
+
+              setLastUpdated(
+                new Date().toISOString()
+              );
+
+              return validatedPrices;
+
+            } catch (error) {
+              if (
+                mountedRef.current &&
+                requestRef.current ===
+                  currentRequest
+              ) {
+                // Keep all website and chatbot cart items.
+                //
+                // Only invalidate unavailable prices.
+
+                setWholesalePrices([]);
+
+                setPricesLoaded(false);
+
+                setLastUpdated(null);
+
+                setPricesError(
+                  timedOut
+                    ? "Price verification timed out. Please refresh and try again."
+                    : error?.message ||
+                      "Unable to retrieve current wholesale prices."
+                );
+              }
+
+              return null;
+
+            } finally {
+              window.clearTimeout(timeout);
+
+              if (
+                requestRef.current ===
+                currentRequest
+              ) {
+                requestRef.current = null;
+
+                if (mountedRef.current) {
+                  setPricesLoading(false);
+
+                  setPricesRefreshing(false);
+                }
+              }
+            }
+          };
+
+        currentRequest.promise =
+          runRequest();
+
+        return currentRequest.promise;
+      },
+      []
+    );
 
   // ===================================================
-  // AUTOMATIC PRICE REFRESH
+  // EXISTING AUTOMATIC PRICE REFRESH
   //
-  // 1. Retrieve prices when opening the cart.
-  // 2. Refresh every 10 seconds.
-  // 3. Refresh when returning to the browser tab.
-  // 4. Refresh when browser window receives focus.
+  // If the cart was empty and chatbot products are
+  // synchronized, hasCartItems changes to true.
   //
-  // Existing selected products and quantities
-  // remain unchanged.
+  // Current wholesale prices are then loaded.
+  //
+  // If an existing cart receives additional products,
+  // the updated cart automatically causes repricing.
   // ===================================================
 
   useEffect(() => {
-
     mountedRef.current = true;
 
     if (hasCartItems) {
-
       loadWholesalePrices({
         initial: true,
       });
 
     } else {
-
       setPricesLoading(false);
 
       setPricesRefreshing(false);
@@ -1326,17 +1677,17 @@ export default function Cart() {
       setLastUpdated(null);
 
       setCheckoutMessage("");
+
+      setShowClearConfirmation(false);
     }
 
     function refreshIfVisible() {
-
       if (
         hasCartItems &&
         !checkoutRef.current &&
         document.visibilityState ===
           "visible"
       ) {
-
         loadWholesalePrices();
       }
     }
@@ -1358,7 +1709,6 @@ export default function Cart() {
     );
 
     return () => {
-
       mountedRef.current = false;
 
       window.clearInterval(interval);
@@ -1374,70 +1724,64 @@ export default function Cart() {
       );
 
       if (requestRef.current) {
-
         requestRef.current.controller.abort();
 
         requestRef.current = null;
       }
     };
-
   }, [
     hasCartItems,
     loadWholesalePrices,
   ]);
 
   // ===================================================
-  // BUILD CART USING CURRENT WHOLESALE PRICES
+  // UPDATED BUILD CART WITH CURRENT WHOLESALE PRICES
   //
-  // This does not overwrite stored CartContext data.
+  // This derived view updates whenever CartContext
+  // receives new products, including chatbot products.
   //
-  // Each selected product/flavour is priced using
-  // the latest successful catalogue response.
+  // No product is filtered out because its image,
+  // name or current wholesale price is unavailable.
   // ===================================================
 
-  const pricedCart = useMemo(() => {
+  const pricedCart =
+    useMemo(() => {
+      return repriceCartItems(
+        cart,
 
-    return repriceCartItems(
+        pricesLoaded && !pricesError
+          ? wholesalePrices
+          : []
+      );
+    }, [
       cart,
-
-      pricesLoaded && !pricesError
-        ? wholesalePrices
-        : []
-    );
-
-  }, [
-    cart,
-    wholesalePrices,
-    pricesLoaded,
-    pricesError,
-  ]);
+      wholesalePrices,
+      pricesLoaded,
+      pricesError,
+    ]);
 
   // ===================================================
-  // DETECT UPDATED PRICES
+  // EXISTING DETECT UPDATED PRICES
   // ===================================================
 
   const changedPriceItems =
     useMemo(() => {
-
       return pricedCart.filter(
         (item) =>
           item.priceChanged
       );
-
     }, [pricedCart]);
 
   // ===================================================
-  // DETECT MISSING OR INVALID PRICES
+  // EXISTING DETECT UNAVAILABLE PRICES
   // ===================================================
 
   const unavailablePriceItems =
     useMemo(() => {
-
       return pricedCart.filter(
         (item) =>
           !item.priceAvailable
       );
-
     }, [pricedCart]);
 
   const allPricesAvailable =
@@ -1446,17 +1790,11 @@ export default function Cart() {
     unavailablePriceItems.length === 0;
 
   // ===================================================
-  // CURRENT CART SUBTOTAL
-  //
-  // Do not use the original stored cartTotal
-  // because it may contain previous selling prices.
-  //
-  // Only current PostgreSQL wholesale prices are used.
+  // EXISTING CURRENT WHOLESALE CART SUBTOTAL
   // ===================================================
 
   const currentCartTotal =
     useMemo(() => {
-
       if (!allPricesAvailable) {
         return null;
       }
@@ -1464,27 +1802,20 @@ export default function Cart() {
       return calculateCurrentCartTotal(
         pricedCart
       );
-
     }, [
       pricedCart,
       allPricesAvailable,
     ]);
 
   // ===================================================
-  // ORIGINAL CART TOTAL
-  //
-  // Used only to display the effect of price changes.
-  //
-  // Not used as the current checkout amount.
+  // EXISTING ORIGINAL SAVED CART TOTAL
   // ===================================================
 
   const originalCartTotal =
     useMemo(() => {
-
       let totalCents = 0;
 
       for (const item of pricedCart) {
-
         const lineTotalCents =
           calculateLineTotalCents(
             item.originalPrice,
@@ -1500,90 +1831,98 @@ export default function Cart() {
           return null;
         }
 
-        totalCents += lineTotalCents;
+        totalCents +=
+          lineTotalCents;
       }
 
       return totalCents / 100;
-
     }, [pricedCart]);
 
   // ===================================================
-  // PRICE DIFFERENCE
+  // EXISTING PRICE DIFFERENCE
   // ===================================================
 
   const totalPriceDifference =
     currentCartTotal !== null &&
     originalCartTotal !== null
-
-      ? Math.round(
-          (
-            currentCartTotal -
-            originalCartTotal
-          ) * 100
+      ? (
+          Math.round(
+            currentCartTotal * 100
+          ) -
+          Math.round(
+            originalCartTotal * 100
+          )
         ) / 100
-
       : null;
 
   // ===================================================
   // EXISTING WHOLESALE MINIMUM VALIDATION
   //
-  // Minimum 5 units per product/flavour combination.
+  // Five units per product/flavour combination.
+  //
+  // Applies to both normal and chatbot products.
   // ===================================================
 
-  const belowMinimum = cart.filter(
-    (item) =>
-      Number(item.quantity) <
-      WHOLESALE_MINIMUM
-  );
+  const belowMinimum =
+    cart.filter(
+      (item) =>
+        Number(item.quantity) <
+        WHOLESALE_MINIMUM
+    );
 
   const minimumsMet =
     belowMinimum.length === 0;
 
-  const validQuantities = cart.every(
-    (item) =>
-      Number.isSafeInteger(
-        Number(item.quantity)
-      ) &&
-      Number(item.quantity) > 0
-  );
+  // ===================================================
+  // EXISTING QUANTITY VALIDATION
+  // ===================================================
+
+  const validQuantities =
+    cart.every((item) => {
+      const quantity =
+        normalizeQuantity(
+          item.quantity
+        );
+
+      return (
+        quantity !== null &&
+        quantity > 0
+      );
+    });
+
+  const validTotalQuantity =
+    Number.isSafeInteger(cartCount) &&
+    cartCount > 0;
 
   // ===================================================
-  // CHECKOUT VALIDATION
-  //
-  // Prevent checkout when:
-  //
-  // - Cart is empty.
-  // - Wholesale minimum is not met.
-  // - Current prices are unavailable.
-  // - Prices are being verified.
-  // - Cart contains invalid quantities.
-  // - Total cannot be calculated safely.
+  // EXISTING CHECKOUT VALIDATION
   // ===================================================
 
   const canCheckout =
     hasCartItems &&
     validQuantities &&
-    (!isWholesale || minimumsMet) &&
+    validTotalQuantity &&
+    (
+      !showWholesaleMinimum ||
+      minimumsMet
+    ) &&
     !pricesLoading &&
     !pricesRefreshing &&
     !checkoutChecking &&
+    !showClearConfirmation &&
     allPricesAvailable &&
     currentCartTotal !== null;
 
   // ===================================================
-  // VERIFY PRICES BEFORE CHECKOUT
+  // EXISTING VERIFY PRICES BEFORE CHECKOUT
   //
-  // Obtain current prices immediately before
-  // navigating to the checkout page.
+  // No distinction between products added normally
+  // and products transferred from the chatbot.
   //
-  // If prices change during verification,
-  // allow the customer to review the new total.
-  //
-  // Existing login and checkout routes preserved.
+  // No order is created in Cart.jsx.
   // ===================================================
 
   async function handleCheckout() {
-
     if (
       !canCheckout ||
       checkoutRef.current
@@ -1597,8 +1936,7 @@ export default function Cart() {
 
     setCheckoutChecking(true);
 
-    // Preserve the currently reviewed prices
-    // and selected product/flavour quantities.
+    // Save the reviewed cart contents and prices.
 
     const reviewedPriceSnapshot =
       priceSnapshot(pricedCart);
@@ -1607,6 +1945,9 @@ export default function Cart() {
       cartContentSnapshot(cart);
 
     try {
+      // =============================================
+      // FRESH PRICE VERIFICATION
+      // =============================================
 
       const latestPrices =
         await loadWholesalePrices({
@@ -1618,7 +1959,6 @@ export default function Cart() {
       }
 
       if (!latestPrices) {
-
         setCheckoutMessage(
           "Unable to verify current prices. " +
           "Please refresh and try again."
@@ -1627,8 +1967,12 @@ export default function Cart() {
         return;
       }
 
-      // Verify cart contents have not changed
-      // unexpectedly during price verification.
+      // =============================================
+      // VERIFY CART CONTENTS HAVE NOT CHANGED
+      //
+      // Detect changes made through the website
+      // or chatbot during price verification.
+      // =============================================
 
       const currentCart =
         latestCartRef.current;
@@ -1637,7 +1981,6 @@ export default function Cart() {
         cartContentSnapshot(currentCart) !==
         reviewedCartSnapshot
       ) {
-
         setCheckoutMessage(
           "Your cart has changed. " +
           "Please review your selected products " +
@@ -1647,10 +1990,15 @@ export default function Cart() {
         return;
       }
 
-      const latestCart = repriceCartItems(
-        currentCart,
-        latestPrices
-      );
+      // =============================================
+      // BUILD CURRENT VERIFIED CART
+      // =============================================
+
+      const latestCart =
+        repriceCartItems(
+          currentCart,
+          latestPrices
+        );
 
       if (
         latestCart.length === 0 ||
@@ -1659,7 +2007,6 @@ export default function Cart() {
             !item.priceAvailable
         )
       ) {
-
         setCheckoutMessage(
           "One or more products no longer have " +
           "an available wholesale price."
@@ -1668,7 +2015,9 @@ export default function Cart() {
         return;
       }
 
-      // Verify the new total can be calculated safely.
+      // =============================================
+      // VERIFY CURRENT CART TOTAL
+      // =============================================
 
       const latestTotal =
         calculateCurrentCartTotal(
@@ -1676,7 +2025,6 @@ export default function Cart() {
         );
 
       if (latestTotal === null) {
-
         setCheckoutMessage(
           "The current cart total could not " +
           "be calculated safely. " +
@@ -1687,12 +2035,7 @@ export default function Cart() {
       }
 
       // =============================================
-      // COMPARE EACH PRODUCT / FLAVOUR PRICE
-      //
-      // Different price changes could cancel
-      // each other and produce the same subtotal.
-      //
-      // Therefore, compare each selected item.
+      // VERIFY INDIVIDUAL PRICE CHANGES
       // =============================================
 
       const priceChangedDuringVerification =
@@ -1700,7 +2043,6 @@ export default function Cart() {
         reviewedPriceSnapshot;
 
       if (priceChangedDuringVerification) {
-
         setCheckoutMessage(
           "Wholesale prices have changed. " +
           "Please review your updated cart total " +
@@ -1711,46 +2053,61 @@ export default function Cart() {
       }
 
       // =============================================
-      // EXISTING LOGIN REDIRECTION
+      // RECHECK CURRENT QUANTITIES
+      // =============================================
+
+      let latestTotalQuantity = 0;
+
+      const latestQuantitiesValid =
+        currentCart.every((item) => {
+          const quantity =
+            normalizeQuantity(
+              item.quantity
+            );
+
+          if (
+            quantity === null ||
+            quantity < 1 ||
+            !Number.isSafeInteger(
+              latestTotalQuantity + quantity
+            )
+          ) {
+            return false;
+          }
+
+          latestTotalQuantity +=
+            quantity;
+
+          return true;
+        });
+
+      if (
+        !latestQuantitiesValid ||
+        latestTotalQuantity < 1
+      ) {
+        setCheckoutMessage(
+          "Your shopping cart contains an invalid " +
+          "product quantity."
+        );
+
+        return;
+      }
+
+      // =============================================
+      // RECHECK AUTHENTICATION AND MINIMUM QUANTITIES
       // =============================================
 
       const currentAuth =
         getStoredAuth();
 
-      if (!getAuthToken(currentAuth)) {
-
-        navigate("/login", {
-          state: {
-            message:
-              "Please sign in to continue with checkout.",
-
-            from: "/checkout",
-          },
-        });
-
-        return;
-      }
-
-      // Recheck the authenticated user role.
-
-      const currentRole = String(
-        currentAuth?.user?.role ||
-        currentAuth?.role ||
-        ""
-      )
-        .trim()
-        .toUpperCase()
-        .replace(/^ROLE_/, "");
-
       if (
-        currentRole === "WHOLESALE" &&
+        requiresWholesaleMinimum(currentAuth) &&
         currentCart.some(
           (item) =>
             Number(item.quantity) <
-              WHOLESALE_MINIMUM
+            WHOLESALE_MINIMUM
         )
       ) {
-
         setCheckoutMessage(
           `Each wholesale product/flavour must ` +
           `contain at least ${WHOLESALE_MINIMUM} units.`
@@ -1760,20 +2117,36 @@ export default function Cart() {
       }
 
       // =============================================
+      // EXISTING LOGIN REDIRECTION
+      // =============================================
+
+      if (!getAuthToken(currentAuth)) {
+        navigate("/login", {
+          state: {
+            message:
+              "Please sign in to continue with checkout.",
+
+            from:
+              "/checkout",
+          },
+        });
+
+        return;
+      }
+
+      // =============================================
       // EXISTING CHECKOUT ROUTE
       //
-      // Checkout.jsx must independently retrieve
-      // current prices before submitting an order.
+      // All selected products already exist in
+      // CartContext.
       //
-      // No historical invoices or orders are modified.
+      // No temporary selection transfer is needed.
       // =============================================
 
       navigate("/checkout");
 
     } catch (error) {
-
       if (mountedRef.current) {
-
         setCheckoutMessage(
           error?.message ||
           "Unable to continue to checkout."
@@ -1781,11 +2154,9 @@ export default function Cart() {
       }
 
     } finally {
-
       checkoutRef.current = false;
 
       if (mountedRef.current) {
-
         setCheckoutChecking(false);
       }
     }
@@ -1793,10 +2164,12 @@ export default function Cart() {
 
   // ===================================================
   // EXISTING CLEAR CART FUNCTION
+  //
+  // Clears all products in the website shopping cart,
+  // including products transferred from the chatbot.
   // ===================================================
 
   function handleClearCart() {
-
     if (checkoutRef.current) {
       return;
     }
@@ -1809,25 +2182,170 @@ export default function Cart() {
   }
 
   // ===================================================
-  // EXISTING QUANTITY UPDATE
+  // UPDATED QUANTITY UPDATE
+  //
+  // All changes use the existing CartContext API.
+  //
+  // CartContext remains responsible for preserving
+  // its internal chatbotQuantity tracking.
   // ===================================================
 
   function handleUpdateQuantity(
     id,
     quantity
   ) {
-
     if (checkoutRef.current) {
       return;
     }
 
-    if (!Number.isSafeInteger(Number(quantity))) {
+    const amount =
+      normalizeQuantity(quantity);
+
+    if (amount === null) {
       return;
     }
 
+    const existing =
+      pricedCart.find(
+        (item) =>
+          String(item.id) ===
+          String(id)
+      );
+
+    if (!existing) {
+      return;
+    }
+
+    // Preserve the existing removal behaviour.
+
+    if (amount <= 0) {
+      updateQuantity(
+        id,
+        amount
+      );
+
+      setCheckoutMessage("");
+
+      return;
+    }
+
+    // Validate current selling price if available.
+
+    if (
+      existing.currentPrice !== null &&
+      calculateLineTotalCents(
+        existing.currentPrice,
+        amount
+      ) === null
+    ) {
+      setCheckoutMessage(
+        "The selected quantity or product total is too large."
+      );
+
+      return;
+    }
+
+    // Verify combined current cart total.
+
+    if (allPricesAvailable) {
+      const updatedPricedCart =
+        pricedCart.map((item) => {
+          if (
+            String(item.id) !==
+            String(id)
+          ) {
+            return item;
+          }
+
+          const lineTotalCents =
+            calculateLineTotalCents(
+              item.currentPrice,
+              amount
+            );
+
+          return {
+            ...item,
+
+            quantity:
+              amount,
+
+            lineTotalCents,
+
+            priceAvailable:
+              lineTotalCents !== null,
+          };
+        });
+
+      if (
+        calculateCurrentCartTotal(
+          updatedPricedCart
+        ) === null
+      ) {
+        setCheckoutMessage(
+          "The selected quantities would produce an invalid cart total."
+        );
+
+        return;
+      }
+    }
+
+    // ===============================================
+    // VERIFY SAVED CART PRICES AND QUANTITIES
+    //
+    // Normal products and chatbot products may use
+    // either price or unitPrice.
+    // ===============================================
+
+    let nextSavedTotalCents = 0;
+
+    let nextQuantityTotal = 0;
+
+    for (const item of latestCartRef.current) {
+      const nextQuantity =
+        String(item.id) === String(id)
+          ? amount
+          : normalizeQuantity(item.quantity);
+
+      const savedPrice =
+        item.unitPrice ??
+        item.price;
+
+      const nextLineTotal =
+        calculateLineTotalCents(
+          savedPrice,
+          nextQuantity
+        );
+
+      if (
+        nextQuantity === null ||
+        nextQuantity < 1 ||
+        nextLineTotal === null ||
+        !Number.isSafeInteger(
+          nextQuantityTotal + nextQuantity
+        ) ||
+        !Number.isSafeInteger(
+          nextSavedTotalCents + nextLineTotal
+        )
+      ) {
+        setCheckoutMessage(
+          "The selected quantity or shopping cart total is too large."
+        );
+
+        return;
+      }
+
+      nextQuantityTotal +=
+        nextQuantity;
+
+      nextSavedTotalCents +=
+        nextLineTotal;
+    }
+
+    // Use CartContext to update the actual cart.
+
     updateQuantity(
       id,
-      quantity
+      amount
     );
 
     setCheckoutMessage("");
@@ -1838,7 +2356,6 @@ export default function Cart() {
   // ===================================================
 
   function handleRemoveFromCart(id) {
-
     if (checkoutRef.current) {
       return;
     }
@@ -1849,29 +2366,29 @@ export default function Cart() {
   }
 
   // ===================================================
-  // MANUAL REFRESH
+  // EXISTING MANUAL PRICE REFRESH
   // ===================================================
 
   function refreshWholesalePrices() {
-
     if (checkoutRef.current) {
       return;
     }
 
     setCheckoutMessage("");
 
-    loadWholesalePrices();
+    loadWholesalePrices({
+      forceFresh: true,
+    });
   }
 
   // ===================================================
-  // FORMAT LAST PRICE REFRESH TIME
+  // EXISTING LAST PRICE REFRESH TIME
   //
   // Sri Lanka timezone preserved.
   // ===================================================
 
   const lastUpdatedText =
     lastUpdated
-
       ? new Date(lastUpdated).toLocaleString(
           "en-LK",
           {
@@ -1884,38 +2401,52 @@ export default function Cart() {
             second: "2-digit",
           }
         )
-
       : "";
 
   // ===================================================
-  // MAIN RENDER
+  // MAIN CART RENDER
   //
-  // Existing page design preserved.
+  // Existing design, colours and layout preserved.
   // ===================================================
 
   return (
     <main className="min-h-screen bg-[#FFF9F3] text-[#17265B]">
 
-      {/* EXISTING PAGE HEADER */}
+      {/* =============================================
+          EXISTING PAGE HEADER
+          ============================================= */}
 
       <section className="bg-[#EAF0FF] px-6 py-16 text-center sm:py-20">
 
         <p className="text-sm font-bold uppercase tracking-[0.2em] text-[#3654FF]">
+
           Sathutu Sina Dairies
+
         </p>
 
         <h1 className="mt-4 font-serif text-5xl font-bold sm:text-6xl">
+
           My Cart
+
         </h1>
 
         <p className="mx-auto mt-5 max-w-2xl text-slate-600">
-          Your favourite ice cream products, ready for review.
-          Adjust quantities and continue when you are ready.
+
+          Review your selected ice cream products,
+          adjust quantities and confirm your
+          wholesale order before checkout.
+
         </p>
 
         <p className="mt-5 text-sm font-semibold text-[#3654FF]">
 
-          {cart.length} product/flavour combinations
+          {cart.length}
+
+          {" "}
+
+          {cart.length === 1
+            ? "product/flavour combination"
+            : "product/flavour combinations"}
 
           {" · "}
 
@@ -1925,13 +2456,15 @@ export default function Cart() {
 
       </section>
 
-      {/* MAIN CART CONTENT */}
+      {/* =============================================
+          EXISTING MAIN CART CONTENT
+          ============================================= */}
 
       <section className="mx-auto max-w-7xl px-5 py-12 sm:px-6 lg:py-16">
 
-        {cart.length === 0 ? (
+        {!hasCartItems ? (
 
-          /* EXISTING EMPTY CART */
+          /* EMPTY CART */
 
           <div className="rounded-3xl border border-[#E5E9F5] bg-white px-6 py-20 text-center shadow-sm">
 
@@ -1945,12 +2478,18 @@ export default function Cart() {
             </div>
 
             <h2 className="mt-8 font-serif text-3xl font-bold">
+
               Your Shopping Cart Is Empty
+
             </h2>
 
             <p className="mx-auto mt-4 max-w-md text-slate-500">
-              You haven't selected any ice cream products yet.
-              Explore our flavours and add your favourites.
+
+              You haven't selected any ice cream
+              products yet. Explore our flavours
+              and add your favourites directly
+              to your shopping cart.
+
             </p>
 
             <Link
@@ -1970,29 +2509,41 @@ export default function Cart() {
 
           <div className="space-y-8">
 
-            {/* EXISTING CART HEADING */}
+            {/* =======================================
+                EXISTING CART HEADING
+                ======================================= */}
 
             <div className="flex flex-wrap items-center justify-between gap-4">
 
               <div>
 
                 <h2 className="font-serif text-3xl font-bold">
+
                   Selected Products
+
                 </h2>
 
                 <p className="mt-2 text-sm text-slate-500">
-                  Review your products, flavours and quantities.
+
+                  Review your products, flavours
+                  and quantities.
+
                 </p>
 
               </div>
 
+              {/* CLEAR CART BUTTON */}
+
               <button
                 type="button"
+
                 onClick={() =>
                   setShowClearConfirmation(true)
                 }
+
                 disabled={checkoutChecking}
-                className="flex items-center gap-2 rounded-xl border border-red-200 px-4 py-3 text-sm font-semibold text-red-600 hover:bg-red-50 disabled:opacity-50"
+
+                className="flex items-center gap-2 rounded-xl border border-red-200 px-4 py-3 text-sm font-semibold text-red-600 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
               >
 
                 <Trash2 size={17} />
@@ -2003,7 +2554,9 @@ export default function Cart() {
 
             </div>
 
-            {/* CURRENT WHOLESALE PRICE STATUS */}
+            {/* =======================================
+                CURRENT WHOLESALE PRICE STATUS
+                ======================================= */}
 
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E5E9F5] bg-white p-4">
 
@@ -2035,7 +2588,9 @@ export default function Cart() {
                 ) : !pricesLoaded ? (
 
                   <p className="text-slate-500">
+
                     Waiting for wholesale prices...
+
                   </p>
 
                 ) : unavailablePriceItems.length > 0 ? (
@@ -2075,7 +2630,9 @@ export default function Cart() {
                     {pricesRefreshing && (
 
                       <p className="mt-1 text-xs text-[#3654FF]">
+
                         Checking for updated selling prices...
+
                       </p>
 
                     )}
@@ -2086,6 +2643,8 @@ export default function Cart() {
 
               </div>
 
+              {/* REFRESH PRICES */}
+
               <button
                 type="button"
                 onClick={refreshWholesalePrices}
@@ -2094,7 +2653,7 @@ export default function Cart() {
                   pricesRefreshing ||
                   checkoutChecking
                 }
-                className="inline-flex items-center gap-2 rounded-xl border border-blue-200 bg-[#EAF0FF] px-4 py-2.5 text-sm font-semibold text-[#3654FF] transition hover:bg-blue-100 disabled:opacity-50"
+                className="inline-flex items-center gap-2 rounded-xl border border-blue-200 bg-[#EAF0FF] px-4 py-2.5 text-sm font-semibold text-[#3654FF] transition hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-50"
               >
 
                 <RefreshCw
@@ -2115,7 +2674,9 @@ export default function Cart() {
 
             </div>
 
-            {/* PRICE API ERROR */}
+            {/* =======================================
+                EXISTING PRICE API ERROR
+                ======================================= */}
 
             {pricesError && (
 
@@ -2132,18 +2693,24 @@ export default function Cart() {
                 <div>
 
                   <p className="font-semibold">
+
                     Wholesale Prices Unavailable
+
                   </p>
 
                   <p className="mt-2 text-sm">
+
                     {pricesError}
+
                   </p>
 
                   <p className="mt-2 text-sm">
+
                     Your selected products and quantities
-                    have been preserved. Checkout is temporarily
-                    disabled until current selling prices
-                    can be verified.
+                    have been preserved. Checkout is
+                    temporarily disabled until current
+                    selling prices can be verified.
+
                   </p>
 
                 </div>
@@ -2152,7 +2719,9 @@ export default function Cart() {
 
             )}
 
-            {/* ADMIN PRICE CHANGE NOTIFICATION */}
+            {/* =======================================
+                EXISTING PRICE CHANGE NOTICE
+                ======================================= */}
 
             {!pricesLoading &&
               !pricesError &&
@@ -2172,24 +2741,30 @@ export default function Cart() {
                   <div>
 
                     <p className="font-semibold">
+
                       Wholesale Prices Have Been Updated
+
                     </p>
 
                     <p className="mt-2 text-sm">
 
                       The selling prices of{" "}
 
-                      {changedPriceItems.length} selected
-                      product/flavour combination(s) differ
-                      from their saved cart prices.
+                      {changedPriceItems.length}
+
+                      {" "}selected product/flavour
+                      combination(s) differ from
+                      their saved cart prices.
 
                     </p>
 
                     <p className="mt-2 text-sm">
-                      Your cart totals have been recalculated
-                      using the latest wholesale prices.
-                      Please review the updated amounts
-                      before continuing.
+
+                      Your displayed cart totals have
+                      been recalculated using the latest
+                      wholesale prices. Please review
+                      the updated amounts before continuing.
+
                     </p>
 
                   </div>
@@ -2198,7 +2773,9 @@ export default function Cart() {
 
               )}
 
-            {/* MISSING PRICE CONFIGURATION */}
+            {/* =======================================
+                EXISTING MISSING PRICE CONFIGURATION
+                ======================================= */}
 
             {!pricesLoading &&
               !pricesError &&
@@ -2220,32 +2797,41 @@ export default function Cart() {
                     <div>
 
                       <p className="font-semibold">
+
                         Some Products Cannot Be Priced
+
                       </p>
 
                       <p className="mt-2 text-sm">
-                        Refresh prices or remove the following
-                        unavailable products before checking out:
+
+                        Refresh prices or remove the
+                        following unavailable products
+                        before checking out:
+
                       </p>
 
-                      <div className="mt-3 space-y-1">
+                      <ul className="mt-3 list-disc space-y-1 pl-5">
 
                         {unavailablePriceItems.map(
                           (item) => (
 
-                            <p
+                            <li
                               key={item.id}
                               className="text-sm font-medium"
                             >
 
-                              • {item.name}
+                              {getProductDisplayName(item)}
 
-                            </p>
+                              {item.selectedFlavour
+                                ? ` - ${item.selectedFlavour}`
+                                : ""}
+
+                            </li>
 
                           )
                         )}
 
-                      </div>
+                      </ul>
 
                     </div>
 
@@ -2255,9 +2841,11 @@ export default function Cart() {
 
               )}
 
-            {/* EXISTING DESKTOP TABLE HEADINGS */}
+            {/* =======================================
+                EXISTING DESKTOP TABLE HEADINGS
+                ======================================= */}
 
-            <div className="hidden grid-cols-[minmax(0,1fr)_120px_150px_130px_36px] gap-4 px-5 text-xs font-bold uppercase tracking-wider text-slate-500 lg:grid">
+            <div className="hidden grid-cols-[minmax(0,1fr)_120px_180px_130px_36px] gap-4 px-5 text-xs font-bold uppercase tracking-wider text-slate-500 lg:grid">
 
               <span>
                 Product / Format
@@ -2279,7 +2867,15 @@ export default function Cart() {
 
             </div>
 
-            {/* CART ITEMS WITH CURRENT WHOLESALE PRICES */}
+            {/* =======================================
+                UPDATED CART PRODUCT LIST
+
+                All products are rendered directly
+                from the CartContext-derived view.
+
+                Normal website products and chatbot
+                products use the same CartItem.
+                ======================================= */}
 
             <div className="space-y-4">
 
@@ -2299,7 +2895,7 @@ export default function Cart() {
                   }
 
                   showWholesaleMinimum={
-                    isWholesale
+                    showWholesaleMinimum
                   }
 
                   pricesLoading={
@@ -2319,14 +2915,18 @@ export default function Cart() {
 
             </div>
 
-            {/* EXISTING WHOLESALE MINIMUM MESSAGE */}
+            {/* =======================================
+                EXISTING WHOLESALE MINIMUM MESSAGE
+                ======================================= */}
 
-            {isWholesale && (
+            {showWholesaleMinimum && (
 
               <div
                 className={`rounded-2xl border p-5 ${
                   minimumsMet
+
                     ? "border-green-200 bg-green-50"
+
                     : "border-amber-200 bg-amber-50"
                 }`}
               >
@@ -2340,12 +2940,20 @@ export default function Cart() {
                     <div>
 
                       <p className="font-semibold">
+
                         Wholesale Minimums Met
+
                       </p>
 
                       <p className="mt-1 text-sm">
-                        Every selected product/flavour has
-                        at least {WHOLESALE_MINIMUM} units.
+
+                        Every selected product/flavour
+                        has at least{" "}
+
+                        {WHOLESALE_MINIMUM}
+
+                        {" "}units.
+
                       </p>
 
                     </div>
@@ -2364,15 +2972,29 @@ export default function Cart() {
                     <div>
 
                       <p className="font-semibold">
+
                         Wholesale Minimum Not Met
+
                       </p>
 
                       <p className="mt-1 text-sm">
 
-                        {belowMinimum.length} product/flavour
-                        combination(s) contain fewer than{" "}
+                        {belowMinimum.length}
 
-                        {WHOLESALE_MINIMUM} units.
+                        {" "}product/flavour combination(s)
+                        contain fewer than{" "}
+
+                        {WHOLESALE_MINIMUM}
+
+                        {" "}units.
+
+                      </p>
+
+                      <p className="mt-2 text-sm">
+
+                        Increase the quantities of
+                        these products before
+                        proceeding to checkout.
 
                       </p>
 
@@ -2386,7 +3008,9 @@ export default function Cart() {
 
             )}
 
-            {/* EXISTING ORDER SUMMARY LAYOUT */}
+            {/* =======================================
+                EXISTING ORDER SUMMARY LAYOUT
+                ======================================= */}
 
             <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_380px]">
 
@@ -2404,77 +3028,119 @@ export default function Cart() {
                     />
 
                     <h3 className="font-bold">
+
                       Your Ice Cream Selection
+
                     </h3>
 
                   </div>
 
                   <p className="mt-3 text-sm leading-7 text-slate-600">
 
-                    You have selected {cartCount} units
-                    across {cart.length} different
-                    product/flavour combinations.
+                    You have selected{" "}
+
+                    {cartCount}
+
+                    {" "}units across{" "}
+
+                    {cart.length}
+
+                    {" "}different product/flavour
+                    combinations.
 
                   </p>
 
                   <p className="mt-3 text-xs leading-6 text-slate-500">
-                    Product prices are retrieved from the
-                    current wholesale price catalogue.
-                    Selling prices may change before an
-                    order is confirmed.
+
+                    Product prices are retrieved from
+                    the current wholesale price catalogue.
+
+                    Selling prices may change before
+                    an order is confirmed.
+
                   </p>
 
                   <p className="mt-2 text-xs leading-6 text-slate-500">
-                    Final pricing, availability, delivery
-                    charges and eligibility must be verified
-                    at checkout.
+
+                    Final pricing, availability,
+                    delivery charges and eligibility
+                    must be verified at checkout.
+
                   </p>
 
                 </div>
 
-                <Link
-                  to="/flavours"
-                  className="inline-flex items-center gap-3 font-semibold text-[#3654FF] hover:underline"
-                >
+                {/* CONTINUE SHOPPING LINK */}
 
-                  <ArrowLeft size={19} />
+                {checkoutChecking ? (
 
-                  Continue Shopping
+                  <span className="inline-flex items-center gap-3 font-semibold text-[#3654FF] opacity-50">
 
-                </Link>
+                    <ArrowLeft size={19} />
+
+                    Continue Shopping
+
+                  </span>
+
+                ) : (
+
+                  <Link
+                    to="/flavours"
+                    className="inline-flex items-center gap-3 font-semibold text-[#3654FF] hover:underline"
+                  >
+
+                    <ArrowLeft size={19} />
+
+                    Continue Shopping
+
+                  </Link>
+
+                )}
 
               </div>
 
-              {/* CURRENT TOTAL SUMMARY */}
+              {/* =====================================
+                  SINGLE CURRENT ORDER SUMMARY
+                  ===================================== */}
 
               <div className="h-fit rounded-3xl border border-[#E5E9F5] bg-white p-7 shadow-sm">
 
                 <h3 className="font-serif text-2xl font-bold">
+
                   Order Summary
+
                 </h3>
 
                 <div className="mt-7 space-y-5 text-sm">
 
-                  <div className="flex justify-between">
+                  <div className="flex justify-between gap-3">
 
                     <span className="text-slate-500">
+
                       Product / Flavour Entries
+
                     </span>
 
                     <strong>
+
                       {cart.length}
+
                     </strong>
 
                   </div>
 
-                  <div className="flex justify-between">
+                  <div className="flex justify-between gap-3">
 
                     <span className="text-slate-500">
+
                       Total Quantity
+
                     </span>
 
                     <strong>
+
                       {cartCount} units
+
                     </strong>
 
                   </div>
@@ -2492,7 +3158,9 @@ export default function Cart() {
                         <div className="flex justify-between gap-3">
 
                           <span className="text-slate-500">
+
                             Previous Subtotal
+
                           </span>
 
                           <span className="text-slate-400 line-through">
@@ -2508,15 +3176,21 @@ export default function Cart() {
                         <div className="flex justify-between gap-3">
 
                           <span className="text-slate-500">
+
                             Price Adjustment
+
                           </span>
 
                           <strong
                             className={
                               totalPriceDifference > 0
+
                                 ? "text-amber-700"
+
                                 : totalPriceDifference < 0
+
                                   ? "text-green-700"
+
                                   : "text-slate-600"
                             }
                           >
@@ -2545,14 +3219,20 @@ export default function Cart() {
 
                     )}
 
-                  <div className="flex justify-between">
+                  {/* DELIVERY INFORMATION */}
+
+                  <div className="flex justify-between gap-3">
 
                     <span className="text-slate-500">
+
                       Delivery
+
                     </span>
 
-                    <span>
+                    <span className="text-right">
+
                       Calculated at checkout
+
                     </span>
 
                   </div>
@@ -2562,10 +3242,15 @@ export default function Cart() {
                   <div className="flex items-center justify-between gap-3 border-t border-slate-200 pt-5">
 
                     <span className="text-lg font-bold">
+
                       Subtotal
+
                     </span>
 
-                    <strong className="text-2xl text-[#3654FF]">
+                    <strong
+                      className="break-words text-xl text-[#3654FF] sm:text-2xl"
+                      aria-live="polite"
+                    >
 
                       {pricesLoading
 
@@ -2585,7 +3270,7 @@ export default function Cart() {
 
                 </div>
 
-                {/* FINAL CHECKOUT VERIFICATION MESSAGE */}
+                {/* CHECKOUT VERIFICATION MESSAGE */}
 
                 {checkoutMessage && (
 
@@ -2605,7 +3290,9 @@ export default function Cart() {
 
                 )}
 
-                {/* EXISTING CHECKOUT BUTTON */}
+                {/* ===================================
+                    EXISTING PROCEED TO CHECKOUT
+                    =================================== */}
 
                 <button
                   type="button"
@@ -2655,30 +3342,72 @@ export default function Cart() {
 
                 </button>
 
+                {/* WHOLESALE MINIMUM CHECKOUT MESSAGE */}
+
+                {showWholesaleMinimum &&
+                  !minimumsMet && (
+
+                    <p className="mt-3 text-center text-xs font-medium text-amber-700">
+
+                      Each product/flavour requires
+                      at least {WHOLESALE_MINIMUM} units
+                      before checkout.
+
+                    </p>
+
+                  )}
+
+                {/* INVALID QUANTITY MESSAGE */}
+
+                {(
+                  !validQuantities ||
+                  !validTotalQuantity
+                ) && (
+
+                  <p className="mt-3 text-center text-xs font-medium text-red-600">
+
+                    Review your selected product
+                    quantities before checkout.
+
+                  </p>
+
+                )}
+
+                {/* UNAVAILABLE PRICE MESSAGE */}
+
                 {!pricesLoading &&
                   !allPricesAvailable && (
 
                     <p className="mt-3 text-center text-xs font-medium text-red-600">
+
                       Current prices must be available
                       before proceeding to checkout.
+
                     </p>
 
                   )}
+
+                {/* INVALID TOTAL MESSAGE */}
 
                 {!pricesLoading &&
                   allPricesAvailable &&
                   currentCartTotal === null && (
 
                     <p className="mt-3 text-center text-xs font-medium text-red-600">
+
                       The cart total is invalid.
+
                       Review the selected quantities.
+
                     </p>
 
                   )}
 
                 <p className="mt-4 text-center text-xs leading-5 text-slate-400">
+
                   Checkout will confirm the final amount
                   before an order is placed.
+
                 </p>
 
               </div>
@@ -2691,7 +3420,9 @@ export default function Cart() {
 
       </section>
 
-      {/* EXISTING CLEAR CART CONFIRMATION */}
+      {/* =============================================
+          EXISTING CLEAR CART CONFIRMATION
+          ============================================= */}
 
       {showClearConfirmation && (
 
@@ -2708,15 +3439,21 @@ export default function Cart() {
               id="clear-cart-title"
               className="text-2xl font-bold text-[#17265B]"
             >
+
               Clear Shopping Cart?
+
             </h3>
 
             <p className="mt-3 text-slate-500">
+
               This will remove all selected ice cream
               products and flavours from your cart.
+
             </p>
 
             <div className="mt-7 flex justify-end gap-3">
+
+              {/* CANCEL BUTTON */}
 
               <button
                 type="button"
@@ -2730,11 +3467,13 @@ export default function Cart() {
 
               </button>
 
+              {/* CONFIRM CLEAR CART */}
+
               <button
                 type="button"
                 onClick={handleClearCart}
                 disabled={checkoutChecking}
-                className="rounded-xl bg-red-600 px-5 py-3 font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+                className="rounded-xl bg-red-600 px-5 py-3 font-semibold text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
               >
 
                 Clear Cart

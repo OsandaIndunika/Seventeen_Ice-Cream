@@ -15,12 +15,8 @@ import {
 // =========================================================
 // WHOLESALE BUSINESS BENEFITS
 //
-// UPDATED:
-//
 // All decorative colours follow the existing
 // Seventeen Ice Cream brand colour palette.
-//
-// Pink, green and orange accents removed.
 //
 // Existing titles, descriptions and icons
 // remain unchanged.
@@ -87,6 +83,7 @@ const wholesaleBenefits = [
 // Existing display information only.
 //
 // Does not contain hardcoded selling prices.
+// No product quantities are selected here.
 // =========================================================
 
 const productCategories = [
@@ -105,6 +102,34 @@ const productCategories = [
 ];
 
 // =========================================================
+// NEW: WHOLESALE NAVIGATION CONFIGURATION
+//
+// /flavours
+//
+// Dedicated product selection and ordering page.
+//
+// Includes:
+//
+// - Product collection.
+// - Admin-approved wholesale prices.
+// - Flavour selection.
+// - Quantity selection.
+// - Order Summary.
+// - Wholesale Checkout.
+// - Shopping cart continuation.
+//
+// /wholesale
+//
+// Existing wholesale information page.
+//
+// Both existing application routes are preserved.
+// =========================================================
+
+const WHOLESALE_ORDER_ROUTE = "/flavours";
+
+const WHOLESALE_INFORMATION_ROUTE = "/wholesale";
+
+// =========================================================
 // WHOLESALE BUSINESS SECTION
 //
 // BRAND COLOUR PALETTE:
@@ -117,17 +142,27 @@ const productCategories = [
 // Cream:      #FFF9F3
 // White:      #FFFFFF
 //
-// Existing navigation routes:
+// UPDATED HOMEPAGE RESPONSIBILITY:
 //
-// /wholesale
-// /flavours
+// This section is a marketing and promotional
+// component for Seventeen Ice Cream.
 //
-// All price management and ordering functionality
-// remain in the existing application.
+// Customers explore wholesale opportunities here
+// and navigate to the Flavours page when they
+// want to select products or place orders.
 //
-// No direct API requests are made here.
+// No direct API requests.
+// No price calculations.
+// No quantity selection.
+// No shopping cart modifications.
+// No order creation.
+// No checkout processing.
+// No database modifications.
 //
-// Only decorative colour styling has changed.
+// All ordering functionality remains in Shop.jsx,
+// Cart.jsx and Checkout.jsx.
+//
+// Existing design and functionality preserved.
 // =========================================================
 
 export default function WholesaleBusinessSection() {
@@ -135,35 +170,23 @@ export default function WholesaleBusinessSection() {
   return (
 
     <section
-
       id="wholesale-business"
-
       aria-labelledby="wholesale-business-heading"
-
       className="relative overflow-hidden bg-[#FFF9F3] px-5 py-16 sm:px-6 lg:px-10 lg:py-24"
-
     >
 
       {/* ============================================= */}
-      {/* UPDATED DECORATIVE BACKGROUND */}
+      {/* EXISTING DECORATIVE BACKGROUND */}
       {/* ============================================= */}
 
-      {/* Pink background replaced with soft blue. */}
-
       <div
-
         aria-hidden="true"
-
         className="pointer-events-none absolute -left-36 top-20 h-80 w-80 rounded-full bg-[#DCE6FF]/40 blur-3xl"
-
       />
 
       <div
-
         aria-hidden="true"
-
         className="pointer-events-none absolute -right-36 bottom-0 h-96 w-96 rounded-full bg-[#DCE6FF]/50 blur-3xl"
-
       />
 
       <div className="relative mx-auto grid max-w-7xl items-center gap-14 lg:grid-cols-2 lg:gap-20">
@@ -175,25 +198,17 @@ export default function WholesaleBusinessSection() {
         <div className="relative mx-auto w-full max-w-xl">
 
           {/* =========================================== */}
-          {/* UPDATED BACKGROUND DECORATIONS */}
+          {/* EXISTING BACKGROUND DECORATIONS */}
           {/* =========================================== */}
 
           <div
-
             aria-hidden="true"
-
             className="absolute -left-5 -top-5 h-40 w-40 rounded-full bg-[#DCE6FF]"
-
           />
 
-          {/* Previous pink circle replaced with blue. */}
-
           <div
-
             aria-hidden="true"
-
             className="absolute -bottom-6 -right-5 h-48 w-48 rounded-full bg-[#C8D7FF]"
-
           />
 
           {/* =========================================== */}
@@ -203,17 +218,11 @@ export default function WholesaleBusinessSection() {
           <div className="group relative overflow-hidden rounded-[32px] border-[6px] border-white bg-white shadow-[0_20px_50px_rgba(23,38,91,0.12)]">
 
             <img
-
               src="https://images.unsplash.com/photo-1560008581-09826d1de69e?w=1100&auto=format&fit=crop&q=85"
-
               alt="Ice cream product collection for wholesale customers"
-
               loading="lazy"
-
               decoding="async"
-
               className="h-[350px] w-full object-cover transition duration-700 group-hover:scale-105 sm:h-[440px] lg:h-[510px]"
-
             />
 
             {/* EXISTING IMAGE OVERLAY */}
@@ -249,7 +258,7 @@ export default function WholesaleBusinessSection() {
           </div>
 
           {/* =========================================== */}
-          {/* FLOATING WHOLESALE PARTNERSHIP CARD */}
+          {/* EXISTING FLOATING WHOLESALE PARTNERSHIP CARD */}
           {/* =========================================== */}
 
           <div className="absolute -left-3 top-7 flex items-center gap-3 rounded-2xl border border-white bg-white p-4 shadow-xl sm:-left-7 sm:p-5">
@@ -279,14 +288,12 @@ export default function WholesaleBusinessSection() {
           </div>
 
           {/* =========================================== */}
-          {/* UPDATED PRODUCT CATEGORY CARD */}
+          {/* EXISTING PRODUCT CATEGORY CARD */}
           {/* =========================================== */}
 
           <div className="relative -mt-4 ml-auto mr-2 w-[92%] rounded-[24px] border border-[#E5EAF5] bg-white p-5 shadow-xl sm:mr-5 sm:w-[86%] sm:p-6">
 
             <div className="flex items-center gap-3">
-
-              {/* Pink shopping icon replaced with blue. */}
 
               <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#EAF0FF] text-[#3654FF]">
 
@@ -321,21 +328,13 @@ export default function WholesaleBusinessSection() {
               {productCategories.map((category) => (
 
                 <div
-
                   key={category}
-
                   className="flex items-center gap-2 text-xs font-medium text-[#596680]"
-
                 >
 
-                  {/* Green decorative checkmark replaced with blue. */}
-
                   <CheckCircle2
-
                     size={15}
-
                     className="shrink-0 text-[#3654FF]"
-
                   />
 
                   <span>
@@ -350,26 +349,31 @@ export default function WholesaleBusinessSection() {
 
             </div>
 
-            {/* ========================================= */}
-            {/* EXISTING START SHOPPING BUTTON */}
-            {/* ========================================= */}
+            {/* =========================================
+                UPDATED START SHOPPING BUTTON
+
+                Navigation:
+
+                /flavours
+
+                Customers browse products, choose
+                flavours and quantities, and review
+                the Order Summary on that page.
+
+                No cart changes are performed here.
+                ========================================= */}
 
             <Link
-
-              to="/flavours"
-
+              to={WHOLESALE_ORDER_ROUTE}
+              aria-label="Start shopping our ice cream flavours"
               className="group mt-6 flex w-full items-center justify-center gap-2 rounded-full bg-[#EDF1FF] px-5 py-3 text-sm font-bold text-[#3654FF] transition hover:bg-[#3654FF] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3654FF]"
-
             >
 
               Start Shopping
 
               <ArrowRight
-
                 size={17}
-
                 className="transition-transform group-hover:translate-x-1"
-
               />
 
             </Link>
@@ -391,11 +395,8 @@ export default function WholesaleBusinessSection() {
           <div className="inline-flex items-center gap-2 rounded-full bg-[#EDF1FF] px-4 py-2">
 
             <Sparkles
-
               size={15}
-
               className="text-[#3654FF]"
-
             />
 
             <span className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-[#3654FF] sm:text-xs">
@@ -411,11 +412,8 @@ export default function WholesaleBusinessSection() {
           {/* =========================================== */}
 
           <h2
-
             id="wholesale-business-heading"
-
             className="mt-6 font-serif text-4xl leading-[1.12] text-[#17265B] sm:text-5xl lg:text-[54px]"
-
           >
 
             Let's grow a
@@ -445,7 +443,7 @@ export default function WholesaleBusinessSection() {
           </p>
 
           {/* =========================================== */}
-          {/* UPDATED WHOLESALE BENEFIT CARDS */}
+          {/* EXISTING WHOLESALE BENEFIT CARDS */}
           {/* =========================================== */}
 
           <div className="mt-8 space-y-3">
@@ -458,11 +456,8 @@ export default function WholesaleBusinessSection() {
               return (
 
                 <div
-
                   key={benefit.title}
-
                   className="group flex items-start gap-4 rounded-2xl border border-[#E5EAF5] bg-white/80 p-4 shadow-sm transition duration-300 hover:-translate-y-1 hover:border-[#CBD5FF] hover:bg-white hover:shadow-lg sm:p-5"
-
                 >
 
                   {/* ===================================== */}
@@ -470,17 +465,12 @@ export default function WholesaleBusinessSection() {
                   {/* ===================================== */}
 
                   <div
-
                     className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl transition duration-300 group-hover:scale-110 ${benefit.background} ${benefit.color}`}
-
                   >
 
                     <Icon
-
                       size={24}
-
                       strokeWidth={1.8}
-
                     />
 
                   </div>
@@ -512,45 +502,62 @@ export default function WholesaleBusinessSection() {
 
           </div>
 
-          {/* =========================================== */}
-          {/* EXISTING WHOLESALE ACTION BUTTONS */}
-          {/* =========================================== */}
+          {/* ===========================================
+              UPDATED WHOLESALE ACTION BUTTONS
+
+              PRIMARY BUTTON:
+
+              Explore Products -> /flavours
+
+              Customers can browse the collection,
+              view approved wholesale prices, select
+              quantities and continue to checkout.
+
+              SECONDARY BUTTON:
+
+              Learn About Wholesale -> /wholesale
+
+              Existing wholesale information page
+              remains available.
+
+              Existing button styles are preserved.
+              =========================================== */}
 
           <div className="mt-8 flex flex-wrap items-center gap-4">
 
-            {/* LEARN ABOUT WHOLESALE */}
+            {/* =========================================
+                PRIMARY PRODUCT EXPLORATION BUTTON
+
+                Updated to prioritize the Flavours page.
+                ========================================= */}
 
             <Link
-
-              to="/wholesale"
-
+              to={WHOLESALE_ORDER_ROUTE}
+              aria-label="Explore products and start wholesale ordering"
               className="group inline-flex items-center justify-center gap-3 rounded-full bg-[#3654FF] px-7 py-4 text-sm font-bold text-white shadow-[0_10px_25px_rgba(54,84,255,0.2)] transition duration-300 hover:-translate-y-1 hover:bg-[#2845E5] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3654FF] focus-visible:ring-offset-2"
-
             >
 
-              Learn About Wholesale
+              Explore Products
 
               <ArrowRight
-
                 size={18}
-
                 className="transition-transform group-hover:translate-x-1"
-
               />
 
             </Link>
 
-            {/* EXPLORE PRODUCTS */}
+            {/* =========================================
+                SECONDARY WHOLESALE INFORMATION BUTTON
+
+                Existing /wholesale route preserved.
+                ========================================= */}
 
             <Link
-
-              to="/flavours"
-
-              className="inline-flex items-center gap-2 rounded-full border border-[#3654FF]/30 px-6 py-4 text-sm font-bold text-[#3654FF] transition hover:border-[#3654FF] hover:bg-[#EDF1FF]"
-
+              to={WHOLESALE_INFORMATION_ROUTE}
+              className="inline-flex items-center gap-2 rounded-full border border-[#3654FF]/30 px-6 py-4 text-sm font-bold text-[#3654FF] transition hover:border-[#3654FF] hover:bg-[#EDF1FF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#3654FF]"
             >
 
-              Explore Products
+              Learn About Wholesale
 
             </Link>
 
@@ -563,11 +570,8 @@ export default function WholesaleBusinessSection() {
           <div className="mt-6 flex items-center gap-2 text-xs font-medium text-[#71809C]">
 
             <Handshake
-
               size={17}
-
-              className="text-[#3654FF]"
-
+              className="shrink-0 text-[#3654FF]"
             />
 
             Building sweeter business relationships.

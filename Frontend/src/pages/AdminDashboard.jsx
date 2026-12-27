@@ -21,6 +21,7 @@ import {
   Snowflake,
   ChartNoAxesCombined,
   MapPin,
+  Store,
 } from "lucide-react";
 
 // ==========================================
@@ -93,13 +94,9 @@ import FactoryManagerCoolroomStock from
   "../components/FactoryManagerCoolroomStock";
 
 // ==========================================
-// UPDATED ADMIN SALES MONITORING
+// EXISTING ADMIN SALES MONITORING
 //
-// Main component:
-//
-// AdminSalesMonitoring.jsx
-//
-// Existing functionality:
+// Supports:
 //
 // - Recorded sales summaries.
 // - Confirmed customer cash collections.
@@ -110,7 +107,7 @@ import FactoryManagerCoolroomStock from
 // - Recent cash collection records.
 // - Historical financial reporting.
 //
-// NEW DAILY CASH SETTLEMENT FUNCTIONALITY:
+// DAILY CASH SETTLEMENT:
 //
 // - Physical cash received by Admin.
 // - Outstanding cash reconciliation.
@@ -125,44 +122,6 @@ import FactoryManagerCoolroomStock from
 // - Individual settlement receipt details.
 // - Audited settlement reversals.
 // - Original request UUID recovery.
-//
-// Supporting components:
-//
-// AdminCashSettlement.jsx
-// CashSettlementSummary.jsx
-// CashSettlementTable.jsx
-// CashSettlementModal.jsx
-// CashSettlementHistory.jsx
-// CashSettlementDetails.jsx
-//
-// Supporting API:
-//
-// adminCashSettlementApi.js
-//
-// Supporting hook:
-//
-// useAdminCashSettlement.js
-//
-// Backend:
-//
-// AdminCashSettlementDto.java
-// AdminCashSettlementRepository.java
-// AdminCashSettlementService.java
-// AdminCashSettlementController.java
-//
-// Protected APIs:
-//
-// /api/admin/sales-monitoring/**
-// /api/admin/cash-settlements/**
-//
-// Authorized role:
-//
-// ADMIN
-//
-// Database tables:
-//
-// public.daily_cash_settlements
-// public.cash_settlement_items
 //
 // IMPORTANT:
 //
@@ -184,10 +143,6 @@ import AdminSalesMonitoring from
 
 // ==========================================
 // EXISTING ADMIN LIVE VEHICLE TRACKING
-//
-// Main component:
-//
-// AdminVehicleTracking.jsx
 //
 // Protected API:
 //
@@ -217,6 +172,113 @@ import AdminSalesMonitoring from
 
 import AdminVehicleTracking from
   "../components/AdminVehicleTracking";
+
+// ==========================================
+// NEW: ADMIN CUSTOMER PURCHASE MANAGEMENT
+//
+// Main component:
+//
+// AdminCustomerPurchases.jsx
+//
+// Supporting frontend components:
+//
+// CustomerPurchaseSummary.jsx
+// CustomerPurchaseFilters.jsx
+// CustomerPurchaseTable.jsx
+// CustomerPurchaseHistory.jsx
+// CustomerPurchaseDetails.jsx
+//
+// Supporting API:
+//
+// adminCustomerPurchaseApi.js
+//
+// Supporting hook:
+//
+// useAdminCustomerPurchases.js
+//
+// Backend:
+//
+// AdminCustomerPurchaseDto.java
+// AdminCustomerPurchaseRepository.java
+// AdminCustomerPurchaseService.java
+// AdminCustomerPurchaseController.java
+//
+// Protected API:
+//
+// /api/admin/customer-purchases/**
+//
+// Authorized role:
+//
+// ADMIN
+//
+// PURCHASE SOURCES:
+//
+// WHOLESALE
+// Online wholesale customer purchases.
+//
+// SALES_MANAGER
+// Customer shops supplied through direct sales.
+//
+// SUPPORTED FUNCTIONALITY:
+//
+// - Customer shop information.
+// - Registered wholesale customers.
+// - Direct sales customer shops.
+// - Shop contact information.
+// - Shop addresses.
+// - Recorded purchase counts.
+// - Original purchase values.
+// - Purchase source filtering.
+// - Customer searching.
+// - Purchase date filtering.
+// - Individual shop purchase histories.
+// - Original invoice details.
+// - Purchased products.
+// - Product sizes and flavours.
+// - Original purchased quantities.
+// - Original unit prices.
+// - Original line totals.
+// - Payment methods.
+// - Recorded payment statuses.
+// - Wholesale delivery information.
+// - Historical vehicle stock deduction records.
+// - Original production batch numbers.
+// - Multiple batch allocations per item.
+// - Batch-wise allocated quantities.
+// - Batch traceability status.
+//
+// HISTORICAL BATCH TRACEABILITY:
+//
+// SALES_MANAGER:
+//
+// Original allocations are retrieved from
+// public.sales_bill_batch_allocations.
+//
+// WHOLESALE:
+//
+// Original vehicle stock deduction records are
+// retrieved from:
+//
+// public.vehicle_order_stock_deductions
+//
+// Stock deduction records alone do not identify
+// the original production batch numbers.
+//
+// Missing historical batch allocations remain
+// Not Recorded.
+//
+// Current stock is never used to guess previous
+// customer purchase batch numbers.
+//
+// All operations are read-only.
+//
+// Existing orders, invoices, payments,
+// production batches and physical stock
+// remain unchanged.
+// ==========================================
+
+import AdminCustomerPurchases from
+  "../components/admin/customer-purchases/AdminCustomerPurchases";
 
 // ==========================================
 // SEVENTEEN ICE CREAM THEME
@@ -256,13 +318,18 @@ const primaryButton =
   "disabled:cursor-not-allowed disabled:opacity-50";
 
 // ==========================================
-// EXISTING ADMIN MENU
+// ADMIN MENU
 //
 // All existing menu items retain their
-// original ordering.
+// original relative ordering.
 //
-// Daily Cash Settlement is available under
-// the existing Sales Monitoring menu.
+// NEW:
+//
+// Customer Purchases is added below
+// Live Vehicle Tracking.
+//
+// Daily Cash Settlement remains available
+// under the existing Sales Monitoring menu.
 //
 // No duplicate settlement menu is added.
 //
@@ -309,7 +376,7 @@ const menuItems = [
   },
 
   // ========================================
-  // UPDATED ADMIN SALES MONITORING
+  // EXISTING ADMIN SALES MONITORING
   //
   // Includes Daily Cash Settlement.
   // ========================================
@@ -326,6 +393,25 @@ const menuItems = [
   {
     label: "Live Vehicle Tracking",
     icon: MapPin,
+  },
+
+  // ========================================
+  // NEW: CUSTOMER PURCHASES
+  //
+  // Online wholesale customer shops.
+  //
+  // Sales Manager direct sales shops.
+  //
+  // Customer purchase histories.
+  //
+  // Individual purchase details.
+  //
+  // Historical production batch allocations.
+  // ========================================
+
+  {
+    label: "Customer Purchases",
+    icon: Store,
   },
 
   // ========================================
@@ -389,11 +475,17 @@ const menuItems = [
 //    - Cash Handover Management.
 //    - Settlement History.
 // 6. Live Vehicle Tracking.
-// 7. Raw Materials.
-// 8. Bank Transfer Payments.
-// 9. Cheque Payments.
-// 10. Direct Sales Payments.
-// 11. Salary Allocations.
+// 7. Customer Purchases.
+//    - Online wholesale customers.
+//    - Sales Manager customers.
+//    - Customer purchase histories.
+//    - Individual purchase details.
+//    - Production batch traceability.
+// 8. Raw Materials.
+// 9. Bank Transfer Payments.
+// 10. Cheque Payments.
+// 11. Direct Sales Payments.
+// 12. Salary Allocations.
 //
 // All database operations remain delegated
 // to the relevant management components
@@ -521,12 +613,11 @@ export default function AdminDashboard({
     }
 
     // ======================================
-    // UPDATED SALES MONITORING DESCRIPTION
+    // EXISTING SALES MONITORING DESCRIPTION
     //
     // Existing financial monitoring preserved.
     //
-    // Includes the new physical cash
-    // settlement functionality.
+    // Includes physical cash settlement.
     // ======================================
 
     if (
@@ -557,6 +648,23 @@ export default function AdminDashboard({
         "view animated vehicle movement and observed " +
         "delivery routes on an interactive map, inspect " +
         "GPS tracking status and follow individual vehicles."
+      );
+    }
+
+    // ======================================
+    // NEW: CUSTOMER PURCHASES
+    // ======================================
+
+    if (
+      activeMenu === "Customer Purchases"
+    ) {
+
+      return (
+        "View online wholesale customers and Sales " +
+        "Manager customer shops, search purchase " +
+        "records, inspect individual order and invoice " +
+        "histories, and trace recorded product batch " +
+        "numbers and quantities supplied to customers."
       );
     }
 
@@ -734,6 +842,11 @@ export default function AdminDashboard({
 
             Live Vehicle Tracking remains
             directly below Sales Monitoring.
+
+            NEW:
+
+            Customer Purchases is available
+            below Live Vehicle Tracking.
             ================================== */}
 
         <div className="flex-1 overflow-y-auto px-3 py-6">
@@ -1010,6 +1123,14 @@ export default function AdminDashboard({
               - Live Vehicle Tracking.
               - Raw Materials.
 
+              NEW:
+
+              Customer Purchases already
+              contains its own page heading.
+
+              Do not render a duplicate
+              heading for this module.
+
               Daily Cash Settlement also has
               its own internal heading.
 
@@ -1023,7 +1144,8 @@ export default function AdminDashboard({
             activeMenu !== "Product Allocation" &&
             activeMenu !== "Coolroom Stock Overview" &&
             activeMenu !== "Sales Monitoring" &&
-            activeMenu !== "Live Vehicle Tracking" && (
+            activeMenu !== "Live Vehicle Tracking" &&
+            activeMenu !== "Customer Purchases" && (
 
               <div className="mb-6">
 
@@ -1141,7 +1263,7 @@ export default function AdminDashboard({
           ) : activeMenu === "Sales Monitoring" ? (
 
             // ==================================
-            // UPDATED ADMIN SALES MONITORING
+            // EXISTING ADMIN SALES MONITORING
             //
             // EXISTING SALES FUNCTIONALITY:
             //
@@ -1161,7 +1283,7 @@ export default function AdminDashboard({
             // - Historical reporting.
             //
             // ==================================
-            // NEW DAILY CASH SETTLEMENT
+            // DAILY CASH SETTLEMENT
             // ==================================
             //
             // AdminSalesMonitoring.jsx already
@@ -1341,6 +1463,181 @@ export default function AdminDashboard({
             // ==================================
 
             <AdminVehicleTracking />
+
+          ) : activeMenu === "Customer Purchases" ? (
+
+            // ==================================
+            // NEW: ADMIN CUSTOMER PURCHASES
+            // ==================================
+            //
+            // PURCHASE SOURCES:
+            //
+            // WHOLESALE:
+            //
+            // - Registered wholesale customers.
+            // - Online wholesale orders.
+            // - Original customer shop names.
+            // - Contact information.
+            // - Recorded delivery information.
+            // - Payment methods.
+            // - Payment statuses.
+            // - Vehicle stock deduction records.
+            //
+            // SALES_MANAGER:
+            //
+            // - Direct sales customer shops.
+            // - Original sales invoices.
+            // - Customer contact information.
+            // - Purchased products.
+            // - Product sizes and flavours.
+            // - Original quantities and prices.
+            // - Historical batch allocations.
+            //
+            // ==================================
+            // CUSTOMER PURCHASE SUMMARY
+            // ==================================
+            //
+            // - Total customer shops.
+            // - Online wholesale shops.
+            // - Sales Manager customer shops.
+            // - Wholesale order counts.
+            // - Direct sales invoice counts.
+            // - Original wholesale order values.
+            // - Original direct sales values.
+            //
+            // Recorded order and invoice values
+            // must not be interpreted as confirmed
+            // customer cash collections.
+            //
+            // ==================================
+            // CUSTOMER PURCHASE FILTERS
+            // ==================================
+            //
+            // - All purchase sources.
+            // - Online wholesale customers.
+            // - Sales Manager customers.
+            // - Customer shop search.
+            // - Contact information search.
+            // - Invoice reference search.
+            // - Start date.
+            // - End date.
+            // - Clear filters.
+            //
+            // ==================================
+            // CUSTOMER PURCHASE HISTORY
+            // ==================================
+            //
+            // Administrators can select a shop
+            // and retrieve its complete recorded
+            // purchase history.
+            //
+            // Each purchase can be opened
+            // independently to view its original
+            // saved product and invoice details.
+            //
+            // ==================================
+            // PRODUCTION BATCH TRACEABILITY
+            // ==================================
+            //
+            // Direct sales batch allocations
+            // originate from:
+            //
+            // public.sales_bill_batch_allocations
+            //
+            // Multiple allocations belonging to
+            // the same purchased item are shown
+            // independently without duplicating
+            // the original purchased quantity
+            // or the original invoice amount.
+            //
+            // Batch status values:
+            //
+            // COMPLETE
+            // PARTIAL
+            // NOT_RECORDED
+            // INCONSISTENT
+            //
+            // Leading zeros in original batch
+            // numbers remain preserved.
+            //
+            // Example:
+            //
+            // 055 remains 055.
+            //
+            // ==================================
+            // WHOLESALE STOCK DEDUCTION
+            // ==================================
+            //
+            // Deduction information originates
+            // from:
+            //
+            // public.vehicle_order_stock_deductions
+            //
+            // A stock deduction record does not
+            // independently establish delivery,
+            // payment or original batch identity.
+            //
+            // Missing historical wholesale
+            // batch numbers are displayed as
+            // Not Recorded.
+            //
+            // Current physical stock is not used
+            // to estimate historical allocations.
+            //
+            // ==================================
+            // READ-ONLY BACKEND ACCESS
+            // ==================================
+            //
+            // Protected API:
+            //
+            // /api/admin/customer-purchases/**
+            //
+            // Authorized role:
+            //
+            // ADMIN
+            //
+            // Existing SecurityConfig.java
+            // restricts this API to authorized
+            // administrators and supported GET
+            // operations.
+            //
+            // ==================================
+            // EXISTING DATA PRESERVATION
+            // ==================================
+            //
+            // Customer Purchases never modifies:
+            //
+            // - Wholesale orders.
+            // - Sales invoices.
+            // - Customer payments.
+            // - Credit balances.
+            // - Bank transfers.
+            // - Cheque payments.
+            // - Daily cash settlements.
+            // - Production batch inventory.
+            // - Vehicle batch stock.
+            // - Coolroom stock.
+            // - Outlet inventory.
+            // - Existing customer information.
+            //
+            // ==================================
+            // COMPONENT LIFECYCLE
+            // ==================================
+            //
+            // AdminCustomerPurchases owns its
+            // own filters, selected customer,
+            // purchase history, invoice details,
+            // loading state and refresh handling.
+            //
+            // useAdminCustomerPurchases.js
+            // manages API request cancellation.
+            //
+            // No additional polling timer or
+            // database request is introduced
+            // inside AdminDashboard.jsx.
+            // ==================================
+
+            <AdminCustomerPurchases />
 
           ) : activeMenu === "Raw Materials" ? (
 

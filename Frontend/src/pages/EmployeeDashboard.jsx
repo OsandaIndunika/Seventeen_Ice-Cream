@@ -32,6 +32,8 @@ import {
   LockKeyhole,
   Loader2,
   CheckCircle2,
+  Timer,
+  BadgeCheck,
 } from "lucide-react";
 
 // =====================================================
@@ -50,13 +52,18 @@ const API_BASE = (
 const AUTH_STORAGE_KEY = "seventeen_auth";
 
 // =====================================================
+// FACTORY TIME ZONE
+// =====================================================
+
+const FACTORY_TIME_ZONE = "Asia/Colombo";
+
+// =====================================================
 // JWT TOKEN HELPER
 //
-// Preserve existing supported authentication structures.
+// Existing supported authentication structures
+// are preserved.
 //
-// Remove an existing Bearer prefix if present to prevent:
-//
-// Authorization: Bearer Bearer TOKEN
+// Remove an existing Bearer prefix if present.
 // =====================================================
 
 function getToken() {
@@ -107,8 +114,8 @@ function getToken() {
 //
 // Password changes increment password_version.
 //
-// Old employee JWTs must not be reused after a
-// successful password change.
+// Old employee JWTs must not be reused after
+// successful password replacement.
 // =====================================================
 
 function clearAuthenticationSession() {
@@ -118,14 +125,139 @@ function clearAuthenticationSession() {
 }
 
 // =====================================================
-// EXISTING MONEY FORMATTER
+// NEW: VALIDATE NUMERIC PAYROLL VALUE
+//
+// Prevent missing salary information from being
+// incorrectly displayed as zero.
 // =====================================================
 
-const formatMoney = (value) =>
-  Number(value || 0).toLocaleString("en-LK", {
-    style: "currency",
-    currency: "LKR",
-  });
+function hasNumericValue(value) {
+  if (
+    value == null ||
+    (
+      typeof value === "string" &&
+      value.trim() === ""
+    )
+  ) {
+    return false;
+  }
+
+  if (
+    typeof value !== "number" &&
+    typeof value !== "string"
+  ) {
+    return false;
+  }
+
+  return Number.isFinite(
+    Number(value)
+  );
+}
+
+// =====================================================
+// UPDATED MONEY FORMATTER
+// =====================================================
+
+function formatMoney(value) {
+  if (!hasNumericValue(value)) {
+    return "—";
+  }
+
+  return Number(value).toLocaleString(
+    "en-LK",
+    {
+      style: "currency",
+      currency: "LKR",
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }
+  );
+}
+
+// =====================================================
+// NEW: WORKING HOURS FORMATTER
+//
+// Supports fractional overtime hours.
+//
+// Examples:
+// 1 hour
+// 1.5 hours
+// 2.25 hours
+//
+// Does not recalculate working hours.
+// =====================================================
+
+function formatHours(value) {
+  if (
+    !hasNumericValue(value) ||
+    Number(value) < 0
+  ) {
+    return "—";
+  }
+
+  return (
+    Number(value).toLocaleString(
+      "en-LK",
+      {
+        minimumFractionDigits: 0,
+        maximumFractionDigits: 4,
+      }
+    ) + " hrs"
+  );
+}
+
+// =====================================================
+// NEW: WORK DAY FORMATTER
+// =====================================================
+
+function formatWorkDays(value) {
+  if (
+    !hasNumericValue(value) ||
+    Number(value) < 0
+  ) {
+    return "—";
+  }
+
+  return Number(value).toLocaleString(
+    "en-LK",
+    {
+      maximumFractionDigits: 0,
+    }
+  );
+}
+
+// =====================================================
+// NEW: NORMALIZE PAYROLL VALUES
+// =====================================================
+
+function normalizeValue(value) {
+  return String(value || "")
+    .trim()
+    .toUpperCase()
+    .replace(/[\s-]+/g, "_");
+}
+
+// =====================================================
+// NEW: IDENTIFY SALARY TYPE
+//
+// Uses the salary type saved in the approved
+// monthly payroll record.
+// =====================================================
+
+function getSalaryTypeLabel(payType) {
+  const normalized =
+    normalizeValue(payType);
+
+  if (normalized === "MONTHLY") {
+    return "Monthly Basic Salary";
+  }
+
+  if (normalized === "HOURLY") {
+    return "Hourly Salary";
+  }
+
+  return "Salary";
+}
 
 // =====================================================
 // FACTORY CURRENT MONTH - ASIA/COLOMBO
@@ -134,7 +266,7 @@ const formatMoney = (value) =>
 function getCurrentFactoryMonth() {
   return new Date()
     .toLocaleDateString("sv-SE", {
-      timeZone: "Asia/Colombo",
+      timeZone: FACTORY_TIME_ZONE,
       year: "numeric",
       month: "2-digit",
     })
@@ -142,36 +274,110 @@ function getCurrentFactoryMonth() {
 }
 
 // =====================================================
+// NEW: APPROVED PAYROLL SUMMARY CARD
+// =====================================================
+
+function PayrollSummaryCard({
+  icon: Icon,
+  label,
+  value,
+  description,
+  variant = "default",
+}) {
+  const isDark =
+    variant === "dark";
+
+  const isOvertime =
+    variant === "overtime";
+
+  const cardClass = isDark
+    ? "bg-[#17265B] text-white"
+    : isOvertime
+      ? "border border-emerald-100 bg-emerald-50 text-emerald-800"
+      : "bg-white text-[#17265B] shadow-sm";
+
+  const iconClass = isDark
+    ? "text-blue-200"
+    : isOvertime
+      ? "text-emerald-600"
+      : "text-[#3654FF]";
+
+  const labelClass = isDark
+    ? "text-blue-200"
+    : isOvertime
+      ? "text-emerald-700"
+      : "text-slate-500";
+
+  return (
+    <div
+      className={`rounded-2xl p-6 ${cardClass}`}
+    >
+
+      <Icon
+        size={23}
+        className={iconClass}
+      />
+
+      <p
+        className={`mt-4 text-xs ${labelClass}`}
+      >
+        {label}
+      </p>
+
+      <p className="mt-2 break-words text-2xl font-bold">
+        {value}
+      </p>
+
+      {description && (
+        <p
+          className={`mt-2 text-[11px] leading-5 ${labelClass}`}
+        >
+          {description}
+        </p>
+      )}
+    </div>
+  );
+}
+
+// =====================================================
 // EMPLOYEE NAVIGATION MENU
 //
 // Existing navigation sections preserved.
-//
-// Account Security remains permanently available
-// after the mandatory first-login password change.
 // =====================================================
 
 const employeeMenuItems = [
   {
     name: "Daily Lunch Selection",
+
     icon: UtensilsCrossed,
+
     description:
       "Choose today's lunch arrangement and view your lunch allowance.",
   },
+
   {
     name: "Employee Leave Request",
+
     icon: CalendarCheck2,
+
     description:
       "Request leave and check the Factory Manager's decision.",
   },
+
   {
     name: "Monthly Salary",
+
     icon: Wallet,
+
     description:
-      "View approved salary details, EPF, ETF and allowances.",
+      "View approved basic salary, overtime earnings, EPF, ETF and allowances.",
   },
+
   {
     name: "Account Security",
+
     icon: LockKeyhole,
+
     description:
       "Change your password and manage employee account security.",
   },
@@ -185,44 +391,33 @@ export default function EmployeeDashboard({
   user,
   onLogout,
 }) {
+
   // ===================================================
   // EXISTING ACTIVE PAGE
   //
   // Normal employee login opens Daily Lunch Selection.
   // ===================================================
 
-  const [activeMenu, setActiveMenu] = useState(
-    "Daily Lunch Selection"
-  );
+  const [activeMenu, setActiveMenu] =
+    useState("Daily Lunch Selection");
 
   // ===================================================
   // EXISTING MOBILE NAVIGATION STATE
   // ===================================================
 
-  const [mobileMenuOpen, setMobileMenuOpen] =
-    useState(false);
+  const [
+    mobileMenuOpen,
+    setMobileMenuOpen,
+  ] = useState(false);
 
   // ===================================================
   // PASSWORD SECURITY STATES
-  //
-  // checking:
-  // Verify current database password status.
-  //
-  // ready:
-  // Normal employee dashboard access.
-  //
-  // required:
-  // Mandatory temporary password replacement.
-  //
-  // error:
-  // Unable to verify account security.
-  //
-  // signing-out:
-  // Password changed successfully; old JWT discarded.
   // ===================================================
 
-  const [passwordStatus, setPasswordStatus] =
-    useState("checking");
+  const [
+    passwordStatus,
+    setPasswordStatus,
+  ] = useState("checking");
 
   const [
     passwordStatusError,
@@ -240,12 +435,10 @@ export default function EmployeeDashboard({
 
   // ===================================================
   // CURRENT AUTHENTICATED SESSION
-  //
-  // Password verification is repeated when the
-  // authenticated employee or JWT changes.
   // ===================================================
 
-  const sessionToken = getToken();
+  const sessionToken =
+    getToken();
 
   const employeeSessionIdentity =
     user?.id ??
@@ -255,9 +448,6 @@ export default function EmployeeDashboard({
 
   // ===================================================
   // VERIFIED SESSION INFORMATION
-  //
-  // Prevent a previously verified account status
-  // from being reused by a different session.
   // ===================================================
 
   const [
@@ -269,25 +459,54 @@ export default function EmployeeDashboard({
   // EXISTING CURRENT PAYROLL MONTH
   // ===================================================
 
-  const [month, setMonth] = useState(
-    getCurrentFactoryMonth
-  );
+  const [month, setMonth] =
+    useState(
+      getCurrentFactoryMonth
+    );
 
   // ===================================================
   // EXISTING PAYROLL STATES
   // ===================================================
 
-  const [payroll, setPayroll] = useState(null);
+  const [payroll, setPayroll] =
+    useState(null);
 
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] =
+    useState(true);
 
-  const [error, setError] = useState("");
-
-  const [payrollAvailable, setPayrollAvailable] =
-    useState(false);
-
-  const [payrollMessage, setPayrollMessage] =
+  const [error, setError] =
     useState("");
+
+  const [
+    payrollAvailable,
+    setPayrollAvailable,
+  ] = useState(false);
+
+  const [
+    payrollMessage,
+    setPayrollMessage,
+  ] = useState("");
+
+  // ===================================================
+  // NEW: PAYROLL REFRESH STATE
+  // ===================================================
+
+  const [
+    payrollRefresh,
+    setPayrollRefresh,
+  ] = useState(0);
+
+  // ===================================================
+  // NEW: PAYROLL REQUEST CONTEXT
+  //
+  // Prevent a salary record from being displayed
+  // under a different month or authenticated session.
+  // ===================================================
+
+  const [
+    payrollContext,
+    setPayrollContext,
+  ] = useState(null);
 
   // ===================================================
   // VERIFY CURRENT SESSION
@@ -303,10 +522,10 @@ export default function EmployeeDashboard({
     passwordStatus === "signing-out"
       ? "signing-out"
       : passwordStatus === "error"
-      ? "error"
-      : sessionVerified
-      ? passwordStatus
-      : "checking";
+        ? "error"
+        : sessionVerified
+          ? passwordStatus
+          : "checking";
 
   const passwordChangeRequired =
     effectivePasswordStatus === "required";
@@ -319,29 +538,18 @@ export default function EmployeeDashboard({
   //
   // GET /api/employee/password/status
   //
-  // Backend response:
+  // Only Boolean TRUE activates mandatory
+  // temporary password replacement.
   //
-  // {
-  //   "employeeId": 12,
-  //   "mustChangePassword": false,
-  //   "passwordVersion": 1
-  // }
-  //
-  // IMPORTANT:
-  //
-  // Only an explicit Boolean TRUE activates the
-  // mandatory password change interface.
-  //
-  // A Boolean FALSE must never be replaced by TRUE.
-  //
-  // An invalid response or authentication failure
-  // must not be treated as a mandatory change.
+  // Existing account security logic preserved.
   // ===================================================
 
   useEffect(() => {
-    const controller = new AbortController();
+    const controller =
+      new AbortController();
 
     async function checkPasswordStatus() {
+
       setPasswordStatus("checking");
 
       setPasswordStatusError("");
@@ -350,7 +558,8 @@ export default function EmployeeDashboard({
 
       setMobileMenuOpen(false);
 
-      const token = sessionToken;
+      const token =
+        sessionToken;
 
       if (!token) {
         if (!controller.signal.aborted) {
@@ -365,6 +574,7 @@ export default function EmployeeDashboard({
       }
 
       try {
+
         const response = await fetch(
           `${API_BASE}/api/employee/password/status`,
           {
@@ -399,9 +609,6 @@ export default function EmployeeDashboard({
 
         // ===========================================
         // AUTHENTICATION FAILURE
-        //
-        // An expired or invalid JWT does not mean
-        // that a mandatory password change is needed.
         // ===========================================
 
         if (response.status === 401) {
@@ -412,9 +619,6 @@ export default function EmployeeDashboard({
 
         // ===========================================
         // AUTHORIZATION FAILURE
-        //
-        // Do not interpret every HTTP 403 response
-        // as PASSWORD_CHANGE_REQUIRED.
         // ===========================================
 
         if (response.status === 403) {
@@ -447,9 +651,6 @@ export default function EmployeeDashboard({
 
         // ===========================================
         // VERIFY CURRENT EMPLOYEE ID
-        //
-        // Perform this check when the existing
-        // authenticated user contains employeeId.
         // ===========================================
 
         if (
@@ -469,18 +670,20 @@ export default function EmployeeDashboard({
 
         setVerifiedSession({
           token,
+
           identity: employeeSessionIdentity,
         });
 
         // ===========================================
         // MANDATORY TEMPORARY PASSWORD CHANGE
-        //
-        // Only activate when the backend explicitly
-        // returns TRUE.
         // ===========================================
 
-        if (data.mustChangePassword === true) {
-          setActiveMenu("Account Security");
+        if (
+          data.mustChangePassword === true
+        ) {
+          setActiveMenu(
+            "Account Security"
+          );
 
           setMobileMenuOpen(false);
 
@@ -492,21 +695,19 @@ export default function EmployeeDashboard({
         // ===========================================
         // NORMAL EMPLOYEE ACCOUNT
         //
-        // Backend explicitly returned FALSE.
-        //
-        // Do not force the employee to change the
-        // password again.
-        //
-        // Open the normal default employee page.
+        // Existing default employee page preserved.
         // ===========================================
 
-        setActiveMenu("Daily Lunch Selection");
+        setActiveMenu(
+          "Daily Lunch Selection"
+        );
 
         setPasswordStatus("ready");
 
         setPasswordStatusError("");
 
       } catch (err) {
+
         if (
           controller.signal.aborted ||
           err?.name === "AbortError" ||
@@ -540,19 +741,41 @@ export default function EmployeeDashboard({
   ]);
 
   // ===================================================
-  // EXISTING PAYROLL API
+  // APPROVED EMPLOYEE PAYROLL API
   //
   // GET /api/employee/me/payroll?month=YYYY-MM
   //
-  // Only fetch payroll when:
+  // UPDATED PAYROLL RESPONSE:
   //
-  // 1. Employee security status is verified.
-  // 2. Employee opens Monthly Salary.
+  // payType
+  // completedWorkDays
+  // regularHours
+  // overtimeHours
+  // regularPay
+  // overtimePay
+  // otherEarnings
+  // lunchAllowance
+  // eligibleOwnLunchDays
+  // epfEligibleEarnings
+  // grossSalary
+  // epfEmployee
+  // epfEmployer
+  // etfEmployer
+  // otherDeductions
+  // netSalary
+  // status
   //
-  // Existing salary response handling preserved.
+  // IMPORTANT:
+  //
+  // React does not calculate overtime salary,
+  // EPF, ETF or net salary.
+  //
+  // All financial values are obtained from the
+  // approved payroll record generated by Spring Boot.
   // ===================================================
 
   useEffect(() => {
+
     if (
       !accountReady ||
       activeMenu !== "Monthly Salary"
@@ -560,9 +783,11 @@ export default function EmployeeDashboard({
       return;
     }
 
-    const controller = new AbortController();
+    const controller =
+      new AbortController();
 
     async function loadPayroll() {
+
       // =============================================
       // RESET PAYROLL STATES
       // =============================================
@@ -577,15 +802,28 @@ export default function EmployeeDashboard({
 
       setPayrollMessage("");
 
+      setPayrollContext({
+        token: sessionToken,
+
+        identity: employeeSessionIdentity,
+
+        month,
+
+        refresh: payrollRefresh,
+      });
+
       // =============================================
       // GET AUTHENTICATION TOKEN
       // =============================================
 
-      const token = sessionToken;
+      const token =
+        sessionToken;
 
       if (!token) {
         if (!controller.signal.aborted) {
-          setError("Please log in again.");
+          setError(
+            "Please log in again."
+          );
 
           setLoading(false);
         }
@@ -598,6 +836,7 @@ export default function EmployeeDashboard({
       // =============================================
 
       try {
+
         const response = await fetch(
           `${API_BASE}/api/employee/me/payroll?month=${encodeURIComponent(
             month
@@ -606,6 +845,8 @@ export default function EmployeeDashboard({
             method: "GET",
 
             signal: controller.signal,
+
+            cache: "no-store",
 
             headers: {
               Authorization: `Bearer ${token}`,
@@ -619,12 +860,15 @@ export default function EmployeeDashboard({
         // ===========================================
 
         const contentType =
-          response.headers.get("content-type") || "";
+          response.headers.get("content-type") ||
+          "";
 
         const data = contentType.includes(
           "application/json"
         )
-          ? await response.json().catch(() => null)
+          ? await response.json().catch(
+              () => null
+            )
           : null;
 
         if (
@@ -639,6 +883,7 @@ export default function EmployeeDashboard({
         // ===========================================
 
         if (response.status === 404) {
+
           setPayroll(null);
 
           setPayrollAvailable(false);
@@ -661,17 +906,20 @@ export default function EmployeeDashboard({
         }
 
         if (response.status === 403) {
+
           // =========================================
           // MANDATORY PASSWORD CHANGE
           //
-          // Only react to the specific error code
-          // returned by MandatoryPasswordChangeFilter.
+          // Only respond to the specific error code.
           // =========================================
 
           if (
-            data?.error === "PASSWORD_CHANGE_REQUIRED"
+            data?.error ===
+            "PASSWORD_CHANGE_REQUIRED"
           ) {
-            setActiveMenu("Account Security");
+            setActiveMenu(
+              "Account Security"
+            );
 
             setMobileMenuOpen(false);
 
@@ -698,19 +946,33 @@ export default function EmployeeDashboard({
         }
 
         // ===========================================
+        // VALIDATE RESPONSE OBJECT
+        // ===========================================
+
+        if (
+          !data ||
+          typeof data !== "object" ||
+          Array.isArray(data)
+        ) {
+          throw new Error(
+            "Invalid payroll response received from the server."
+          );
+        }
+
+        // ===========================================
         // NO APPROVED PAYSLIP
         // ===========================================
 
         if (
-          data?.available === false ||
-          data?.status === "NOT_AVAILABLE"
+          data.available === false ||
+          data.status === "NOT_AVAILABLE"
         ) {
           setPayroll(null);
 
           setPayrollAvailable(false);
 
           setPayrollMessage(
-            data?.message ||
+            data.message ||
               "No approved payslip is available for this month."
           );
 
@@ -721,13 +983,45 @@ export default function EmployeeDashboard({
 
         // ===========================================
         // VALIDATE APPROVED PAYROLL
+        //
+        // Never display pending salary calculations.
         // ===========================================
 
         if (
-          data &&
           data.status === "APPROVED" &&
           data.available !== false
         ) {
+
+          // Verify returned month when available.
+
+          const returnedMonth =
+            data.month ??
+            data.payrollMonth ??
+            null;
+
+          if (
+            returnedMonth != null &&
+            String(returnedMonth).slice(0, 7) !==
+              month
+          ) {
+            throw new Error(
+              "The returned payslip does not match the selected payroll month."
+            );
+          }
+
+          // Verify employee identity when provided.
+
+          if (
+            user?.employeeId != null &&
+            data.employeeId != null &&
+            String(user.employeeId) !==
+              String(data.employeeId)
+          ) {
+            throw new Error(
+              "The returned payslip does not match your employee account."
+            );
+          }
+
           setPayroll(data);
 
           setPayrollAvailable(true);
@@ -740,7 +1034,7 @@ export default function EmployeeDashboard({
         }
 
         // ===========================================
-        // UNEXPECTED OR EMPTY RESPONSE
+        // NOT APPROVED
         // ===========================================
 
         setPayroll(null);
@@ -752,6 +1046,7 @@ export default function EmployeeDashboard({
         );
 
       } catch (err) {
+
         if (
           controller.signal.aborted ||
           err?.name === "AbortError" ||
@@ -772,6 +1067,7 @@ export default function EmployeeDashboard({
         );
 
       } finally {
+
         if (!controller.signal.aborted) {
           setLoading(false);
         }
@@ -789,6 +1085,9 @@ export default function EmployeeDashboard({
     activeMenu,
     accountReady,
     sessionToken,
+    employeeSessionIdentity,
+    user?.employeeId,
+    payrollRefresh,
   ]);
 
   // ===================================================
@@ -796,40 +1095,216 @@ export default function EmployeeDashboard({
   // ===================================================
 
   const employeeName =
-    user?.fullName || "Employee";
+    user?.fullName ||
+    "Employee";
 
   // ===================================================
-  // EXISTING APPROVED PAYROLL LUNCH ALLOWANCE
+  // NEW: VERIFY CURRENT PAYROLL CONTEXT
+  // ===================================================
+
+  const payrollContextMatches =
+    accountReady &&
+    payrollContext?.token ===
+      sessionToken &&
+    payrollContext?.identity ===
+      employeeSessionIdentity &&
+    payrollContext?.month ===
+      month &&
+    payrollContext?.refresh ===
+      payrollRefresh;
+
+  const payrollLoading =
+    loading ||
+    !payrollContextMatches;
+
+  const approvedPayrollAvailable =
+    payrollContextMatches &&
+    !loading &&
+    !error &&
+    payrollAvailable &&
+    payroll?.status === "APPROVED";
+
+  // ===================================================
+  // NEW: APPROVED SALARY TYPE
+  // ===================================================
+
+  const payrollPayType =
+    normalizeValue(
+      payroll?.payType
+    );
+
+  const isMonthlySalary =
+    payrollPayType === "MONTHLY";
+
+  const basicPayLabel =
+    isMonthlySalary
+      ? "Monthly Basic Salary"
+      : "Regular Pay";
+
+  // ===================================================
+  // NEW: REGULAR AND OVERTIME HOURS
   //
-  // Backend already calculates this allowance.
-  // Do not add it again in React.
+  // These values are already calculated by backend.
+  // ===================================================
+
+  const regularHours =
+    payroll?.regularHours;
+
+  const overtimeHours =
+    payroll?.overtimeHours;
+
+  // ===================================================
+  // TOTAL REGULAR + OVERTIME HOURS
+  //
+  // Used for display only.
+  //
+  // Does not calculate overtime or salary.
+  // Does not represent uncredited early arrivals,
+  // excluded time or incomplete attendance records.
+  // ===================================================
+
+  const totalWorkingHours =
+    hasNumericValue(regularHours) &&
+    hasNumericValue(overtimeHours) &&
+    Number(regularHours) >= 0 &&
+    Number(overtimeHours) >= 0
+      ? Number(regularHours) +
+        Number(overtimeHours)
+      : null;
+
+  // ===================================================
+  // EXISTING LUNCH ALLOWANCE
+  //
+  // Backend already includes the allowance.
+  // Never add it again in React.
   // ===================================================
 
   const hasLunchAllowance =
-    payrollAvailable &&
+    approvedPayrollAvailable &&
     payroll?.lunchAllowance !== undefined &&
     payroll?.lunchAllowance !== null;
 
   // ===================================================
+  // NEW: ELIGIBLE OWN-LUNCH DAYS
+  // ===================================================
+
+  const hasEligibleOwnLunchDays =
+    approvedPayrollAvailable &&
+    hasNumericValue(
+      payroll?.eligibleOwnLunchDays
+    );
+
+  // ===================================================
+  // NEW: EPF / ETF ELIGIBLE EARNINGS
+  // ===================================================
+
+  const hasEpfEligibleEarnings =
+    approvedPayrollAvailable &&
+    hasNumericValue(
+      payroll?.epfEligibleEarnings
+    );
+
+  // ===================================================
+  // NEW: CHANGE PAYROLL MONTH
+  // ===================================================
+
+  function changePayrollMonth(value) {
+
+    if (
+      !value ||
+      value === month
+    ) {
+      return;
+    }
+
+    if (
+      !/^\d{4}-(0[1-9]|1[0-2])$/.test(value)
+    ) {
+      return;
+    }
+
+    setLoading(true);
+
+    setPayroll(null);
+
+    setPayrollAvailable(false);
+
+    setPayrollContext(null);
+
+    setPayrollMessage("");
+
+    setError("");
+
+    setMonth(value);
+  }
+
+  // ===================================================
+  // NEW: REFRESH APPROVED PAYROLL
+  // ===================================================
+
+  function refreshPayroll() {
+
+    if (
+      !accountReady ||
+      activeMenu !== "Monthly Salary" ||
+      payrollLoading
+    ) {
+      return;
+    }
+
+    setLoading(true);
+
+    setPayroll(null);
+
+    setPayrollAvailable(false);
+
+    setPayrollContext(null);
+
+    setPayrollMessage("");
+
+    setError("");
+
+    setPayrollRefresh(
+      (previous) => previous + 1
+    );
+  }
+
+  // ===================================================
   // EMPLOYEE NAVIGATION HANDLER
   //
-  // Normal account:
-  // All existing navigation sections available.
-  //
-  // Temporary password:
-  // Only Account Security available.
-  //
-  // Checking/error:
-  // No protected employee sections available.
+  // Existing password protection preserved.
   // ===================================================
 
   function navigateTo(menuName) {
+
     if (passwordChangeRequired) {
-      if (menuName !== "Account Security") {
+
+      if (
+        menuName !== "Account Security"
+      ) {
         return;
       }
+
     } else if (!accountReady) {
+
       return;
+    }
+
+    if (
+      menuName === "Monthly Salary" &&
+      activeMenu !== "Monthly Salary"
+    ) {
+      setLoading(true);
+
+      setPayroll(null);
+
+      setPayrollAvailable(false);
+
+      setPayrollContext(null);
+
+      setPayrollMessage("");
+
+      setError("");
     }
 
     setActiveMenu(menuName);
@@ -842,6 +1317,7 @@ export default function EmployeeDashboard({
   // ===================================================
 
   function retryPasswordStatus() {
+
     setPasswordStatus("checking");
 
     setPasswordStatusError("");
@@ -856,18 +1332,17 @@ export default function EmployeeDashboard({
   // ===================================================
   // LOGOUT HANDLER
   //
-  // Preserve existing parent logout functionality.
-  //
-  // Clear both authentication storage locations
-  // to prevent outdated JWT reuse.
+  // Existing parent logout functionality preserved.
   // ===================================================
 
   function handleLogout() {
+
     setMobileMenuOpen(false);
 
     clearAuthenticationSession();
 
     if (typeof onLogout === "function") {
+
       onLogout();
 
       return;
@@ -879,37 +1354,21 @@ export default function EmployeeDashboard({
   // ===================================================
   // SUCCESSFUL PASSWORD CHANGE
   //
-  // Applies to:
-  //
-  // 1. Mandatory first-login password change.
-  // 2. Voluntary password change.
-  //
-  // EmployeePasswordService sets:
-  //
-  // must_change_password = FALSE
-  //
-  // EmployeePasswordService also increments:
-  //
-  // password_version
-  //
-  // Previous JWT is therefore no longer valid under
-  // the updated JwtService.
-  //
-  // Clear the previous authentication session and
-  // require a fresh login using the new password.
-  //
-  // On subsequent login, the backend returns FALSE
-  // and Daily Lunch Selection opens normally.
+  // Existing mandatory and voluntary password
+  // replacement behavior preserved.
   // ===================================================
 
   function handlePasswordChanged() {
+
     setPasswordStatus("signing-out");
 
     setVerifiedSession(null);
 
     setPasswordStatusError("");
 
-    setActiveMenu("Daily Lunch Selection");
+    setActiveMenu(
+      "Daily Lunch Selection"
+    );
 
     setMobileMenuOpen(false);
 
@@ -918,6 +1377,8 @@ export default function EmployeeDashboard({
     setPayroll(null);
 
     setPayrollAvailable(false);
+
+    setPayrollContext(null);
 
     setPayrollMessage("");
 
@@ -939,10 +1400,12 @@ export default function EmployeeDashboard({
 
   const activePage =
     employeeMenuItems.find(
-      (item) => item.name === effectiveMenu
+      (item) =>
+        item.name === effectiveMenu
     ) || employeeMenuItems[0];
 
-  const ActivePageIcon = activePage.icon;
+  const ActivePageIcon =
+    activePage.icon;
 
   // ===================================================
   // RENDER
@@ -958,7 +1421,9 @@ export default function EmployeeDashboard({
       {mobileMenuOpen && (
         <div
           className="fixed inset-0 z-40 bg-[#17265B]/50 md:hidden"
-          onClick={() => setMobileMenuOpen(false)}
+          onClick={() =>
+            setMobileMenuOpen(false)
+          }
         />
       )}
 
@@ -990,7 +1455,6 @@ export default function EmployeeDashboard({
                   size={24}
                   className="text-white"
                 />
-
               </div>
 
               <div>
@@ -1002,20 +1466,19 @@ export default function EmployeeDashboard({
                 <p className="mt-1 text-[10px] font-semibold uppercase tracking-[0.18em] text-blue-200">
                   Ice Cream
                 </p>
-
               </div>
-
             </div>
 
             <button
               type="button"
-              onClick={() => setMobileMenuOpen(false)}
+              onClick={() =>
+                setMobileMenuOpen(false)
+              }
               className="rounded-lg p-2 text-white/80 hover:bg-white/10 md:hidden"
               aria-label="Close menu"
             >
               <X size={19} />
             </button>
-
           </div>
 
           <div className="mt-6 rounded-xl border border-white/10 bg-white/10 px-4 py-3">
@@ -1027,9 +1490,7 @@ export default function EmployeeDashboard({
             <p className="mt-1 text-sm font-bold">
               My Workspace
             </p>
-
           </div>
-
         </div>
 
         {/* ========================================== */}
@@ -1046,9 +1507,12 @@ export default function EmployeeDashboard({
 
             {employeeMenuItems.map(
               ({ name, icon: Icon }) => {
+
                 const isActive =
-                  (accountReady ||
-                    passwordChangeRequired) &&
+                  (
+                    accountReady ||
+                    passwordChangeRequired
+                  ) &&
                   effectiveMenu === name;
 
                 const isDisabled =
@@ -1062,17 +1526,21 @@ export default function EmployeeDashboard({
                   <button
                     key={name}
                     type="button"
-                    onClick={() => navigateTo(name)}
+                    onClick={() =>
+                      navigateTo(name)
+                    }
                     disabled={isDisabled}
                     aria-current={
-                      isActive ? "page" : undefined
+                      isActive
+                        ? "page"
+                        : undefined
                     }
                     className={`group flex w-full items-center gap-3 rounded-xl px-3.5 py-3.5 text-left text-xs font-semibold transition-all ${
                       isActive
                         ? "bg-[#3654FF] text-white shadow-lg shadow-blue-950/20"
                         : isDisabled
-                        ? "cursor-not-allowed text-blue-100/30"
-                        : "text-blue-100/80 hover:bg-white/10 hover:text-white"
+                          ? "cursor-not-allowed text-blue-100/30"
+                          : "text-blue-100/80 hover:bg-white/10 hover:text-white"
                     }`}
                   >
 
@@ -1091,12 +1559,10 @@ export default function EmployeeDashboard({
                         className="text-white/80"
                       />
                     )}
-
                   </button>
                 );
               }
             )}
-
           </nav>
 
           {/* ======================================== */}
@@ -1113,7 +1579,6 @@ export default function EmployeeDashboard({
               />
 
               Employee Access
-
             </div>
 
             <p className="mt-2 text-[11px] leading-5 text-blue-100/70">
@@ -1121,11 +1586,8 @@ export default function EmployeeDashboard({
               {passwordChangeRequired
                 ? "Please change your temporary password before using employee services."
                 : "Manage your lunch selection, leave requests, monthly salary and account security."}
-
             </p>
-
           </div>
-
         </div>
 
         {/* ========================================== */}
@@ -1138,8 +1600,9 @@ export default function EmployeeDashboard({
 
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#3654FF] font-bold">
 
-              {employeeName.charAt(0).toUpperCase()}
-
+              {employeeName
+                .charAt(0)
+                .toUpperCase()}
             </div>
 
             <div className="min-w-0">
@@ -1151,9 +1614,7 @@ export default function EmployeeDashboard({
               <p className="mt-1 text-[10px] text-blue-200">
                 Employee
               </p>
-
             </div>
-
           </div>
 
           <button
@@ -1165,11 +1626,8 @@ export default function EmployeeDashboard({
             <LogOut size={16} />
 
             Logout
-
           </button>
-
         </div>
-
       </aside>
 
       {/* ============================================ */}
@@ -1192,13 +1650,14 @@ export default function EmployeeDashboard({
 
               <button
                 type="button"
-                onClick={() => setMobileMenuOpen(true)}
+                onClick={() =>
+                  setMobileMenuOpen(true)
+                }
                 className="rounded-xl border border-[#E5EAF5] p-2.5 text-[#17265B] hover:bg-[#EDF1FF] md:hidden"
                 aria-label="Open employee navigation"
               >
 
                 <Menu size={20} />
-
               </button>
 
               {/* CURRENT PAGE ICON */}
@@ -1206,7 +1665,6 @@ export default function EmployeeDashboard({
               <div className="hidden h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#EDF1FF] text-[#3654FF] sm:flex">
 
                 <ActivePageIcon size={22} />
-
               </div>
 
               {/* CURRENT PAGE */}
@@ -1215,14 +1673,16 @@ export default function EmployeeDashboard({
 
                 <h2 className="truncate text-sm font-extrabold sm:text-base">
 
-                  {effectivePasswordStatus === "checking"
+                  {effectivePasswordStatus ===
+                  "checking"
                     ? "Verifying Account"
-                    : effectivePasswordStatus === "error"
-                    ? "Account Security"
-                    : effectivePasswordStatus === "signing-out"
-                    ? "Password Updated"
-                    : effectiveMenu}
-
+                    : effectivePasswordStatus ===
+                        "error"
+                      ? "Account Security"
+                      : effectivePasswordStatus ===
+                          "signing-out"
+                        ? "Password Updated"
+                        : effectiveMenu}
                 </h2>
 
                 <p className="mt-1 text-[11px] text-[#71809C]">
@@ -1230,11 +1690,8 @@ export default function EmployeeDashboard({
                   {passwordChangeRequired
                     ? "Temporary password change is required"
                     : activePage.description}
-
                 </p>
-
               </div>
-
             </div>
 
             {/* EMPLOYEE PROFILE */}
@@ -1250,19 +1707,16 @@ export default function EmployeeDashboard({
                 <p className="mt-1 text-[10px] uppercase tracking-wide text-[#71809C]">
                   Employee
                 </p>
-
               </div>
 
               <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#3654FF] text-sm font-bold text-white">
 
-                {employeeName.charAt(0).toUpperCase()}
-
+                {employeeName
+                  .charAt(0)
+                  .toUpperCase()}
               </div>
-
             </div>
-
           </div>
-
         </header>
 
         {/* ========================================== */}
@@ -1294,25 +1748,22 @@ export default function EmployeeDashboard({
                   {passwordChangeRequired
                     ? "For your account security, please replace your temporary password before continuing."
                     : "Manage your employee services through the sections on the left."}
-
                 </p>
-
               </div>
 
               <LayoutDashboard
                 size={42}
                 className="hidden text-blue-200/70 sm:block"
               />
-
             </div>
-
           </section>
 
           {/* ======================================== */}
           {/* SUCCESSFUL PASSWORD CHANGE */}
           {/* ======================================== */}
 
-          {effectivePasswordStatus === "signing-out" ? (
+          {effectivePasswordStatus ===
+          "signing-out" ? (
 
             <section className="rounded-2xl border border-emerald-200 bg-emerald-50 p-6">
 
@@ -1343,16 +1794,13 @@ export default function EmployeeDashboard({
                     <LogOut size={16} />
 
                     Back to Login
-
                   </button>
-
                 </div>
-
               </div>
-
             </section>
 
-          ) : effectivePasswordStatus === "checking" ? (
+          ) : effectivePasswordStatus ===
+            "checking" ? (
 
             // ========================================
             // PASSWORD STATUS CHECKING
@@ -1377,23 +1825,15 @@ export default function EmployeeDashboard({
                     Checking your current account
                     security status.
                   </p>
-
                 </div>
-
               </div>
-
             </section>
 
-          ) : effectivePasswordStatus === "error" ? (
+          ) : effectivePasswordStatus ===
+            "error" ? (
 
             // ========================================
             // PASSWORD STATUS ERROR
-            //
-            // Do not expose employee services when
-            // account verification fails.
-            //
-            // Do not automatically force a password
-            // change because of an API failure.
             // ========================================
 
             <section
@@ -1435,7 +1875,6 @@ export default function EmployeeDashboard({
                       <RefreshCw size={16} />
 
                       Retry Verification
-
                     </button>
 
                     <button
@@ -1447,27 +1886,16 @@ export default function EmployeeDashboard({
                       <LogOut size={16} />
 
                       Back to Login
-
                     </button>
-
                   </div>
-
                 </div>
-
               </div>
-
             </section>
 
           ) : passwordChangeRequired ? (
 
             // ========================================
             // MANDATORY TEMPORARY PASSWORD CHANGE
-            //
-            // Only display when the backend explicitly
-            // confirms mustChangePassword = TRUE.
-            //
-            // This must not appear during subsequent
-            // normal employee logins.
             // ========================================
 
             <section
@@ -1498,11 +1926,8 @@ export default function EmployeeDashboard({
                       before accessing Daily Lunch Selection,
                       Employee Leave Request or Monthly Salary.
                     </p>
-
                   </div>
-
                 </div>
-
               </div>
 
               {/* MANDATORY PASSWORD CHANGE FORM */}
@@ -1510,19 +1935,20 @@ export default function EmployeeDashboard({
               <EmployeePasswordPanel
                 key="mandatory-password-change"
                 forceChange={true}
-                onPasswordChanged={handlePasswordChanged}
+                onPasswordChanged={
+                  handlePasswordChanged
+                }
               />
-
             </section>
 
           ) : accountReady &&
-            effectiveMenu === "Daily Lunch Selection" ? (
+            effectiveMenu ===
+              "Daily Lunch Selection" ? (
 
             // ========================================
             // SECTION 1: DAILY LUNCH SELECTION
             //
             // Existing functionality preserved.
-            // Normal employee login opens this page.
             // ========================================
 
             <section
@@ -1542,7 +1968,6 @@ export default function EmployeeDashboard({
                     />
 
                     Daily Lunch Selection
-
                   </h3>
 
                   <p className="mt-2 text-sm text-slate-500">
@@ -1550,25 +1975,21 @@ export default function EmployeeDashboard({
                     from home or need lunch provided by
                     the company.
                   </p>
-
                 </div>
 
                 <span className="rounded-full bg-[#EDF1FF] px-3 py-2 text-xs font-semibold text-[#3654FF]">
-
                   Rs. 150 Own-Lunch Allowance
-
                 </span>
-
               </div>
 
               {/* EXISTING LUNCH COMPONENT */}
 
               <EmployeeLunchPanel />
-
             </section>
 
           ) : accountReady &&
-            effectiveMenu === "Employee Leave Request" ? (
+            effectiveMenu ===
+              "Employee Leave Request" ? (
 
             // ========================================
             // SECTION 2: EMPLOYEE LEAVE REQUEST
@@ -1591,7 +2012,6 @@ export default function EmployeeDashboard({
                   />
 
                   Employee Leave Request
-
                 </h3>
 
                 <p className="mt-2 text-sm text-slate-500">
@@ -1599,22 +2019,32 @@ export default function EmployeeDashboard({
                   track approval status and view
                   the Factory Manager's decision.
                 </p>
-
               </div>
 
               {/* EXISTING LEAVE COMPONENT */}
 
               <EmployeeLeavePanel />
-
             </section>
 
           ) : accountReady &&
-            effectiveMenu === "Monthly Salary" ? (
+            effectiveMenu ===
+              "Monthly Salary" ? (
 
             // ========================================
-            // SECTION 3: MONTHLY SALARY
+            // SECTION 3: UPDATED MONTHLY SALARY
             //
-            // Existing functionality preserved.
+            // Displays approved payroll information.
+            //
+            // Includes:
+            // - Basic salary
+            // - Completed working days
+            // - Regular hours
+            // - Eligible overtime hours
+            // - Overtime earnings
+            // - Lunch allowances
+            // - Gross salary
+            // - EPF / ETF
+            // - Net salary
             // ========================================
 
             <div className="space-y-6">
@@ -1637,19 +2067,18 @@ export default function EmployeeDashboard({
                       />
 
                       Monthly Salary
-
                     </h3>
 
                     <p className="mt-1 text-xs text-slate-500">
-                      View approved salary details
-                      and statutory contributions.
+                      View approved basic salary,
+                      regular working hours, overtime
+                      earnings and statutory contributions.
                     </p>
-
                   </div>
 
                   {/* MONTH SELECTOR */}
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
 
                     <CalendarDays
                       size={18}
@@ -1660,22 +2089,42 @@ export default function EmployeeDashboard({
                       type="month"
                       value={month}
                       onChange={(event) =>
-                        setMonth(event.target.value)
+                        changePayrollMonth(
+                          event.target.value
+                        )
                       }
+                      aria-label="Select payroll month"
                       className="rounded-xl border border-slate-200 p-2 text-sm"
                     />
 
+                    {/* NEW: REFRESH PAYSLIP */}
+
+                    <button
+                      type="button"
+                      onClick={refreshPayroll}
+                      disabled={payrollLoading}
+                      aria-label="Refresh approved payslip"
+                      className="rounded-xl border border-[#E5EAF5] p-2.5 text-[#3654FF] transition hover:bg-[#EDF1FF] disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+
+                      <RefreshCw
+                        size={17}
+                        className={
+                          payrollLoading
+                            ? "animate-spin"
+                            : ""
+                        }
+                      />
+                    </button>
                   </div>
-
                 </div>
-
               </section>
 
               {/* ==================================== */}
-              {/* EXISTING PAYROLL LOADING / ERROR */}
+              {/* PAYROLL LOADING / ERROR */}
               {/* ==================================== */}
 
-              {loading ? (
+              {payrollLoading ? (
 
                 <div className="flex items-center gap-2 rounded-2xl bg-white p-6">
 
@@ -1685,7 +2134,6 @@ export default function EmployeeDashboard({
                   />
 
                   Loading payroll...
-
                 </div>
 
               ) : error ? (
@@ -1700,11 +2148,30 @@ export default function EmployeeDashboard({
                     className="shrink-0"
                   />
 
-                  <span>{error}</span>
+                  <div>
 
+                    <p className="font-semibold">
+                      Unable to load payroll
+                    </p>
+
+                    <p className="mt-1">
+                      {error}
+                    </p>
+
+                    <button
+                      type="button"
+                      onClick={refreshPayroll}
+                      className="mt-3 inline-flex items-center gap-2 rounded-lg border border-red-200 bg-white px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-100"
+                    >
+
+                      <RefreshCw size={14} />
+
+                      Try Again
+                    </button>
+                  </div>
                 </div>
 
-              ) : !payrollAvailable ? (
+              ) : !approvedPayrollAvailable ? (
 
                 <div
                   role="status"
@@ -1716,11 +2183,24 @@ export default function EmployeeDashboard({
                     className="shrink-0"
                   />
 
-                  <span>
-                    {payrollMessage ||
-                      "No approved payslip is available for this month."}
-                  </span>
+                  <div>
 
+                    <p className="font-bold">
+                      Payslip Not Available
+                    </p>
+
+                    <p className="mt-2">
+
+                      {payrollMessage ||
+                        "No approved payslip is available for this month."}
+                    </p>
+
+                    <p className="mt-2 text-xs">
+                      Your salary will become available
+                      after the Factory Manager generates,
+                      verifies and approves the payroll.
+                    </p>
+                  </div>
                 </div>
 
               ) : payroll ? (
@@ -1728,149 +2208,576 @@ export default function EmployeeDashboard({
                 <>
 
                   {/* ================================== */}
-                  {/* EXISTING SALARY SUMMARY CARDS */}
+                  {/* NEW: APPROVED PAYSLIP INFORMATION */}
                   {/* ================================== */}
 
-                  <div className="grid gap-4 sm:grid-cols-3">
+                  <section className="rounded-2xl border border-emerald-200 bg-emerald-50 p-5">
+
+                    <div className="flex flex-wrap items-center justify-between gap-4">
+
+                      <div className="flex items-center gap-3">
+
+                        <div className="rounded-xl bg-white p-3">
+
+                          <BadgeCheck
+                            size={24}
+                            className="text-emerald-600"
+                          />
+                        </div>
+
+                        <div>
+
+                          <h3 className="font-bold text-emerald-800">
+                            Approved Monthly Payslip
+                          </h3>
+
+                          <p className="mt-1 text-xs text-emerald-700">
+
+                            Payroll month: {month}
+                          </p>
+
+                          <p className="mt-1 text-xs text-emerald-700">
+
+                            Salary type:{" "}
+
+                            {getSalaryTypeLabel(
+                              payroll.payType
+                            )}
+                          </p>
+                        </div>
+                      </div>
+
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-3 py-2 text-xs font-bold text-emerald-700">
+
+                        <CheckCircle2 size={15} />
+
+                        APPROVED
+                      </span>
+                    </div>
+                  </section>
+
+                  {/* ================================== */}
+                  {/* UPDATED SALARY SUMMARY CARDS */}
+                  {/* ================================== */}
+
+                  <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+
+                    {/* BASIC SALARY / REGULAR PAY */}
+
+                    <PayrollSummaryCard
+                      icon={Wallet}
+                      label={basicPayLabel}
+                      value={formatMoney(
+                        payroll.regularPay
+                      )}
+                      description={
+                        isMonthlySalary
+                          ? "Approved monthly basic salary"
+                          : "Approved regular working earnings"
+                      }
+                    />
+
+                    {/* NEW: OVERTIME EARNINGS */}
+
+                    <PayrollSummaryCard
+                      icon={Timer}
+                      label="Overtime Earnings"
+                      value={formatMoney(
+                        payroll.overtimePay
+                      )}
+                      description={
+                        hasNumericValue(
+                          payroll.overtimeHours
+                        )
+                          ? `${formatHours(
+                              payroll.overtimeHours
+                            )} of approved overtime`
+                          : "Approved overtime payment"
+                      }
+                      variant="overtime"
+                    />
 
                     {/* GROSS SALARY */}
 
-                    <div className="rounded-2xl bg-white p-6 shadow-sm">
-
-                      <Wallet className="text-[#3654FF]" />
-
-                      <p className="mt-4 text-xs text-slate-500">
-                        Gross Salary
-                      </p>
-
-                      <p className="mt-2 text-2xl font-bold">
-                        {formatMoney(payroll.grossSalary)}
-                      </p>
-
-                    </div>
-
-                    {/* COMPLETED WORKING HOURS */}
-
-                    <div className="rounded-2xl bg-white p-6 shadow-sm">
-
-                      <Clock3 className="text-[#3654FF]" />
-
-                      <p className="mt-4 text-xs text-slate-500">
-                        Completed Working Hours
-                      </p>
-
-                      <p className="mt-2 text-2xl font-bold">
-
-                        {Number(payroll.regularHours || 0) +
-                          Number(payroll.overtimeHours || 0)}
-
-                        {" "}hrs
-
-                      </p>
-
-                    </div>
+                    <PayrollSummaryCard
+                      icon={Wallet}
+                      label="Gross Salary"
+                      value={formatMoney(
+                        payroll.grossSalary
+                      )}
+                      description="Total approved earnings before deductions"
+                    />
 
                     {/* NET SALARY */}
 
-                    <div className="rounded-2xl bg-[#17265B] p-6 text-white">
-
-                      <Wallet className="text-blue-200" />
-
-                      <p className="mt-4 text-xs text-blue-200">
-                        Net Salary
-                      </p>
-
-                      <p className="mt-2 text-2xl font-bold">
-                        {formatMoney(payroll.netSalary)}
-                      </p>
-
-                    </div>
-
+                    <PayrollSummaryCard
+                      icon={Wallet}
+                      label="Net Salary"
+                      value={formatMoney(
+                        payroll.netSalary
+                      )}
+                      description="Final salary after employee deductions"
+                      variant="dark"
+                    />
                   </div>
 
                   {/* ================================== */}
-                  {/* EXISTING SALARY BREAKDOWN */}
+                  {/* NEW: MONTHLY WORKING HOURS */}
                   {/* ================================== */}
 
                   <section className="rounded-2xl bg-white p-6 shadow-sm">
 
-                    <h3 className="mb-5 text-lg font-bold">
-                      Salary Breakdown
-                    </h3>
+                    <div className="mb-5 flex items-center gap-3">
+
+                      <div className="rounded-xl bg-[#EDF1FF] p-3">
+
+                        <Clock3
+                          size={22}
+                          className="text-[#3654FF]"
+                        />
+                      </div>
+
+                      <div>
+
+                        <h3 className="text-lg font-bold">
+                          Monthly Working Hours
+                        </h3>
+
+                        <p className="mt-1 text-xs text-slate-500">
+                          Regular and overtime hours
+                          included in your approved salary.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+
+                      {/* COMPLETED WORK DAYS */}
+
+                      <div className="rounded-xl border border-[#E5EAF5] bg-[#F8FAFF] p-4">
+
+                        <CalendarCheck2
+                          size={20}
+                          className="text-[#3654FF]"
+                        />
+
+                        <p className="mt-3 text-xs text-slate-500">
+                          Completed Work Days
+                        </p>
+
+                        <p className="mt-2 text-xl font-bold">
+
+                          {formatWorkDays(
+                            payroll.completedWorkDays
+                          )}
+                        </p>
+                      </div>
+
+                      {/* REGULAR WORKING HOURS */}
+
+                      <div className="rounded-xl border border-[#E5EAF5] bg-[#F8FAFF] p-4">
+
+                        <Clock3
+                          size={20}
+                          className="text-[#3654FF]"
+                        />
+
+                        <p className="mt-3 text-xs text-slate-500">
+                          Regular Working Hours
+                        </p>
+
+                        <p className="mt-2 text-xl font-bold">
+
+                          {formatHours(
+                            regularHours
+                          )}
+                        </p>
+                      </div>
+
+                      {/* ELIGIBLE OVERTIME HOURS */}
+
+                      <div className="rounded-xl border border-emerald-100 bg-emerald-50 p-4">
+
+                        <Timer
+                          size={20}
+                          className="text-emerald-600"
+                        />
+
+                        <p className="mt-3 text-xs text-emerald-700">
+                          Eligible Overtime Hours
+                        </p>
+
+                        <p className="mt-2 text-xl font-bold text-emerald-800">
+
+                          {formatHours(
+                            overtimeHours
+                          )}
+                        </p>
+                      </div>
+
+                      {/* TOTAL APPROVED HOURS */}
+
+                      <div className="rounded-xl bg-[#EDF1FF] p-4">
+
+                        <Clock3
+                          size={20}
+                          className="text-[#3654FF]"
+                        />
+
+                        <p className="mt-3 text-xs text-slate-600">
+                          Total Approved Hours
+                        </p>
+
+                        <p className="mt-2 text-xl font-bold text-[#17265B]">
+
+                          {formatHours(
+                            totalWorkingHours
+                          )}
+                        </p>
+
+                        <p className="mt-2 text-[11px] text-slate-500">
+                          Regular hours + overtime hours
+                        </p>
+                      </div>
+                    </div>
+
+                    <p className="mt-4 text-xs leading-5 text-slate-500">
+                      These working hours are taken directly
+                      from your approved monthly payroll record.
+                    </p>
+                  </section>
+
+                  {/* ================================== */}
+                  {/* NEW: OVERTIME PAYMENT DETAILS */}
+                  {/* ================================== */}
+
+                  <section className="rounded-2xl border border-[#E5EAF5] bg-white p-6 shadow-sm">
+
+                    <div className="mb-5 flex items-center gap-3">
+
+                      <div className="rounded-xl bg-emerald-50 p-3">
+
+                        <Timer
+                          size={23}
+                          className="text-emerald-600"
+                        />
+                      </div>
+
+                      <div>
+
+                        <h3 className="text-lg font-bold">
+                          Overtime Payment
+                        </h3>
+
+                        <p className="mt-1 text-xs text-slate-500">
+                          Additional earnings included
+                          in your approved monthly salary.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="grid gap-4 sm:grid-cols-2">
+
+                      {/* APPROVED OVERTIME HOURS */}
+
+                      <div className="rounded-xl border border-[#E5EAF5] bg-[#F8FAFF] p-5">
+
+                        <p className="text-xs text-slate-500">
+                          Approved Overtime Hours
+                        </p>
+
+                        <p className="mt-2 text-2xl font-bold text-[#17265B]">
+
+                          {formatHours(
+                            payroll.overtimeHours
+                          )}
+                        </p>
+                      </div>
+
+                      {/* APPROVED OVERTIME PAYMENT */}
+
+                      <div className="rounded-xl border border-emerald-100 bg-emerald-50 p-5">
+
+                        <p className="text-xs font-semibold text-emerald-700">
+                          Total Overtime Payment
+                        </p>
+
+                        <p className="mt-2 text-2xl font-extrabold text-emerald-800">
+
+                          {formatMoney(
+                            payroll.overtimePay
+                          )}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="mt-4 rounded-xl bg-[#EDF1FF] p-4">
+
+                      <div className="flex items-start gap-2">
+
+                        <Clock3
+                          size={17}
+                          className="mt-0.5 shrink-0 text-[#3654FF]"
+                        />
+
+                        <div>
+
+                          <p className="text-xs font-bold text-[#17265B]">
+                            Current Overtime Policy
+                          </p>
+
+                          <p className="mt-2 text-xs leading-5 text-slate-600">
+                            Under the updated payroll policy,
+                            eligible overtime is calculated
+                            from actual completed working time
+                            after 5:00 PM in Sri Lanka local time.
+                          </p>
+
+                          <p className="mt-2 text-xs leading-5 text-slate-600">
+                            When a fixed overtime hourly rate
+                            is configured, the payment is
+                            calculated using eligible overtime
+                            hours and that hourly rate.
+                          </p>
+
+                          <p className="mt-2 text-xs leading-5 text-slate-600">
+                            Previously approved payslips retain
+                            their original calculated amounts.
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+
+                    {isMonthlySalary && (
+
+                      <p className="mt-4 text-xs font-semibold leading-5 text-emerald-700">
+                        Your approved overtime earnings
+                        are included in your gross salary
+                        together with your monthly basic salary.
+                      </p>
+                    )}
+                  </section>
+
+                  {/* ================================== */}
+                  {/* UPDATED SALARY BREAKDOWN */}
+                  {/* ================================== */}
+
+                  <section className="rounded-2xl bg-white p-6 shadow-sm">
+
+                    <div className="mb-5 flex items-center gap-2">
+
+                      <Wallet
+                        size={21}
+                        className="text-[#3654FF]"
+                      />
+
+                      <h3 className="text-lg font-bold">
+                        Salary Breakdown
+                      </h3>
+                    </div>
 
                     <div className="space-y-4 text-sm">
 
-                      {[
-                        [
-                          "Regular Pay",
-                          payroll.regularPay,
-                        ],
+                      {/* ============================== */}
+                      {/* EARNINGS */}
+                      {/* ============================== */}
 
-                        [
-                          "Overtime Pay",
-                          payroll.overtimePay,
-                        ],
-
-                        [
-                          "Other Earnings",
-                          payroll.otherEarnings,
-                        ],
-
-                        ...(
-                          hasLunchAllowance
-                            ? [[
-                                "Own-Lunch Allowance",
-                                payroll.lunchAllowance,
-                              ]]
-                            : []
-                        ),
-
-                        [
-                          "Gross Salary",
-                          payroll.grossSalary,
-                        ],
-
-                        [
-                          "Employee EPF (8%)",
-                          payroll.epfEmployee,
-                        ],
-
-                        [
-                          "Other Deductions",
-                          payroll.otherDeductions,
-                        ],
-
-                      ].map(([label, value]) => (
-
-                        <div
-                          key={label}
-                          className="flex justify-between gap-3 border-b border-slate-100 pb-3"
-                        >
-
-                          <span className="text-slate-600">
-                            {label}
-                          </span>
-
-                          <strong>
-                            {formatMoney(value)}
-                          </strong>
-
-                        </div>
-
-                      ))}
-
-                      <div className="flex justify-between gap-3 rounded-xl bg-[#EDF1FF] p-4 font-bold">
-
-                        <span>Net Salary</span>
-
-                        <span>
-                          {formatMoney(payroll.netSalary)}
-                        </span>
-
+                      <div className="text-xs font-bold uppercase tracking-wide text-slate-500">
+                        Earnings
                       </div>
 
-                    </div>
+                      {/* BASIC SALARY / REGULAR PAY */}
 
+                      <div className="flex justify-between gap-3 border-b border-slate-100 pb-3">
+
+                        <span className="text-slate-600">
+                          {basicPayLabel}
+                        </span>
+
+                        <strong className="text-right">
+
+                          {formatMoney(
+                            payroll.regularPay
+                          )}
+                        </strong>
+                      </div>
+
+                      {/* OVERTIME PAY */}
+
+                      <div className="flex justify-between gap-3 rounded-xl bg-emerald-50 px-3 py-3">
+
+                        <div>
+
+                          <span className="font-semibold text-emerald-700">
+                            Overtime Pay
+                          </span>
+
+                          <p className="mt-1 text-[11px] text-emerald-600">
+
+                            {formatHours(
+                              payroll.overtimeHours
+                            )}
+                          </p>
+                        </div>
+
+                        <strong className="text-right text-emerald-800">
+
+                          {formatMoney(
+                            payroll.overtimePay
+                          )}
+                        </strong>
+                      </div>
+
+                      {/* OTHER EARNINGS */}
+
+                      <div className="flex justify-between gap-3 border-b border-slate-100 pb-3">
+
+                        <span className="text-slate-600">
+                          Other Earnings
+                        </span>
+
+                        <strong className="text-right">
+
+                          {formatMoney(
+                            payroll.otherEarnings
+                          )}
+                        </strong>
+                      </div>
+
+                      {/* OWN-LUNCH ALLOWANCE */}
+
+                      {hasLunchAllowance && (
+
+                        <div className="flex justify-between gap-3 border-b border-slate-100 pb-3">
+
+                          <div>
+
+                            <span className="text-slate-600">
+                              Own-Lunch Allowance
+                            </span>
+
+                            {hasEligibleOwnLunchDays && (
+
+                              <p className="mt-1 text-[11px] text-slate-500">
+
+                                Eligible own-lunch days:{" "}
+
+                                {formatWorkDays(
+                                  payroll.eligibleOwnLunchDays
+                                )}
+                              </p>
+                            )}
+                          </div>
+
+                          <strong className="text-right">
+
+                            {formatMoney(
+                              payroll.lunchAllowance
+                            )}
+                          </strong>
+                        </div>
+                      )}
+
+                      {/* GROSS SALARY */}
+
+                      <div className="flex justify-between gap-3 rounded-xl bg-[#F4F7FF] p-4 font-bold">
+
+                        <span>
+                          Gross Salary
+                        </span>
+
+                        <span className="text-right">
+
+                          {formatMoney(
+                            payroll.grossSalary
+                          )}
+                        </span>
+                      </div>
+
+                      {/* ============================== */}
+                      {/* DEDUCTIONS */}
+                      {/* ============================== */}
+
+                      <div className="pt-3 text-xs font-bold uppercase tracking-wide text-slate-500">
+                        Deductions
+                      </div>
+
+                      {/* EPF / ETF ELIGIBLE EARNINGS */}
+
+                      {hasEpfEligibleEarnings && (
+
+                        <div className="flex justify-between gap-3 border-b border-slate-100 pb-3">
+
+                          <span className="text-slate-600">
+                            EPF / ETF Eligible Earnings
+                          </span>
+
+                          <strong className="text-right">
+
+                            {formatMoney(
+                              payroll.epfEligibleEarnings
+                            )}
+                          </strong>
+                        </div>
+                      )}
+
+                      {/* EMPLOYEE EPF */}
+
+                      <div className="flex justify-between gap-3 border-b border-slate-100 pb-3">
+
+                        <span className="text-slate-600">
+                          Employee EPF (8%)
+                        </span>
+
+                        <strong className="text-right text-red-600">
+
+                          {formatMoney(
+                            payroll.epfEmployee
+                          )}
+                        </strong>
+                      </div>
+
+                      {/* OTHER DEDUCTIONS */}
+
+                      <div className="flex justify-between gap-3 border-b border-slate-100 pb-3">
+
+                        <span className="text-slate-600">
+                          Other Deductions
+                        </span>
+
+                        <strong className="text-right text-red-600">
+
+                          {formatMoney(
+                            payroll.otherDeductions
+                          )}
+                        </strong>
+                      </div>
+
+                      {/* ============================== */}
+                      {/* FINAL NET SALARY */}
+                      {/* ============================== */}
+
+                      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#17265B] p-5 font-bold text-white">
+
+                        <div>
+
+                          <span className="text-sm">
+                            Net Salary
+                          </span>
+
+                          <p className="mt-1 text-[11px] font-normal text-blue-200">
+                            Final approved salary
+                          </p>
+                        </div>
+
+                        <span className="text-xl">
+
+                          {formatMoney(
+                            payroll.netSalary
+                          )}
+                        </span>
+                      </div>
+                    </div>
                   </section>
 
                   {/* ================================== */}
@@ -1888,7 +2795,6 @@ export default function EmployeeDashboard({
                       <h3 className="text-lg font-bold">
                         Employer Contributions
                       </h3>
-
                     </div>
 
                     <div className="grid gap-4 sm:grid-cols-2">
@@ -1902,9 +2808,11 @@ export default function EmployeeDashboard({
                         </p>
 
                         <p className="mt-2 text-xl font-bold">
-                          {formatMoney(payroll.epfEmployer)}
-                        </p>
 
+                          {formatMoney(
+                            payroll.epfEmployer
+                          )}
+                        </p>
                       </div>
 
                       {/* EMPLOYER ETF */}
@@ -1916,11 +2824,12 @@ export default function EmployeeDashboard({
                         </p>
 
                         <p className="mt-2 text-xl font-bold">
-                          {formatMoney(payroll.etfEmployer)}
+
+                          {formatMoney(
+                            payroll.etfEmployer
+                          )}
                         </p>
-
                       </div>
-
                     </div>
 
                     <p className="mt-4 text-xs text-slate-500">
@@ -1928,29 +2837,56 @@ export default function EmployeeDashboard({
                       by the company and are not
                       deducted from your net salary.
                     </p>
-
                   </section>
 
+                  {/* ================================== */}
+                  {/* NEW: APPROVED PAYROLL INFORMATION */}
+                  {/* ================================== */}
+
+                  <div className="rounded-xl border border-[#DAE3FF] bg-[#EDF1FF] p-4">
+
+                    <div className="flex items-start gap-3">
+
+                      <ShieldCheck
+                        size={19}
+                        className="mt-0.5 shrink-0 text-[#3654FF]"
+                      />
+
+                      <div>
+
+                        <p className="text-xs font-bold text-[#17265B]">
+                          Approved Payroll Information
+                        </p>
+
+                        <p className="mt-2 text-xs leading-6 text-slate-600">
+                          This salary record has been approved
+                          by the Factory Manager. All salary,
+                          overtime, allowance and deduction
+                          amounts are obtained from your
+                          approved payroll record.
+                        </p>
+
+                        <p className="mt-2 text-xs leading-5 text-slate-600">
+                          Contact the Factory Manager if
+                          you have any questions regarding
+                          your working hours or salary.
+                        </p>
+                      </div>
+                    </div>
+                  </div>
                 </>
 
               ) : null}
-
             </div>
 
           ) : accountReady &&
-            effectiveMenu === "Account Security" ? (
+            effectiveMenu ===
+              "Account Security" ? (
 
             // ========================================
             // SECTION 4: OPTIONAL ACCOUNT SECURITY
             //
-            // Employee has already completed the
-            // mandatory first-login password change.
-            //
-            // Employee can voluntarily change their
-            // personal password whenever needed.
-            //
-            // No mandatory password warning should
-            // appear in this mode.
+            // Existing functionality preserved.
             // ========================================
 
             <section
@@ -1977,9 +2913,7 @@ export default function EmployeeDashboard({
                     You can update your personal password
                     whenever needed.
                   </p>
-
                 </div>
-
               </div>
 
               {/* VOLUNTARY PASSWORD CHANGE FORM */}
@@ -1987,17 +2921,16 @@ export default function EmployeeDashboard({
               <EmployeePasswordPanel
                 key="voluntary-password-change"
                 forceChange={false}
-                onPasswordChanged={handlePasswordChanged}
+                onPasswordChanged={
+                  handlePasswordChanged
+                }
               />
-
             </section>
 
           ) : null}
 
         </main>
-
       </div>
-
     </div>
   );
 }

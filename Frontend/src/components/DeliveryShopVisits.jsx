@@ -24,6 +24,7 @@ import {
   RefreshCw,
   Store,
   AlertTriangle,
+  Truck,
 } from "lucide-react";
 
 import "leaflet/dist/leaflet.css";
@@ -33,6 +34,26 @@ import markerIconUrl from
 
 import markerShadowUrl from
   "leaflet/dist/images/marker-shadow.png";
+
+// ========================================
+// NEW: LIVE DELIVERY VEHICLE TRACKING
+//
+// Reuses GPS coordinates received from
+// DeliveryPersonDashboard.jsx.
+//
+// No additional continuous GPS watcher.
+// No duplicate vehicle location API calls.
+// ========================================
+
+import LiveDeliveryVehicleMarker from
+  "./LiveDeliveryVehicleMarker";
+
+import DeliveryVehicleTrail from
+  "./DeliveryVehicleTrail";
+
+import DeliveryMapControls, {
+  DeliveryVehicleMapViewport,
+} from "./DeliveryMapControls";
 
 // ========================================
 // EXISTING LEAFLET SAVED SHOP MARKER
@@ -48,12 +69,7 @@ const shopIcon = L.icon({
 });
 
 // ========================================
-// NEW: UNSAVED SHOP LOCATION MARKER
-//
-// Blue markers represent saved shops.
-// Orange markers represent unsaved locations.
-//
-// Only visual presentation is changed.
+// EXISTING UNSAVED SHOP LOCATION MARKER
 // ========================================
 
 const draftShopIcon = L.divIcon({
@@ -82,9 +98,7 @@ const draftShopIcon = L.divIcon({
   `,
 
   iconSize: [28, 38],
-
   iconAnchor: [14, 33],
-
   popupAnchor: [0, -32],
 });
 
@@ -106,6 +120,16 @@ const DEFAULT_CENTER = [
 ];
 
 const DEFAULT_ZOOM = 8;
+
+// ========================================
+// NEW: VEHICLE TRACKING CONFIGURATION
+// ========================================
+
+const VEHICLE_ANIMATION_DURATION = 1500;
+
+const GPS_STALE_AFTER_MS = 30000;
+
+const VEHICLE_TRAIL_COLOR = "#17A778";
 
 // ========================================
 // EXISTING AUTHENTICATION
@@ -133,13 +157,7 @@ function getToken() {
 }
 
 // ========================================
-// UPDATED: API REQUEST HELPER
-//
-// Existing endpoint and JWT authentication
-// remain unchanged.
-//
-// AbortController support is preserved
-// when changing vehicles or leaving the page.
+// EXISTING API REQUEST HELPER
 // ========================================
 
 async function visitApi(
@@ -249,17 +267,10 @@ const buttonClass =
   "disabled:cursor-not-allowed disabled:opacity-50";
 
 // ========================================
-// UPDATED: GPS COORDINATE VALIDATION
+// EXISTING GPS COORDINATE VALIDATION
 //
-// Reject:
-// - NULL
-// - undefined
-// - empty strings
-// - invalid numbers
-// - out-of-range coordinates
-//
-// Prevents missing GPS values from being
-// incorrectly interpreted as zero.
+// Missing GPS coordinates must not be
+// interpreted as zero.
 // ========================================
 
 function validCoordinates(
@@ -296,19 +307,10 @@ function validCoordinates(
 }
 
 // ========================================
-// NEW: NORMALIZE SAVED SHOP RESPONSE
+// EXISTING SAVED SHOP NORMALIZATION
 //
-// Supports both Java DTO field names and
-// PostgreSQL-style field names.
-//
-// Examples:
-//
-// shopName / shop_name
-// shopAddress / shop_address
-// vehicleNumber / vehicle_number
-// visitedAt / visited_at
-//
-// Does not create or modify database data.
+// Supports Java DTO field names and
+// PostgreSQL-style response fields.
 // ========================================
 
 function normalizeShop(shop) {
@@ -416,13 +418,8 @@ function normalizeShop(shop) {
 }
 
 // ========================================
-// NEW: NORMALIZE SHOP VISITS API RESPONSE
-//
-// Supports existing array response and
-// commonly used response wrappers.
-//
-// Invalid response structures are reported
-// rather than silently displaying zero shops.
+// EXISTING SHOP VISITS RESPONSE
+// NORMALIZATION
 // ========================================
 
 function normalizeShopResponse(response) {
@@ -472,7 +469,7 @@ function normalizeShopResponse(response) {
 }
 
 // ========================================
-// NEW: FORMAT VISIT DATE
+// EXISTING DATE FORMATTING
 // ========================================
 
 function formatVisitDate(value) {
@@ -495,7 +492,7 @@ function formatVisitDate(value) {
 }
 
 // ========================================
-// NEW: SAVED SHOP REACT KEY
+// EXISTING SAVED SHOP REACT KEY
 // ========================================
 
 function shopKey(shop, index) {
@@ -507,6 +504,12 @@ function shopKey(shop, index) {
 
 // ========================================
 // EXISTING MAP CLICK SELECTOR
+//
+// Clicking the map selects the draft
+// shop location.
+//
+// Live vehicle GPS coordinates do not
+// modify this draft location.
 // ========================================
 
 function MapClickSelector({
@@ -532,7 +535,7 @@ function MapClickSelector({
 }
 
 // ========================================
-// UPDATED: MAP FOCUS
+// EXISTING MAP FOCUS
 //
 // Focuses on a manually selected location
 // or an existing saved shop location.
@@ -572,14 +575,16 @@ function MapFocus({ location }) {
 }
 
 // ========================================
-// NEW: AUTOMATIC SAVED SHOP MAP BOUNDS
+// EXISTING AUTOMATIC SAVED SHOP MAP BOUNDS
 //
-// When saved shops are retrieved:
-// - One shop: focus on its location.
-// - Multiple shops: fit all returned pins.
+// One shop:
+// Focus on its location.
 //
-// Does not continuously reset the user's
-// map position during normal interaction.
+// Multiple shops:
+// Fit all returned saved pins.
+//
+// Disabled while following or centering
+// the current delivery vehicle.
 // ========================================
 
 function SavedShopMapBounds({
@@ -660,15 +665,7 @@ function SavedShopMapBounds({
 }
 
 // ========================================
-// NEW: MAP RESIZE HANDLER
-//
-// Corrects Leaflet map dimensions when:
-// - The dashboard becomes visible.
-// - The browser is resized.
-// - The form height changes.
-// - The map container changes size.
-//
-// Does not change GPS data.
+// EXISTING MAP RESIZE HANDLER
 // ========================================
 
 function MapResizeHandler() {
@@ -748,15 +745,35 @@ function MapResizeHandler() {
 // ========================================
 // MAIN COMPONENT
 //
-// Existing vehicleNumber prop preserved.
+// Existing prop:
 //
-// The backend remains responsible for
-// deciding which saved visits the current
-// authenticated delivery person can view.
+// vehicleNumber
+//
+// New props:
+//
+// vehicleLocation:
+// Actual GPS coordinates received from
+// the Delivery Person Dashboard.
+//
+// trackingActive:
+// Whether vehicle GPS tracking is active.
+//
+// trackingSessionKey:
+// Identifies the current tracking session
+// so old vehicle trails can be discarded.
+//
+// This component does not upload vehicle
+// GPS coordinates to the backend.
 // ========================================
 
 export default function DeliveryShopVisits({
   vehicleNumber = "",
+
+  vehicleLocation = null,
+
+  trackingActive = false,
+
+  trackingSessionKey = "",
 }) {
 
   // ======================================
@@ -788,7 +805,13 @@ export default function DeliveryShopVisits({
     useState("");
 
   // ======================================
-  // EXISTING GPS STATE
+  // EXISTING SHOP GPS STATE
+  //
+  // These coordinates belong to the
+  // manually registered shop.
+  //
+  // They are independent from the current
+  // vehicle GPS coordinates.
   // ======================================
 
   const [latitude, setLatitude] =
@@ -822,10 +845,7 @@ export default function DeliveryShopVisits({
     useState("");
 
   // ======================================
-  // NEW: SAVED SHOPS LOADING ERROR
-  //
-  // Distinguishes an empty successful
-  // response from a failed API request.
+  // EXISTING SAVED SHOPS LOADING STATE
   // ======================================
 
   const [
@@ -844,7 +864,7 @@ export default function DeliveryShopVisits({
   ] = useState(null);
 
   // ======================================
-  // NEW: MAP VIEWPORT STATE
+  // EXISTING MAP VIEWPORT STATE
   // ======================================
 
   const [
@@ -858,7 +878,35 @@ export default function DeliveryShopVisits({
   ] = useState(0);
 
   // ======================================
-  // NEW: REQUEST MANAGEMENT
+  // NEW: LIVE VEHICLE MAP CONTROL STATE
+  //
+  // Follow Vehicle:
+  // Automatically follows received GPS.
+  //
+  // Show Vehicle Trail:
+  // Controls trail visibility.
+  //
+  // Center Vehicle Request:
+  // Allows repeated manual centering.
+  // ======================================
+
+  const [
+    followVehicle,
+    setFollowVehicle,
+  ] = useState(false);
+
+  const [
+    showVehicleTrail,
+    setShowVehicleTrail,
+  ] = useState(true);
+
+  const [
+    centerVehicleRequest,
+    setCenterVehicleRequest,
+  ] = useState(0);
+
+  // ======================================
+  // EXISTING REQUEST MANAGEMENT
   // ======================================
 
   const mountedRef =
@@ -880,7 +928,7 @@ export default function DeliveryShopVisits({
     useRef(null);
 
   // ======================================
-  // SELECTED VEHICLE NUMBER
+  // EXISTING SELECTED VEHICLE NUMBER
   // ======================================
 
   const selectedVehicleNumber =
@@ -889,17 +937,176 @@ export default function DeliveryShopVisits({
       .toUpperCase();
 
   // ======================================
-  // UPDATED: LOAD SAVED SHOPS
+  // NEW: VALIDATE LIVE VEHICLE LOCATION
   //
-  // Existing GET endpoint preserved:
+  // Prevents displaying GPS coordinates
+  // belonging to another selected vehicle.
+  //
+  // No fake fallback coordinates.
+  //
+  // Missing or invalid locations are not
+  // displayed on the map.
+  // ======================================
+
+  const currentVehicleLocation =
+    useMemo(() => {
+
+      if (
+        !selectedVehicleNumber ||
+        !vehicleLocation ||
+        typeof vehicleLocation !== "object"
+      ) {
+        return null;
+      }
+
+      const locationVehicleNumber =
+        String(
+          vehicleLocation.vehicleNumber || ""
+        )
+          .trim()
+          .toUpperCase();
+
+      if (
+        locationVehicleNumber &&
+        locationVehicleNumber !== selectedVehicleNumber
+      ) {
+        return null;
+      }
+
+      if (
+        !validCoordinates(
+          vehicleLocation.latitude,
+          vehicleLocation.longitude
+        )
+      ) {
+        return null;
+      }
+
+      return {
+        ...vehicleLocation,
+
+        vehicleNumber:
+          selectedVehicleNumber,
+
+        latitude:
+          Number(vehicleLocation.latitude),
+
+        longitude:
+          Number(vehicleLocation.longitude),
+      };
+
+    }, [
+      selectedVehicleNumber,
+      vehicleLocation,
+    ]);
+
+  // ======================================
+  // NEW: TRACKING AVAILABILITY
+  //
+  // A vehicle must be selected and GPS
+  // tracking must be enabled in the parent.
+  // ======================================
+
+  const vehicleTrackingEnabled =
+    Boolean(
+      selectedVehicleNumber &&
+      trackingActive
+    );
+
+  // ======================================
+  // NEW: FOLLOW VEHICLE HANDLER
+  //
+  // Disable automatic shop bounds and
+  // existing shop focus while following.
+  //
+  // Prevents two map viewport controllers
+  // from competing against each other.
+  // ======================================
+
+  const handleFollowVehicleChange =
+    useCallback((enabled) => {
+
+      const nextValue =
+        Boolean(enabled);
+
+      if (nextValue) {
+
+        if (!vehicleTrackingEnabled) {
+          return;
+        }
+
+        setFocusLocation(null);
+
+        setFitSavedShops(false);
+      }
+
+      setFollowVehicle(nextValue);
+
+    }, [vehicleTrackingEnabled]);
+
+  // ======================================
+  // NEW: CENTER CURRENT DELIVERY VEHICLE
+  //
+  // Manual centering is independent from
+  // continuous Follow Vehicle mode.
+  //
+  // The shop registration form remains
+  // unchanged.
+  // ======================================
+
+  const centerOnVehicle =
+    useCallback(() => {
+
+      if (
+        !vehicleTrackingEnabled ||
+        !currentVehicleLocation
+      ) {
+        return;
+      }
+
+      setFollowVehicle(false);
+
+      setFocusLocation(null);
+
+      setFitSavedShops(false);
+
+      setCenterVehicleRequest(
+        (previous) => previous + 1
+      );
+
+    }, [
+      currentVehicleLocation,
+      vehicleTrackingEnabled,
+    ]);
+
+  // ======================================
+  // NEW: DISABLE FOLLOW MODE WHEN TRACKING
+  // STOPS OR THE GPS SESSION CHANGES
+  //
+  // The original saved shop data and
+  // draft registration form are retained.
+  // ======================================
+
+  useEffect(() => {
+
+    setFollowVehicle(false);
+
+  }, [
+    selectedVehicleNumber,
+    trackingSessionKey,
+    vehicleTrackingEnabled,
+  ]);
+
+  // ======================================
+  // EXISTING LOAD SAVED SHOPS
   //
   // GET /api/delivery/shop-visits
   //
-  // No frontend filtering by delivery
-  // person or vehicle is introduced.
+  // All authorized shop records are
+  // displayed without vehicle filtering.
   //
-  // All records authorized and returned
-  // by the backend are displayed.
+  // Refreshing shops exits follow mode
+  // and restores the saved pins viewport.
   // ======================================
 
   const loadShops = useCallback(
@@ -908,8 +1115,6 @@ export default function DeliveryShopVisits({
       if (!mountedRef.current) {
         return false;
       }
-
-      // Cancel an outdated GET request.
 
       requestRef.current?.abort();
 
@@ -956,7 +1161,9 @@ export default function DeliveryShopVisits({
 
         setLoadError("");
 
-        // Automatically display saved pins.
+        // Restore saved shop viewport.
+
+        setFollowVehicle(false);
 
         setFocusLocation(null);
 
@@ -1003,16 +1210,13 @@ export default function DeliveryShopVisits({
   );
 
   // ======================================
-  // UPDATED: INITIAL SAVED SHOP RETRIEVAL
+  // EXISTING INITIAL SAVED SHOP RETRIEVAL
   //
-  // Reloads when the selected delivery
-  // vehicle changes.
+  // Reload only when the selected vehicle
+  // changes or the component mounts.
   //
-  // Old vehicle records are cleared until
-  // the new authorized response is loaded.
-  //
-  // The vehicle number is not used as
-  // a client-side authorization filter.
+  // Live vehicle GPS changes do NOT
+  // trigger additional shop API requests.
   // ======================================
 
   useEffect(() => {
@@ -1027,9 +1231,18 @@ export default function DeliveryShopVisits({
 
     setLoadError("");
 
+    setFollowVehicle(false);
+
     setFocusLocation(null);
 
     setFitSavedShops(true);
+
+    // Reset cancelled operation indicators
+    // when changing the selected vehicle.
+
+    setSaving(false);
+
+    setLocating(false);
 
     void loadShops();
 
@@ -1056,7 +1269,7 @@ export default function DeliveryShopVisits({
   ]);
 
   // ======================================
-  // NEW: MANUAL REFRESH
+  // EXISTING MANUAL REFRESH
   // ======================================
 
   async function handleRefresh() {
@@ -1070,7 +1283,10 @@ export default function DeliveryShopVisits({
   }
 
   // ======================================
-  // EXISTING: SELECT MAP LOCATION
+  // EXISTING SELECT MAP LOCATION
+  //
+  // Updated to disable follow mode when
+  // selecting a manual shop pin.
   // ======================================
 
   function chooseLocation(point) {
@@ -1103,8 +1319,10 @@ export default function DeliveryShopVisits({
       lng.toFixed(6)
     );
 
-    // Do not automatically move back to
-    // saved shops while selecting a draft.
+    // Stop following the vehicle when
+    // manually choosing a shop location.
+
+    setFollowVehicle(false);
 
     setFitSavedShops(false);
 
@@ -1121,7 +1339,15 @@ export default function DeliveryShopVisits({
   }
 
   // ======================================
-  // EXISTING: USE DEVICE GPS
+  // EXISTING USE DEVICE GPS
+  //
+  // This existing one-time GPS operation
+  // selects the location of the new shop.
+  //
+  // It does not start another continuous
+  // vehicle GPS tracking process.
+  //
+  // It does not update delivery_vehicles.
   // ======================================
 
   function useCurrentGPS() {
@@ -1198,9 +1424,10 @@ export default function DeliveryShopVisits({
   }
 
   // ======================================
-  // NEW: FOCUS ON SAVED SHOP
+  // EXISTING FOCUS ON SAVED SHOP
   //
-  // Used by the existing View Pin button.
+  // View Pin temporarily exits vehicle
+  // follow mode.
   //
   // Does not modify the new shop form.
   // ======================================
@@ -1223,6 +1450,8 @@ export default function DeliveryShopVisits({
 
     setError("");
 
+    setFollowVehicle(false);
+
     setFitSavedShops(false);
 
     setFocusLocation({
@@ -1241,10 +1470,18 @@ export default function DeliveryShopVisits({
   }
 
   // ======================================
-  // NEW: SHOW ALL SAVED SHOP PINS
+  // EXISTING SHOW ALL SAVED SHOP PINS
+  //
+  // Exits vehicle follow mode.
+  //
+  // Does not stop GPS tracking.
+  //
+  // The vehicle marker continues updating.
   // ======================================
 
   function showAllSavedShops() {
+
+    setFollowVehicle(false);
 
     setFocusLocation(null);
 
@@ -1256,14 +1493,18 @@ export default function DeliveryShopVisits({
   }
 
   // ======================================
-  // EXISTING: SAVE SHOP VISIT
+  // EXISTING SAVE SHOP VISIT
   //
-  // Existing POST endpoint preserved.
+  // POST /api/delivery/shop-visits
   //
-  // Original payload fields unchanged.
+  // Original request payload unchanged.
   //
-  // Successful save refreshes the existing
-  // saved shops list and location map.
+  // Only the manually selected shop GPS
+  // coordinates are saved.
+  //
+  // Current vehicle location is never
+  // automatically substituted into the
+  // shop registration request.
   // ======================================
 
   async function saveVisit(event) {
@@ -1398,6 +1639,8 @@ export default function DeliveryShopVisits({
 
       setLongitude("");
 
+      setFollowVehicle(false);
+
       setFocusLocation(null);
 
       setFitSavedShops(true);
@@ -1417,10 +1660,10 @@ export default function DeliveryShopVisits({
       );
 
       // ==================================
-      // UPDATED: REFRESH SAVED SHOP PINS
+      // EXISTING SAVED SHOP PIN REFRESH
       //
-      // A refresh failure must not be
-      // treated as a failed registration.
+      // Failed refresh must not be treated
+      // as a failed shop registration.
       // ==================================
 
       const refreshed =
@@ -1477,7 +1720,11 @@ export default function DeliveryShopVisits({
   }
 
   // ======================================
-  // CURRENT DRAFT PIN
+  // EXISTING CURRENT DRAFT PIN
+  //
+  // Memoized so incoming live vehicle
+  // positions do not recreate the draft
+  // shop marker coordinates unnecessarily.
   // ======================================
 
   const hasDraftLocation =
@@ -1487,23 +1734,26 @@ export default function DeliveryShopVisits({
     );
 
   const draftPosition =
-    hasDraftLocation
+    useMemo(() => {
 
-      ? [
-          Number(latitude),
+      if (!hasDraftLocation) {
+        return null;
+      }
 
-          Number(longitude),
-        ]
+      return [
+        Number(latitude),
 
-      : null;
+        Number(longitude),
+      ];
+
+    }, [
+      hasDraftLocation,
+      latitude,
+      longitude,
+    ]);
 
   // ======================================
-  // NEW: VALID SAVED SHOP LOCATIONS
-  //
-  // Shops without GPS coordinates remain
-  // visible in the saved shops table.
-  //
-  // Only valid GPS records become pins.
+  // EXISTING VALID SAVED SHOP LOCATIONS
   // ======================================
 
   const savedShopsWithGps =
@@ -1647,7 +1897,7 @@ export default function DeliveryShopVisits({
       )}
 
       {/* ==================================
-          NEW: SAVED SHOP RETRIEVAL ERROR
+          EXISTING SAVED SHOP RETRIEVAL ERROR
       ================================== */}
 
       {loadError && (
@@ -1736,7 +1986,7 @@ export default function DeliveryShopVisits({
       )}
 
       {/* ==================================
-          NEW: SAVED LOCATION SUMMARY
+          EXISTING SAVED LOCATION SUMMARY
       ================================== */}
 
       <div className="grid gap-4 sm:grid-cols-3">
@@ -1828,7 +2078,7 @@ export default function DeliveryShopVisits({
       </div>
 
       {/* ==================================
-          MAIN FORM AND MAP
+          EXISTING MAIN FORM AND MAP
       ================================== */}
 
       <div className="grid items-stretch gap-5 lg:grid-cols-[380px_minmax(0,1fr)]">
@@ -1992,7 +2242,7 @@ export default function DeliveryShopVisits({
           </label>
 
           {/* ==================================
-              EXISTING GPS LOCATION SECTION
+              EXISTING SHOP GPS SECTION
           ================================== */}
 
           <div className="space-y-3 rounded-xl bg-slate-50 p-4">
@@ -2069,6 +2319,8 @@ export default function DeliveryShopVisits({
 
                     setLatitude(e.target.value);
 
+                    setFollowVehicle(false);
+
                     setFitSavedShops(false);
 
                   }}
@@ -2104,6 +2356,8 @@ export default function DeliveryShopVisits({
                   onChange={(e) => {
 
                     setLongitude(e.target.value);
+
+                    setFollowVehicle(false);
 
                     setFitSavedShops(false);
 
@@ -2165,8 +2419,21 @@ export default function DeliveryShopVisits({
         </form>
 
         {/* ==================================
-            UPDATED: INTERACTIVE MAP
-          ================================== */}
+            UPDATED INTERACTIVE MAP
+
+            Existing:
+            - Saved shop pins.
+            - Draft shop pin.
+            - Manual shop selection.
+
+            New:
+            - Current delivery vehicle.
+            - Animated vehicle movement.
+            - Observed vehicle trail.
+            - Follow Vehicle controls.
+            - Center Vehicle controls.
+            - GPS status.
+        ================================== */}
 
         <div
 
@@ -2207,34 +2474,100 @@ export default function DeliveryShopVisits({
 
               </div>
 
-              {/* SHOW ALL SAVED PINS */}
+              {selectedVehicleNumber && (
 
-              <button
+                <div className="inline-flex items-center gap-2 rounded-lg border border-green-100 bg-green-50 px-3 py-2 text-xs font-bold text-green-700">
 
-                type="button"
+                  <Truck size={16} />
 
-                onClick={showAllSavedShops}
+                  {selectedVehicleNumber}
 
-                disabled={
-                  loading ||
-                  savedShopsWithGps.length === 0
-                }
+                </div>
 
-                className="inline-flex items-center gap-2 rounded-lg border border-[#DCE6FF] bg-[#EAF0FF] px-3 py-2 text-xs font-bold text-[#3654FF] disabled:cursor-not-allowed disabled:opacity-50"
-
-              >
-
-                <MapPin size={15} />
-
-                Show All Saved Shops
-
-              </button>
+              )}
 
             </div>
 
-            {/* MAP LEGEND */}
+            {/* ==================================
+                NEW: LIVE VEHICLE MAP CONTROLS
 
-            <div className="mt-4 flex flex-wrap items-center gap-5 text-xs text-slate-600">
+                Includes:
+                - GPS tracking status.
+                - Vehicle number.
+                - Current speed when available.
+                - GPS accuracy.
+                - Last GPS update.
+                - Follow Vehicle.
+                - Center Vehicle.
+                - Show All Saved Shops.
+                - Show / Hide Trail.
+
+                This replaces the previous
+                standalone Show All Saved Shops
+                button.
+            ================================== */}
+
+            <div className="mt-4">
+
+              <DeliveryMapControls
+
+                location={
+                  currentVehicleLocation
+                }
+
+                vehicleNumber={
+                  selectedVehicleNumber
+                }
+
+                trackingActive={
+                  vehicleTrackingEnabled
+                }
+
+                followVehicle={
+                  followVehicle
+                }
+
+                showTrail={
+                  showVehicleTrail
+                }
+
+                savedShopCount={
+                  savedShopsWithGps.length
+                }
+
+                loading={loading}
+
+                staleAfterMs={
+                  GPS_STALE_AFTER_MS
+                }
+
+                onFollowVehicleChange={
+                  handleFollowVehicleChange
+                }
+
+                onCenterVehicle={
+                  centerOnVehicle
+                }
+
+                onShowAllShops={
+                  showAllSavedShops
+                }
+
+                onShowTrailChange={
+                  setShowVehicleTrail
+                }
+
+              />
+
+            </div>
+
+            {/* ==================================
+                UPDATED MAP LEGEND
+            ================================== */}
+
+            <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-3 text-xs text-slate-600">
+
+              {/* EXISTING SAVED SHOP */}
 
               <div className="flex items-center gap-2">
 
@@ -2244,6 +2577,8 @@ export default function DeliveryShopVisits({
 
               </div>
 
+              {/* EXISTING UNSAVED SHOP */}
+
               <div className="flex items-center gap-2">
 
                 <span className="h-3 w-3 rounded-full bg-amber-500" />
@@ -2252,16 +2587,49 @@ export default function DeliveryShopVisits({
 
               </div>
 
+              {/* NEW LIVE VEHICLE */}
+
+              <div className="flex items-center gap-2">
+
+                <span className="flex h-5 w-5 items-center justify-center rounded-md bg-green-600 text-white">
+
+                  <Truck size={13} />
+
+                </span>
+
+                Current delivery vehicle
+
+              </div>
+
+              {/* NEW VEHICLE TRAIL */}
+
+              <div className="flex items-center gap-2">
+
+                <span
+
+                  className="h-1 w-7 rounded-full"
+
+                  style={{
+                    backgroundColor:
+                      VEHICLE_TRAIL_COLOR,
+                  }}
+
+                />
+
+                Vehicle movement trail
+
+              </div>
+
             </div>
 
           </div>
 
           {/* ==================================
-              UPDATED MAP HEIGHT
+              EXISTING INTERACTIVE MAP
 
-              Fills the available card height
-              instead of leaving unnecessary
-              white space below the map.
+              Original map height and
+              OpenStreetMap integration
+              remain unchanged.
           ================================== */}
 
           <div className="relative min-h-[510px] flex-1">
@@ -2307,27 +2675,144 @@ export default function DeliveryShopVisits({
 
               />
 
-              {/* NEW MAP RESIZE SUPPORT */}
+              {/* EXISTING MAP RESIZE SUPPORT */}
 
               <MapResizeHandler />
 
-              {/* AUTOMATIC SAVED SHOP BOUNDS */}
+              {/* ==================================
+                  EXISTING SAVED SHOP BOUNDS
+
+                  Disabled while following
+                  the selected vehicle.
+              ================================== */}
 
               <SavedShopMapBounds
 
                 shops={savedShopsWithGps}
 
-                enabled={fitSavedShops}
+                enabled={
+                  fitSavedShops &&
+                  !followVehicle
+                }
 
                 refreshKey={mapRefreshKey}
 
               />
 
-              {/* SELECTED LOCATION FOCUS */}
+              {/* ==================================
+                  EXISTING SHOP LOCATION FOCUS
+              ================================== */}
 
               <MapFocus
 
-                location={focusLocation}
+                location={
+                  followVehicle
+
+                    ? null
+
+                    : focusLocation
+                }
+
+              />
+
+              {/* ==================================
+                  NEW: LIVE VEHICLE MAP VIEWPORT
+
+                  Controls automatic vehicle
+                  following and manual centering.
+
+                  User interaction can exit
+                  continuous following.
+              ================================== */}
+
+              <DeliveryVehicleMapViewport
+
+                location={
+                  currentVehicleLocation
+                }
+
+                vehicleNumber={
+                  selectedVehicleNumber
+                }
+
+                trackingActive={
+                  vehicleTrackingEnabled
+                }
+
+                followVehicle={
+                  followVehicle
+                }
+
+                centerRequest={
+                  centerVehicleRequest
+                }
+
+                onFollowVehicleChange={
+                  handleFollowVehicleChange
+                }
+
+                staleAfterMs={
+                  GPS_STALE_AFTER_MS
+                }
+
+              />
+
+              {/* ==================================
+                  NEW: ACTUAL VEHICLE MOVEMENT TRAIL
+
+                  Records observed GPS positions.
+
+                  No artificial coordinates.
+
+                  No road route simulation.
+
+                  Existing database stock and
+                  shop records are not modified.
+
+                  Trail resets when tracking stops
+                  or a different vehicle/tracking
+                  session is selected.
+              ================================== */}
+
+              <DeliveryVehicleTrail
+
+                location={
+                  currentVehicleLocation
+                }
+
+                vehicleNumber={
+                  selectedVehicleNumber
+                }
+
+                trackingActive={
+                  vehicleTrackingEnabled
+                }
+
+                trackingSessionKey={
+                  trackingSessionKey
+                }
+
+                visible={
+                  showVehicleTrail
+                }
+
+                color={
+                  VEHICLE_TRAIL_COLOR
+                }
+
+                weight={5}
+
+                opacity={0.85}
+
+                minMovementMetres={8}
+
+                maxAccuracyMetres={100}
+
+                maxGapMs={60000}
+
+                maxObservedSpeedKmh={180}
+
+                maxPoints={2000}
 
               />
 
@@ -2387,16 +2872,13 @@ export default function DeliveryShopVisits({
               )}
 
               {/* ==================================
-                  UPDATED: SAVED SHOP PINS
+                  EXISTING SAVED SHOP PINS
 
-                  Supports normalized database
-                  response fields.
+                  All authorized previously
+                  registered shops are displayed.
 
-                  No frontend filtering based
-                  on delivery person user ID.
-
-                  Displays all authorized
-                  shop visits returned by API.
+                  No filtering by delivery person
+                  or selected vehicle number.
               ================================== */}
 
               {savedShopsWithGps.map(
@@ -2548,12 +3030,62 @@ export default function DeliveryShopVisits({
                 )
               )}
 
+              {/* ==================================
+                  NEW: LIVE DELIVERY VEHICLE MARKER
+
+                  Displays the selected delivery
+                  vehicle using actual received GPS.
+
+                  Supports:
+                  - Animated marker movement.
+                  - Vehicle number label.
+                  - GPS accuracy circle.
+                  - Last updated information.
+                  - GPS status.
+                  - Speed when available.
+
+                  Coordinates originate from
+                  DeliveryPersonDashboard.jsx.
+              ================================== */}
+
+              <LiveDeliveryVehicleMarker
+
+                location={
+                  currentVehicleLocation
+                }
+
+                vehicleNumber={
+                  selectedVehicleNumber
+                }
+
+                trackingActive={
+                  vehicleTrackingEnabled
+                }
+
+                trackingSessionKey={
+                  trackingSessionKey
+                }
+
+                animationDuration={
+                  VEHICLE_ANIMATION_DURATION
+                }
+
+                staleAfterMs={
+                  GPS_STALE_AFTER_MS
+                }
+
+                showAccuracy={true}
+
+                showLabel={true}
+
+              />
+
             </MapContainer>
 
           </div>
 
           {/* ==================================
-              NEW: MAP FOOTER
+              UPDATED MAP FOOTER
           ================================== */}
 
           <div className="border-t border-slate-100 bg-[#FAFBFF] p-4">
@@ -2589,6 +3121,90 @@ export default function DeliveryShopVisits({
 
             )}
 
+            {/* ==================================
+                NEW: VEHICLE TRACKING INFORMATION
+            ================================== */}
+
+            {!vehicleTrackingEnabled ? (
+
+              <div className="mt-3 flex items-start gap-2 rounded-lg border border-amber-100 bg-amber-50 p-3 text-xs text-amber-800">
+
+                <Truck
+
+                  size={17}
+
+                  className="shrink-0"
+
+                />
+
+                <p>
+
+                  Vehicle GPS tracking is not active.
+                  Saved shop locations remain available.
+
+                </p>
+
+              </div>
+
+            ) : !currentVehicleLocation ? (
+
+              <div className="mt-3 flex items-start gap-2 rounded-lg border border-blue-100 bg-blue-50 p-3 text-xs text-blue-700">
+
+                <Crosshair
+
+                  size={17}
+
+                  className="shrink-0 animate-pulse"
+
+                />
+
+                <p>
+
+                  Waiting for the selected delivery
+                  vehicle's GPS location.
+
+                </p>
+
+              </div>
+
+            ) : (
+
+              <div className="mt-3 flex items-start gap-2 rounded-lg border border-green-100 bg-green-50 p-3 text-xs text-green-800">
+
+                <Truck
+
+                  size={17}
+
+                  className="shrink-0"
+
+                />
+
+                <div>
+
+                  <p className="font-semibold">
+
+                    Vehicle:{" "}
+
+                    {selectedVehicleNumber}
+
+                  </p>
+
+                  <p className="mt-1">
+
+                    {followVehicle
+
+                      ? "Follow Vehicle is enabled."
+
+                      : "Use Center Vehicle or Follow Vehicle to locate the vehicle on the map."}
+
+                  </p>
+
+                </div>
+
+              </div>
+
+            )}
+
           </div>
 
         </div>
@@ -2596,7 +3212,7 @@ export default function DeliveryShopVisits({
       </div>
 
       {/* ==================================
-          UPDATED: SAVED SHOP VISITS TABLE
+          EXISTING SAVED SHOP VISITS TABLE
       ================================== */}
 
       <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
@@ -2663,7 +3279,7 @@ export default function DeliveryShopVisits({
 
         </div>
 
-        {/* LOADING STATE */}
+        {/* EXISTING LOADING STATE */}
 
         {loading ? (
 
@@ -2683,7 +3299,7 @@ export default function DeliveryShopVisits({
 
         ) : loadError && !shopsLoaded ? (
 
-          /* RETRIEVAL ERROR */
+          /* EXISTING RETRIEVAL ERROR */
 
           <div className="mt-5 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
 
@@ -2694,13 +3310,7 @@ export default function DeliveryShopVisits({
 
         ) : shops.length === 0 ? (
 
-          /* ==================================
-              UPDATED EMPTY RESPONSE MESSAGE
-
-              Do not claim the database contains
-              no records simply because the API
-              returned an empty array.
-          ================================== */
+          /* EXISTING EMPTY RESPONSE MESSAGE */
 
           <div className="mt-5 rounded-xl border border-[#DCE6FF] bg-[#F5F7FF] p-5">
 
@@ -2949,10 +3559,9 @@ export default function DeliveryShopVisits({
 
           </div>
 
-        )
-        }
+        )}
 
-        {/* SAVED RECORDS FOOTER */}
+        {/* EXISTING SAVED RECORDS FOOTER */}
 
         {shopsLoaded &&
           shops.length > 0 && (

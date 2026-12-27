@@ -1,15 +1,21 @@
-
 package com.seventeen.project.service;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.sql.Date;
+import java.time.Duration;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.time.YearMonth;
 import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.TreeMap;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
@@ -23,7 +29,7 @@ import org.springframework.web.server.ResponseStatusException;
 public class EmployeePayrollService {
 
     // =====================================================
-    // DEPENDENCIES
+    // EXISTING DEPENDENCIES
     // =====================================================
 
     private final JdbcTemplate jdbc;
@@ -41,21 +47,61 @@ public class EmployeePayrollService {
     private static final BigDecimal ZERO =
             BigDecimal.ZERO;
 
-    // Existing monthly working-day divisor.
-    // This is a provisional payroll policy.
+    private static final BigDecimal SECONDS_PER_HOUR =
+            new BigDecimal("3600");
+
+    private static final String PAY_TYPE_HOURLY =
+            "HOURLY";
+
+    private static final String PAY_TYPE_MONTHLY =
+            "MONTHLY";
+
+    private static final String OUTLET_MANAGER_ROLE =
+            "OUTLET_MANAGER";
+
+    // =====================================================
+    // EXISTING FACTORY WORKING SCHEDULE
+    //
+    // Regular working period:
+    // 08:00 AM - 05:00 PM
+    //
+    // Overtime working period:
+    // 05:00 PM - midnight
+    //
+    // Regular working hours are capped at the employee's
+    // registered standard daily working hours.
+    //
+    // Early arrival does not generate overtime.
+    //
+    // Existing working schedule preserved.
+    // =====================================================
+
+    @Value("${payroll.work-start-time:08:00}")
+    private String configuredWorkStartTime = "08:00";
+
+    @Value("${payroll.work-end-time:17:00}")
+    private String configuredWorkEndTime = "17:00";
+
+    // =====================================================
+    // EXISTING MONTHLY STANDARD WORKING DAYS
+    //
+    // Used only for legacy multiplier-based calculations.
+    // =====================================================
 
     private final BigDecimal monthlyStandardDays;
 
-    // Whether the Rs. 150 own-lunch allowance
-    // is included in EPF/ETF eligible earnings.
+    // =====================================================
+    // EXISTING LUNCH CONFIGURATION
+    // =====================================================
 
     private final boolean lunchEpfEligible;
 
     // =====================================================
-    // CONSTRUCTOR
+    // EXISTING CONSTRUCTOR
     // =====================================================
 
     public EmployeePayrollService(
+
             JdbcTemplate jdbc,
 
             PayrollCalculationService payrollCalculationService,
@@ -65,6 +111,7 @@ public class EmployeePayrollService {
 
             @Value("${payroll.lunch-epf-eligible:true}")
             boolean lunchEpfEligible
+
     ) {
 
         this.jdbc = jdbc;
@@ -72,8 +119,10 @@ public class EmployeePayrollService {
         this.payrollCalculationService =
                 payrollCalculationService;
 
-        if (monthlyStandardDays == null ||
-                monthlyStandardDays.signum() <= 0) {
+        if (
+                monthlyStandardDays == null ||
+                monthlyStandardDays.signum() <= 0
+        ) {
 
             throw new IllegalArgumentException(
                     "payroll.monthly-standard-days " +
@@ -89,16 +138,18 @@ public class EmployeePayrollService {
     }
 
     // =====================================================
-    // COMMON HELPERS
+    // EXISTING COMMON HELPERS
     // =====================================================
 
     private BigDecimal decimal(Object value) {
 
         if (value == null) {
+
             return ZERO;
         }
 
         if (value instanceof BigDecimal bd) {
+
             return bd;
         }
 
@@ -107,9 +158,7 @@ public class EmployeePayrollService {
         );
     }
 
-    private BigDecimal money(
-            BigDecimal amount
-    ) {
+    private BigDecimal money(BigDecimal amount) {
 
         return (
                 amount == null
@@ -121,24 +170,18 @@ public class EmployeePayrollService {
         );
     }
 
-    private BigDecimal hours(
-            BigDecimal minutes
-    ) {
-
-        return minutes.divide(
-                new BigDecimal("60"),
-                4,
-                RoundingMode.HALF_UP
-        );
-    }
-
     private BigDecimal nonNegative(
+
             BigDecimal value,
+
             String name
+
     ) {
 
-        if (value == null ||
-                value.signum() < 0) {
+        if (
+                value == null ||
+                value.signum() < 0
+        ) {
 
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
@@ -150,17 +193,201 @@ public class EmployeePayrollService {
     }
 
     // =====================================================
-    // MONTH PARSER
+    // REQUIRED SALARY SETTINGS VALIDATION
+    // =====================================================
+
+    private BigDecimal requiredSalaryAmount(
+
+            Object value,
+
+            String field
+
+    ) {
+
+        if (value == null) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    field + " has not been configured"
+            );
+        }
+
+        return nonNegative(
+                decimal(value),
+                field
+        );
+    }
+
+    // =====================================================
+    // CONVERT ACTUAL WORKED SECONDS INTO HOURS
     //
-    // Example: 2026-11
+    // Display hours are rounded to four decimal places.
+    // Actual payment calculations retain exact seconds.
+    // =====================================================
+
+    private BigDecimal secondsToHours(
+            BigDecimal seconds
+    ) {
+
+        return seconds.divide(
+
+                SECONDS_PER_HOUR,
+
+                4,
+
+                RoundingMode.HALF_UP
+        );
+    }
+
+    // =====================================================
+    // CALCULATE PAYMENT FROM ACTUAL WORKED SECONDS
     //
-    // Uses Asia/Colombo if month is not supplied.
+    // Payment = worked seconds x hourly rate / 3600
+    // =====================================================
+
+    private BigDecimal calculatePaymentFromSeconds(
+
+            BigDecimal workedSeconds,
+
+            BigDecimal hourlyRate
+
+    ) {
+
+        nonNegative(
+                workedSeconds,
+                "Worked seconds"
+        );
+
+        nonNegative(
+                hourlyRate,
+                "Hourly payment rate"
+        );
+
+        return workedSeconds
+                .multiply(hourlyRate)
+                .divide(
+
+                        SECONDS_PER_HOUR,
+
+                        2,
+
+                        RoundingMode.HALF_UP
+                );
+    }
+
+    // =====================================================
+    // EXISTING WORKING SCHEDULE
+    // =====================================================
+
+    private record WorkingSchedule(
+
+            LocalTime startTime,
+
+            LocalTime overtimeStartTime
+
+    ) {}
+
+    private WorkingSchedule getWorkingSchedule() {
+
+        try {
+
+            LocalTime startTime =
+                    LocalTime.parse(
+                            configuredWorkStartTime.trim()
+                    );
+
+            LocalTime overtimeStartTime =
+                    LocalTime.parse(
+                            configuredWorkEndTime.trim()
+                    );
+
+            if (
+                    !overtimeStartTime.isAfter(
+                            startTime
+                    )
+            ) {
+
+                throw new IllegalArgumentException(
+                        "Factory closing time must be after opening time"
+                );
+            }
+
+            return new WorkingSchedule(
+
+                    startTime,
+
+                    overtimeStartTime
+            );
+
+        } catch (RuntimeException ex) {
+
+            throw new IllegalStateException(
+                    "Invalid factory payroll working schedule. " +
+                    "Check payroll.work-start-time and " +
+                    "payroll.work-end-time.",
+                    ex
+            );
+        }
+    }
+
+    // =====================================================
+    // UPDATED: NORMALIZE EMPLOYEE ROLE
+    //
+    // Compatible with ManagerPayrollController.java.
+    //
+    // Supported examples:
+    //
+    // Outlet Manager
+    // OUTLET_MANAGER
+    // outlet manager
+    // Outlet   Manager
+    //
+    // All normalize to OUTLET_MANAGER.
+    // =====================================================
+
+    private String normalizeEmployeeRole(
+            Object role
+    ) {
+
+        if (role == null) {
+
+            return "";
+        }
+
+        return role.toString()
+                .replaceAll("\\s+", " ")
+                .trim()
+                .replace(' ', '_')
+                .toUpperCase(Locale.ROOT);
+    }
+
+    // =====================================================
+    // IDENTIFY OUTLET MANAGER EMPLOYEE
+    // =====================================================
+
+    private boolean isOutletManager(
+            Map<String, Object> employee
+    ) {
+
+        return OUTLET_MANAGER_ROLE.equals(
+                normalizeEmployeeRole(
+                        employee.get("employeeRole")
+                )
+        );
+    }
+
+    // =====================================================
+    // EXISTING MONTH PARSER
+    //
+    // Uses Asia/Colombo if no month is supplied.
     // =====================================================
 
     public YearMonth parseMonth(String month) {
 
-        if (month == null ||
-                month.isBlank()) {
+        if (
+                month == null ||
+                month.isBlank()
+        ) {
 
             return YearMonth.now(
                     FACTORY_ZONE
@@ -183,15 +410,16 @@ public class EmployeePayrollService {
     }
 
     // =====================================================
-    // FIND EMPLOYEE ID USING LOGGED-IN EMAIL
+    // UPDATED: FIND EMPLOYEE ID USING LOGGED-IN EMAIL
     //
-    // Used by:
-    // GET /api/employee/me/payroll
+    // Supports the existing employee association
+    // for all authorized employee account roles,
+    // including OUTLET_MANAGER.
     //
-    // Employee identity is obtained from JWT.
+    // No fingerprint slot is required.
     //
-    // Never accept an arbitrary employee ID from
-    // the frontend for an employee's own payslip.
+    // Only active, non-archived employees with
+    // enabled login accounts can retrieve payslips.
     // =====================================================
 
     @Transactional(readOnly = true)
@@ -199,8 +427,10 @@ public class EmployeePayrollService {
             String email
     ) {
 
-        if (email == null ||
-                email.isBlank()) {
+        if (
+                email == null ||
+                email.isBlank()
+        ) {
 
             throw new ResponseStatusException(
                     HttpStatus.UNAUTHORIZED,
@@ -223,10 +453,15 @@ public class EmployeePayrollService {
 
                           AND u.enabled = TRUE
 
-                          AND UPPER(TRIM(e.status)) = 'ACTIVE'
+                          AND UPPER(
+                              TRIM(e.status::TEXT)
+                          ) = 'ACTIVE'
+
+                          AND e.removed_at IS NULL
 
                         LIMIT 1
                         """,
+
                         email.trim()
                 );
 
@@ -244,11 +479,14 @@ public class EmployeePayrollService {
     }
 
     // =====================================================
-    // FIND EMPLOYEE
+    // UPDATED: FIND EMPLOYEE
     //
-    // Used during salary calculation.
+    // Includes Outlet Managers even when their
+    // fingerprint_slot is NULL.
     //
-    // Existing employee fields are preserved.
+    // Employees must be active and non-archived.
+    //
+    // Matches ManagerPayrollController.java.
     // =====================================================
 
     private Map<String, Object> findEmployee(
@@ -265,12 +503,15 @@ public class EmployeePayrollService {
 
                             role AS "employeeRole",
 
-                            status AS "status"
+                            status AS "status",
+
+                            removed_at AS "removedAt"
 
                         FROM public.employee
 
                         WHERE id = ?
                         """,
+
                         employeeId
                 );
 
@@ -285,18 +526,38 @@ public class EmployeePayrollService {
         Map<String, Object> employee =
                 rows.get(0);
 
-        String status = String.valueOf(
-                employee.get("status")
-        );
+        String status =
+                String.valueOf(
+                        employee.get("status")
+                );
 
-        if (!"ACTIVE".equalsIgnoreCase(
-                status.trim()
-        )) {
+        if (
+                !"ACTIVE".equalsIgnoreCase(
+                        status.trim()
+                )
+        ) {
 
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
                     "Payroll cannot be generated for " +
                     "an inactive employee"
+            );
+        }
+
+        // =============================================
+        // PREVENT NEW PAYROLL FOR ARCHIVED EMPLOYEES
+        //
+        // Existing historical payroll is preserved.
+        // =============================================
+
+        if (
+                employee.get("removedAt") != null
+        ) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Payroll cannot be generated for " +
+                    "an archived employee"
             );
         }
 
@@ -306,19 +567,20 @@ public class EmployeePayrollService {
     // =====================================================
     // GET EMPLOYEE SALARY SETTINGS
     //
-    // Uses:
-    // public.employee_pay_settings
+    // Supports both HOURLY and MONTHLY salary types.
     //
-    // Supports:
-    // HOURLY
-    // MONTHLY
+    // Outlet Managers use MONTHLY.
     //
-    // Existing salary settings behavior preserved.
+    // Fixed overtime_hourly_rate receives priority
+    // over the legacy overtime_multiplier.
     // =====================================================
 
     private Map<String, Object> getPaySettings(
+
             long employeeId,
+
             YearMonth month
+
     ) {
 
         List<Map<String, Object>> rows =
@@ -336,7 +598,10 @@ public class EmployeePayrollService {
                                 AS "standardDailyHours",
 
                             overtime_multiplier
-                                AS "overtimeMultiplier"
+                                AS "overtimeMultiplier",
+
+                            overtime_hourly_rate
+                                AS "overtimeHourlyRate"
 
                         FROM public.employee_pay_settings
 
@@ -348,7 +613,9 @@ public class EmployeePayrollService {
 
                         LIMIT 1
                         """,
+
                         employeeId,
+
                         Date.valueOf(
                                 month.atEndOfMonth()
                         )
@@ -359,7 +626,8 @@ public class EmployeePayrollService {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
                     "Salary settings have not been " +
-                    "configured for this employee"
+                    "configured for this employee " +
+                    "for the selected payroll month"
             );
         }
 
@@ -367,378 +635,154 @@ public class EmployeePayrollService {
     }
 
     // =====================================================
-    // GET COMPLETED ATTENDANCE BY DATE
-    //
-    // Uses:
-    // public.attendance
-    //
-    // Multiple attendance sessions on the same day
-    // are combined into worked minutes.
-    //
-    // Employee lunch selection does not create
-    // attendance records.
-    //
-    // Existing working-hours behavior is preserved.
-    //
-    // Assumes factory-local timestamps.
+    // VALIDATE STANDARD DAILY WORKING HOURS
     // =====================================================
 
-    private List<Map<String, Object>> getDailyAttendance(
-            long employeeId,
-            YearMonth selectedMonth
-    ) {
-
-        LocalDate start =
-                selectedMonth.atDay(1);
-
-        LocalDate end =
-                selectedMonth.plusMonths(1).atDay(1);
-
-        return jdbc.queryForList(
-                """
-                SELECT
-                    check_in_time::date AS "workDate",
-
-                    SUM(
-                        GREATEST(
-                            EXTRACT(
-                                EPOCH FROM (
-                                    check_out_time -
-                                    check_in_time
-                                )
-                            ) / 60.0,
-                            0
-                        )
-                    ) AS "workedMinutes"
-
-                FROM public.attendance
-
-                WHERE employee_id = ?
-
-                  AND check_in_time >= ?
-
-                  AND check_in_time < ?
-
-                  AND check_out_time IS NOT NULL
-
-                  AND check_out_time >
-                      check_in_time
-
-                GROUP BY check_in_time::date
-
-                ORDER BY check_in_time::date
-                """,
-                employeeId,
-                Date.valueOf(start),
-                Date.valueOf(end)
-        );
-    }
-
-    // =====================================================
-    // ATTENDANCE CALCULATION RESULT
-    // =====================================================
-
-    public record AttendanceHours(
-            BigDecimal regularHours,
-            BigDecimal overtimeHours,
-            BigDecimal totalHours,
-            int completedWorkDays
-    ) {}
-
-    // =====================================================
-    // CALCULATE REGULAR AND OVERTIME HOURS
-    //
-    // Example:
-    //
-    // Standard daily hours = 8
-    // Actual worked hours = 10
-    //
-    // Regular hours = 8
-    // Overtime hours = 2
-    //
-    // This preserves the existing provisional
-    // attendance-based overtime calculation.
-    // =====================================================
-
-    public AttendanceHours calculateAttendanceHours(
-            long employeeId,
-            YearMonth selectedMonth,
+    private BigDecimal validateStandardDailyHours(
             BigDecimal standardDailyHours
     ) {
 
-        if (employeeId <= 0 ||
-                selectedMonth == null) {
+        if (
+                standardDailyHours == null ||
+
+                standardDailyHours.signum() <= 0 ||
+
+                standardDailyHours.compareTo(
+                        new BigDecimal("24")
+                ) > 0
+        ) {
 
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
-                    "Valid employee and month are required"
+                    "Standard daily hours must be greater " +
+                    "than zero and at most 24"
             );
         }
 
-        if (standardDailyHours == null ||
-                standardDailyHours.signum() <= 0) {
+        return standardDailyHours;
+    }
 
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_REQUEST,
-                    "Standard daily hours must be positive"
-            );
+    // =====================================================
+    // FIND REGISTERED FIXED OVERTIME HOURLY RATE
+    //
+    // NULL: legacy overtime multiplier configuration.
+    //
+    // 0: explicitly configured zero overtime rate.
+    //
+    // Positive value: fixed hourly overtime payment.
+    // =====================================================
+
+    private BigDecimal getFixedOvertimeHourlyRate(
+            Map<String, Object> settings
+    ) {
+
+        Object savedRate =
+                settings.get("overtimeHourlyRate");
+
+        if (savedRate == null) {
+
+            return null;
         }
 
-        List<Map<String, Object>> records =
-                getDailyAttendance(
-                        employeeId,
-                        selectedMonth
-                );
+        return nonNegative(
 
-        BigDecimal regularMinutes = ZERO;
+                decimal(savedRate),
 
-        BigDecimal overtimeMinutes = ZERO;
-
-        BigDecimal standardMinutes =
-                standardDailyHours.multiply(
-                        new BigDecimal("60")
-                );
-
-        for (Map<String, Object> record : records) {
-
-            BigDecimal workedMinutes =
-                    nonNegative(
-                            decimal(
-                                    record.get("workedMinutes")
-                            ),
-                            "Worked minutes"
-                    );
-
-            BigDecimal dailyRegular =
-                    workedMinutes.min(
-                            standardMinutes
-                    );
-
-            BigDecimal dailyOvertime =
-                    workedMinutes.subtract(
-                            dailyRegular
-                    );
-
-            regularMinutes =
-                    regularMinutes.add(
-                            dailyRegular
-                    );
-
-            overtimeMinutes =
-                    overtimeMinutes.add(
-                            dailyOvertime
-                    );
-        }
-
-        BigDecimal regularHours =
-                hours(regularMinutes);
-
-        BigDecimal overtimeHours =
-                hours(overtimeMinutes);
-
-        return new AttendanceHours(
-                regularHours,
-                overtimeHours,
-                regularHours.add(overtimeHours),
-                records.size()
+                "Overtime hourly rate"
         );
     }
 
     // =====================================================
-    // PAYROLL PREVIEW RESPONSE
-    //
-    // Existing fields retained.
-    //
-    // Compatible with:
-    // PayrollManagement.jsx
+    // LEGACY OVERTIME MULTIPLIER VALIDATION
     // =====================================================
 
-    public record PayrollPreview(
-            long employeeId,
-            String employeeName,
-            String month,
-            String payType,
-            int completedWorkDays,
-            BigDecimal regularHours,
-            BigDecimal overtimeHours,
-            BigDecimal regularPay,
-            BigDecimal overtimePay,
-            BigDecimal otherEarnings,
-            BigDecimal lunchAllowance,
-            int eligibleOwnLunchDays,
-            BigDecimal epfEligibleEarnings,
-            BigDecimal grossSalary,
-            BigDecimal epfEmployee,
-            BigDecimal epfEmployer,
-            BigDecimal etfEmployer,
-            BigDecimal otherDeductions,
-            BigDecimal netSalary,
-            String status
-    ) {}
-
-    // =====================================================
-    // FACTORY MANAGER - CALCULATE PAYROLL PREVIEW
-    //
-    // ONLY FACTORY MANAGER MAY CALCULATE
-    // EMPLOYEE PAYROLL THROUGH THIS SERVICE.
-    //
-    // This does not create or approve payroll.
-    //
-    // Existing calculation formulas preserved.
-    //
-    // Daily lunch selection:
-    //
-    // OWN + qualifying completed attendance:
-    // Rs. 150
-    //
-    // COMPANY:
-    // Rs. 0
-    //
-    // Calculations include every eligible date
-    // in the selected month.
-    // =====================================================
-
-    @PreAuthorize("hasRole('FACTORY_MANAGER')")
-    @Transactional(readOnly = true)
-    public PayrollPreview calculatePreview(
-            long employeeId,
-            YearMonth selectedMonth
+    private BigDecimal getLegacyOvertimeMultiplier(
+            Map<String, Object> settings
     ) {
 
-        if (employeeId <= 0 ||
-                selectedMonth == null) {
+        Object savedMultiplier =
+                settings.get("overtimeMultiplier");
+
+        if (savedMultiplier == null) {
 
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
-                    "Valid employee and month are required"
+                    "Overtime salary settings have not " +
+                    "been configured"
             );
         }
 
-        // =============================================
-        // EMPLOYEE DETAILS
-        // =============================================
+        BigDecimal multiplier =
+                decimal(savedMultiplier);
 
-        Map<String, Object> employee =
-                findEmployee(employeeId);
-
-        // =============================================
-        // SALARY SETTINGS
-        // =============================================
-
-        Map<String, Object> settings =
-                getPaySettings(
-                        employeeId,
-                        selectedMonth
-                );
-
-        String payType =
-                String.valueOf(
-                        settings.get("payType")
-                ).trim().toUpperCase();
-
-        BigDecimal hourlyRate =
-                decimal(
-                        settings.get("hourlyRate")
-                );
-
-        BigDecimal monthlyBasicSalary =
-                decimal(
-                        settings.get("monthlyBasicSalary")
-                );
-
-        BigDecimal standardDailyHours =
-                decimal(
-                        settings.get("standardDailyHours")
-                );
-
-        BigDecimal overtimeMultiplier =
-                decimal(
-                        settings.get("overtimeMultiplier")
-                );
-
-        // =============================================
-        // VALIDATE SALARY SETTINGS
-        // =============================================
-
-        if (standardDailyHours.signum() <= 0 ||
-                overtimeMultiplier.compareTo(
+        if (
+                multiplier.compareTo(
                         BigDecimal.ONE
-                ) < 0) {
+                ) < 0
+        ) {
 
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
-                    "Invalid salary working-hours settings"
+                    "Invalid legacy overtime multiplier"
             );
         }
 
-        // =============================================
-        // CALCULATE COMPLETED ATTENDANCE
-        // =============================================
+        return multiplier;
+    }
 
-        AttendanceHours attendance =
-                calculateAttendanceHours(
-                        employeeId,
-                        selectedMonth,
-                        standardDailyHours
+    // =====================================================
+    // RESOLVE ACTUAL OVERTIME HOURLY RATE
+    //
+    // FIXED RATE:
+    // Use overtime_hourly_rate directly.
+    //
+    // LEGACY HOURLY:
+    // Regular hourly rate x multiplier.
+    //
+    // LEGACY MONTHLY:
+    // Monthly salary / standard monthly hours
+    // x multiplier.
+    //
+    // Existing legacy calculations preserved.
+    // =====================================================
+
+    private BigDecimal resolveOvertimeHourlyRate(
+
+            Map<String, Object> settings,
+
+            String payType,
+
+            BigDecimal hourlyRate,
+
+            BigDecimal monthlyBasicSalary,
+
+            BigDecimal standardDailyHours
+
+    ) {
+
+        BigDecimal fixedRate =
+                getFixedOvertimeHourlyRate(
+                        settings
                 );
 
-        // =============================================
-        // EXISTING OTHER EARNINGS AND DEDUCTIONS
-        //
-        // Remain zero until an authorized payroll
-        // adjustment workflow is introduced.
-        // =============================================
+        if (fixedRate != null) {
 
-        BigDecimal epfEligibleAllowances = ZERO;
+            return fixedRate;
+        }
 
-        BigDecimal otherGrossEarnings = ZERO;
+        BigDecimal multiplier =
+                getLegacyOvertimeMultiplier(
+                        settings
+                );
 
-        BigDecimal otherDeductions = ZERO;
+        if (PAY_TYPE_HOURLY.equals(payType)) {
 
-        PayrollCalculationService.PayrollWithLunchResult
-                calculated;
+            return hourlyRate.multiply(
+                    multiplier
+            );
+        }
 
-        // =============================================
-        // HOURLY EMPLOYEE
-        // =============================================
-
-        if ("HOURLY".equals(payType)) {
-
-            calculated =
-                    payrollCalculationService
-                            .calculateHourlyPayWithLunch(
-                                    employeeId,
-
-                                    selectedMonth,
-
-                                    attendance.regularHours(),
-
-                                    attendance.overtimeHours(),
-
-                                    hourlyRate,
-
-                                    overtimeMultiplier,
-
-                                    epfEligibleAllowances,
-
-                                    otherGrossEarnings,
-
-                                    otherDeductions,
-
-                                    lunchEpfEligible
-                            );
-
-        // =============================================
-        // MONTHLY EMPLOYEE
-        // =============================================
-
-        } else if ("MONTHLY".equals(payType)) {
-
-            BigDecimal approvedRegularPay =
-                    money(monthlyBasicSalary);
-
-            // Monthly standard hours based on
-            // the configured working-day divisor.
+        if (PAY_TYPE_MONTHLY.equals(payType)) {
 
             BigDecimal monthlyStandardHours =
                     standardDailyHours.multiply(
@@ -747,47 +791,1327 @@ public class EmployeePayrollService {
 
             BigDecimal equivalentHourlyRate =
                     monthlyBasicSalary.divide(
+
                             monthlyStandardHours,
+
                             8,
+
                             RoundingMode.HALF_UP
                     );
 
-            BigDecimal approvedOvertimePay =
-                    money(
-                            attendance.overtimeHours()
-                                    .multiply(
-                                            equivalentHourlyRate
-                                    )
-                                    .multiply(
-                                            overtimeMultiplier
-                                    )
+            return equivalentHourlyRate.multiply(
+                    multiplier
+            );
+        }
+
+        throw new ResponseStatusException(
+                HttpStatus.BAD_REQUEST,
+                "Unsupported pay type: " + payType
+        );
+    }
+
+    // =====================================================
+    // UPDATED: FIND LINKED OUTLET MANAGER USER ID
+    //
+    // IMPORTANT DATABASE RELATIONSHIP:
+    //
+    // employee.id
+    //       |
+    // app_users.employee_id
+    //       |
+    // app_users.id
+    //       |
+    // outlet_manager_shifts.manager_user_id
+    //
+    // Example from the current database:
+    //
+    // Employee ID: 14
+    // User ID: 5
+    //
+    // These example IDs are NOT hardcoded.
+    //
+    // Role normalization matches the updated
+    // ManagerPayrollController.java.
+    //
+    // Exactly one matching account is required.
+    //
+    // Historical disabled accounts are not excluded
+    // because their existing shift history may be
+    // needed for payroll.
+    // =====================================================
+
+    private long findOutletManagerUserId(
+            long employeeId
+    ) {
+
+        List<Long> accounts =
+                jdbc.queryForList(
+                        """
+                        SELECT id
+
+                        FROM public.app_users
+
+                        WHERE employee_id = ?
+
+                          AND UPPER(
+                              REPLACE(
+                                  TRIM(
+                                      REGEXP_REPLACE(
+                                          COALESCE(
+                                              role::TEXT,
+                                              ''
+                                          ),
+                                          '[[:space:]]+',
+                                          ' ',
+                                          'g'
+                                      )
+                                  ),
+                                  ' ',
+                                  '_'
+                              )
+                          ) = 'OUTLET_MANAGER'
+
+                        ORDER BY id
+                        """,
+
+                        Long.class,
+
+                        employeeId
+                );
+
+        if (accounts.isEmpty()) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Outlet Manager employee ID " +
+                    employeeId +
+                    " is not linked to an Outlet Manager " +
+                    "login account. Verify app_users.employee_id " +
+                    "before calculating payroll."
+            );
+        }
+
+        if (accounts.size() != 1) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Multiple Outlet Manager accounts are linked " +
+                    "to employee ID " +
+                    employeeId +
+                    ". Verify the correct account association."
+            );
+        }
+
+        return accounts.get(0);
+    }
+
+    // =====================================================
+    // COMMON COMPLETED WORK INTERVAL
+    //
+    // Factory attendance and Outlet Manager shifts
+    // use the same internal representation.
+    //
+    // All timestamps are interpreted in Asia/Colombo.
+    // =====================================================
+
+    private record WorkInterval(
+
+            LocalDateTime start,
+
+            LocalDateTime end
+
+    ) {}
+
+    // =====================================================
+    // EXISTING: GET COMPLETED FACTORY ATTENDANCE
+    //
+    // Source:
+    // public.attendance
+    //
+    // Preserves fingerprint attendance calculations.
+    //
+    // Includes completed sessions overlapping
+    // the selected payroll month.
+    //
+    // Incomplete or invalid sessions are excluded.
+    // =====================================================
+
+    private List<WorkInterval> getFactoryAttendanceIntervals(
+
+            long employeeId,
+
+            YearMonth selectedMonth
+
+    ) {
+
+        LocalDateTime monthStart =
+                selectedMonth
+                        .atDay(1)
+                        .atStartOfDay();
+
+        LocalDateTime monthEnd =
+                selectedMonth
+                        .plusMonths(1)
+                        .atDay(1)
+                        .atStartOfDay();
+
+        return jdbc.query(
+                """
+                WITH local_attendance AS (
+
+                    SELECT
+
+                        CASE
+
+                            WHEN pg_typeof(check_in_time) =
+                                 'timestamp with time zone'::regtype
+
+                            THEN
+                                check_in_time::timestamptz
+                                AT TIME ZONE 'Asia/Colombo'
+
+                            ELSE
+                                check_in_time::timestamp
+
+                        END AS local_start,
+
+                        CASE
+
+                            WHEN pg_typeof(check_out_time) =
+                                 'timestamp with time zone'::regtype
+
+                            THEN
+                                check_out_time::timestamptz
+                                AT TIME ZONE 'Asia/Colombo'
+
+                            ELSE
+                                check_out_time::timestamp
+
+                        END AS local_end
+
+                    FROM public.attendance
+
+                    WHERE employee_id = ?
+
+                      AND check_in_time IS NOT NULL
+
+                      AND check_out_time IS NOT NULL
+                )
+
+                SELECT
+
+                    local_start AS "checkInTime",
+
+                    local_end AS "checkOutTime"
+
+                FROM local_attendance
+
+                WHERE local_start < ?
+
+                  AND local_end > ?
+
+                  AND local_end > local_start
+
+                ORDER BY local_start, local_end
+                """,
+
+                (rs, rowNumber) ->
+                        new WorkInterval(
+
+                                rs.getObject(
+                                        "checkInTime",
+                                        LocalDateTime.class
+                                ),
+
+                                rs.getObject(
+                                        "checkOutTime",
+                                        LocalDateTime.class
+                                )
+                        ),
+
+                employeeId,
+
+                monthEnd,
+
+                monthStart
+        );
+    }
+
+    // =====================================================
+    // UPDATED: GET COMPLETED OUTLET MANAGER SHIFTS
+    //
+    // Source:
+    //
+    // public.outlet_manager_shifts
+    //
+    // Database columns confirmed by the screenshots:
+    //
+    // id
+    // manager_user_id
+    // outlet_id
+    // shift_date
+    // started_at
+    // ended_at
+    // work_seconds
+    // status
+    //
+    // IMPORTANT:
+    //
+    // 1. Find the account dynamically using employee_id.
+    //
+    // 2. Retrieve shifts for that specific manager_user_id.
+    //
+    // 3. Only COMPLETED shifts are included.
+    //
+    // 4. Both starting and ending times are required.
+    //
+    // 5. UTC timestamps are converted into Asia/Colombo.
+    //
+    // 6. Actual timestamps are used instead of work_seconds
+    //    to determine which hours qualify as overtime.
+    //
+    // 7. No fingerprint attendance is used.
+    //
+    // 8. No duplicate attendance rows are inserted.
+    //
+    // 9. Active or unfinished shifts are excluded.
+    // =====================================================
+
+    private List<WorkInterval> getOutletAttendanceIntervals(
+
+            long employeeId,
+
+            YearMonth selectedMonth
+
+    ) {
+
+        // =============================================
+        // FIND THE EXISTING LINKED OUTLET ACCOUNT
+        // =============================================
+
+        long managerUserId =
+                findOutletManagerUserId(
+                        employeeId
+                );
+
+        // =============================================
+        // SRI LANKAN PAYROLL MONTH BOUNDARIES
+        // =============================================
+
+        LocalDateTime monthStart =
+                selectedMonth
+                        .atDay(1)
+                        .atStartOfDay();
+
+        LocalDateTime monthEnd =
+                selectedMonth
+                        .plusMonths(1)
+                        .atDay(1)
+                        .atStartOfDay();
+
+        // =============================================
+        // RETRIEVE COMPLETED OUTLET WORK INTERVALS
+        //
+        // Do not filter solely by shift_date because
+        // overnight shifts may overlap two months.
+        //
+        // Actual local timestamps determine the
+        // selected payroll month's attendance.
+        // =============================================
+
+        return jdbc.query(
+                """
+                WITH local_outlet_shifts AS (
+
+                    SELECT
+
+                        CASE
+
+                            WHEN pg_typeof(started_at) =
+                                 'timestamp with time zone'::regtype
+
+                            THEN
+                                started_at::timestamptz
+                                AT TIME ZONE 'Asia/Colombo'
+
+                            ELSE
+                                started_at::timestamp
+
+                        END AS local_start,
+
+                        CASE
+
+                            WHEN pg_typeof(ended_at) =
+                                 'timestamp with time zone'::regtype
+
+                            THEN
+                                ended_at::timestamptz
+                                AT TIME ZONE 'Asia/Colombo'
+
+                            ELSE
+                                ended_at::timestamp
+
+                        END AS local_end
+
+                    FROM public.outlet_manager_shifts
+
+                    WHERE manager_user_id = ?
+
+                      AND UPPER(
+                          TRIM(status::TEXT)
+                      ) = 'COMPLETED'
+
+                      AND started_at IS NOT NULL
+
+                      AND ended_at IS NOT NULL
+
+                      AND ended_at > started_at
+                )
+
+                SELECT
+
+                    local_start AS "checkInTime",
+
+                    local_end AS "checkOutTime"
+
+                FROM local_outlet_shifts
+
+                WHERE local_start < ?
+
+                  AND local_end > ?
+
+                  AND local_end > local_start
+
+                ORDER BY local_start, local_end
+                """,
+
+                (rs, rowNumber) ->
+                        new WorkInterval(
+
+                                rs.getObject(
+                                        "checkInTime",
+                                        LocalDateTime.class
+                                ),
+
+                                rs.getObject(
+                                        "checkOutTime",
+                                        LocalDateTime.class
+                                )
+                        ),
+
+                managerUserId,
+
+                monthEnd,
+
+                monthStart
+        );
+    }
+
+    // =====================================================
+    // EXISTING TIMESTAMP COMPARISON HELPERS
+    // =====================================================
+
+    private LocalDateTime laterTime(
+
+            LocalDateTime first,
+
+            LocalDateTime second
+
+    ) {
+
+        return first.isAfter(second)
+
+                ? first
+
+                : second;
+    }
+
+    private LocalDateTime earlierTime(
+
+            LocalDateTime first,
+
+            LocalDateTime second
+
+    ) {
+
+        return first.isBefore(second)
+
+                ? first
+
+                : second;
+    }
+
+    // =====================================================
+    // CALCULATE EXACT DURATION IN SECONDS
+    //
+    // Preserve fractional seconds where available.
+    // =====================================================
+
+    private BigDecimal durationSeconds(
+
+            LocalDateTime start,
+
+            LocalDateTime end
+
+    ) {
+
+        if (
+                start == null ||
+
+                end == null ||
+
+                !end.isAfter(start)
+        ) {
+
+            return ZERO;
+        }
+
+        Duration duration =
+                Duration.between(
+                        start,
+                        end
+                );
+
+        BigDecimal wholeSeconds =
+                BigDecimal.valueOf(
+                        duration.getSeconds()
+                );
+
+        BigDecimal fractionalSeconds =
+                BigDecimal.valueOf(
+
+                        duration.getNano(),
+
+                        9
+                );
+
+        return wholeSeconds.add(
+                fractionalSeconds
+        );
+    }
+
+    // =====================================================
+    // CALCULATE OVERLAP WITH ELIGIBLE WORKING PERIOD
+    // =====================================================
+
+    private BigDecimal calculateOverlapSeconds(
+
+            WorkInterval interval,
+
+            LocalDateTime windowStart,
+
+            LocalDateTime windowEnd
+
+    ) {
+
+        LocalDateTime overlapStart =
+                laterTime(
+
+                        interval.start(),
+
+                        windowStart
+                );
+
+        LocalDateTime overlapEnd =
+                earlierTime(
+
+                        interval.end(),
+
+                        windowEnd
+                );
+
+        return durationSeconds(
+
+                overlapStart,
+
+                overlapEnd
+        );
+    }
+
+    // =====================================================
+    // GROUP WORK INTERVALS BY SRI LANKAN CALENDAR DATE
+    //
+    // Supports:
+    //
+    // - Multiple daily attendance sessions
+    // - Multiple daily Outlet Manager shifts
+    // - Overnight working periods
+    // - Monthly payroll boundaries
+    // =====================================================
+
+    private Map<LocalDate, List<WorkInterval>>
+            groupIntervalsByDate(
+
+                    List<WorkInterval> intervals,
+
+                    YearMonth selectedMonth
+
+            ) {
+
+        Map<LocalDate, List<WorkInterval>> byDate =
+                new TreeMap<>();
+
+        LocalDateTime monthStart =
+                selectedMonth
+                        .atDay(1)
+                        .atStartOfDay();
+
+        LocalDateTime monthEnd =
+                selectedMonth
+                        .plusMonths(1)
+                        .atDay(1)
+                        .atStartOfDay();
+
+        for (WorkInterval interval : intervals) {
+
+            if (
+                    interval == null ||
+
+                    interval.start() == null ||
+
+                    interval.end() == null ||
+
+                    !interval.end().isAfter(
+                            interval.start()
+                    )
+            ) {
+
+                continue;
+            }
+
+            LocalDateTime clippedStart =
+                    laterTime(
+
+                            interval.start(),
+
+                            monthStart
                     );
 
-            calculated =
-                    payrollCalculationService
-                            .calculateMonthlyPayWithLunch(
-                                    employeeId,
+            LocalDateTime clippedEnd =
+                    earlierTime(
 
-                                    selectedMonth,
+                            interval.end(),
 
-                                    attendance.regularHours(),
+                            monthEnd
+                    );
 
-                                    attendance.overtimeHours(),
+            if (
+                    !clippedEnd.isAfter(
+                            clippedStart
+                    )
+            ) {
 
-                                    approvedRegularPay,
+                continue;
+            }
 
-                                    approvedOvertimePay,
+            LocalDateTime currentStart =
+                    clippedStart;
 
-                                    epfEligibleAllowances,
+            while (
+                    currentStart.isBefore(
+                            clippedEnd
+                    )
+            ) {
 
-                                    otherGrossEarnings,
+                LocalDate workDate =
+                        currentStart.toLocalDate();
 
-                                    otherDeductions,
+                LocalDateTime nextMidnight =
+                        workDate
+                                .plusDays(1)
+                                .atStartOfDay();
 
-                                    lunchEpfEligible
-                            );
+                LocalDateTime currentEnd =
+                        earlierTime(
+
+                                clippedEnd,
+
+                                nextMidnight
+                        );
+
+                byDate.computeIfAbsent(
+
+                        workDate,
+
+                        ignored ->
+                                new ArrayList<>()
+
+                ).add(
+                        new WorkInterval(
+
+                                currentStart,
+
+                                currentEnd
+                        )
+                );
+
+                currentStart =
+                        currentEnd;
+            }
+        }
+
+        return byDate;
+    }
+
+    // =====================================================
+    // MERGE OVERLAPPING WORK SESSIONS
+    //
+    // Prevents double counting of overlapping
+    // fingerprint attendance or Outlet Manager shifts.
+    //
+    // Gaps between separate sessions remain excluded.
+    // =====================================================
+
+    private List<WorkInterval> mergeIntervals(
+            List<WorkInterval> intervals
+    ) {
+
+        if (
+                intervals == null ||
+
+                intervals.isEmpty()
+        ) {
+
+            return List.of();
+        }
+
+        List<WorkInterval> sorted =
+                new ArrayList<>(
+                        intervals
+                );
+
+        sorted.sort(
+                Comparator.comparing(
+                        WorkInterval::start
+                ).thenComparing(
+                        WorkInterval::end
+                )
+        );
+
+        List<WorkInterval> merged =
+                new ArrayList<>();
+
+        WorkInterval current =
+                sorted.get(0);
+
+        for (
+                int index = 1;
+                index < sorted.size();
+                index++
+        ) {
+
+            WorkInterval next =
+                    sorted.get(index);
+
+            if (
+                    !next.start().isAfter(
+                            current.end()
+                    )
+            ) {
+
+                current =
+                        new WorkInterval(
+
+                                current.start(),
+
+                                laterTime(
+
+                                        current.end(),
+
+                                        next.end()
+                                )
+                        );
+
+            } else {
+
+                merged.add(current);
+
+                current = next;
+            }
+        }
+
+        merged.add(current);
+
+        return merged;
+    }
+
+    // =====================================================
+    // EXISTING PUBLIC ATTENDANCE RESPONSE
+    // =====================================================
+
+    public record AttendanceHours(
+
+            BigDecimal regularHours,
+
+            BigDecimal overtimeHours,
+
+            BigDecimal totalHours,
+
+            int completedWorkDays
+
+    ) {}
+
+    // =====================================================
+    // INTERNAL EXACT ATTENDANCE TOTALS
+    // =====================================================
+
+    private record AttendanceTotals(
+
+            BigDecimal regularSeconds,
+
+            BigDecimal overtimeSeconds,
+
+            int completedWorkDays
+
+    ) {}
+
+    // =====================================================
+    // CONVERT EXACT ATTENDANCE TOTALS INTO DISPLAY HOURS
+    // =====================================================
+
+    private AttendanceHours toAttendanceHours(
+            AttendanceTotals totals
+    ) {
+
+        BigDecimal regularHours =
+                secondsToHours(
+                        totals.regularSeconds()
+                );
+
+        BigDecimal overtimeHours =
+                secondsToHours(
+                        totals.overtimeSeconds()
+                );
+
+        return new AttendanceHours(
+
+                regularHours,
+
+                overtimeHours,
+
+                regularHours.add(
+                        overtimeHours
+                ),
+
+                totals.completedWorkDays()
+        );
+    }
+
+    // =====================================================
+    // TIME-BASED ATTENDANCE CALCULATION
+    //
+    // Outlet Managers:
+    // Use completed Outlet Manager shifts.
+    //
+    // Other employees:
+    // Use completed fingerprint attendance.
+    //
+    // Regular working period:
+    // 08:00 AM - 05:00 PM
+    //
+    // Regular hours are capped at standard daily hours.
+    //
+    // Overtime:
+    // Actual eligible time after 05:00 PM.
+    //
+    // Existing working schedule is preserved.
+    // =====================================================
+
+    private AttendanceTotals calculateAttendanceTotals(
+
+            long employeeId,
+
+            YearMonth selectedMonth,
+
+            BigDecimal standardDailyHours,
+
+            boolean outletManager
+
+    ) {
+
+        if (
+                employeeId <= 0 ||
+
+                selectedMonth == null
+        ) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Valid employee and month are required"
+            );
+        }
+
+        validateStandardDailyHours(
+                standardDailyHours
+        );
+
+        WorkingSchedule schedule =
+                getWorkingSchedule();
+
+        // =============================================
+        // SELECT THE CORRECT ATTENDANCE SOURCE
+        // =============================================
+
+        List<WorkInterval> intervals;
+
+        if (outletManager) {
+
+            intervals =
+                    getOutletAttendanceIntervals(
+
+                            employeeId,
+
+                            selectedMonth
+                    );
 
         } else {
+
+            intervals =
+                    getFactoryAttendanceIntervals(
+
+                            employeeId,
+
+                            selectedMonth
+                    );
+        }
+
+        // =============================================
+        // GROUP ATTENDANCE BY LOCAL WORKING DATE
+        // =============================================
+
+        Map<LocalDate, List<WorkInterval>> dailyIntervals =
+                groupIntervalsByDate(
+
+                        intervals,
+
+                        selectedMonth
+                );
+
+        BigDecimal totalRegularSeconds =
+                ZERO;
+
+        BigDecimal totalOvertimeSeconds =
+                ZERO;
+
+        BigDecimal standardDailySeconds =
+                standardDailyHours.multiply(
+                        SECONDS_PER_HOUR
+                );
+
+        int completedWorkDays = 0;
+
+        // =============================================
+        // PROCESS EACH WORKING DATE
+        // =============================================
+
+        for (
+                Map.Entry<
+                        LocalDate,
+                        List<WorkInterval>
+                > entry : dailyIntervals.entrySet()
+        ) {
+
+            LocalDate workDate =
+                    entry.getKey();
+
+            List<WorkInterval> mergedIntervals =
+                    mergeIntervals(
+                            entry.getValue()
+                    );
+
+            if (mergedIntervals.isEmpty()) {
+
+                continue;
+            }
+
+            LocalDateTime regularStart =
+                    workDate.atTime(
+                            schedule.startTime()
+                    );
+
+            LocalDateTime overtimeStart =
+                    workDate.atTime(
+                            schedule.overtimeStartTime()
+                    );
+
+            LocalDateTime dayEnd =
+                    workDate
+                            .plusDays(1)
+                            .atStartOfDay();
+
+            BigDecimal dailyRegularSeconds =
+                    ZERO;
+
+            BigDecimal dailyOvertimeSeconds =
+                    ZERO;
+
+            // =========================================
+            // CALCULATE ACTUAL REGULAR AND OT PERIODS
+            // =========================================
+
+            for (WorkInterval interval : mergedIntervals) {
+
+                BigDecimal regularSeconds =
+                        calculateOverlapSeconds(
+
+                                interval,
+
+                                regularStart,
+
+                                overtimeStart
+                        );
+
+                BigDecimal overtimeSeconds =
+                        calculateOverlapSeconds(
+
+                                interval,
+
+                                overtimeStart,
+
+                                dayEnd
+                        );
+
+                dailyRegularSeconds =
+                        dailyRegularSeconds.add(
+                                regularSeconds
+                        );
+
+                dailyOvertimeSeconds =
+                        dailyOvertimeSeconds.add(
+                                overtimeSeconds
+                        );
+            }
+
+            // =========================================
+            // CAP REGULAR HOURS AT REGISTERED DAILY
+            // WORKING HOURS
+            //
+            // Extra time before 05:00 PM does not
+            // automatically become overtime.
+            // =========================================
+
+            BigDecimal approvedRegularSeconds =
+                    dailyRegularSeconds.min(
+                            standardDailySeconds
+                    );
+
+            totalRegularSeconds =
+                    totalRegularSeconds.add(
+                            approvedRegularSeconds
+                    );
+
+            totalOvertimeSeconds =
+                    totalOvertimeSeconds.add(
+                            dailyOvertimeSeconds
+                    );
+
+            // Existing completed workday counting:
+            // count each date containing valid completed
+            // attendance intervals once.
+
+            completedWorkDays++;
+        }
+
+        return new AttendanceTotals(
+
+                totalRegularSeconds,
+
+                totalOvertimeSeconds,
+
+                completedWorkDays
+        );
+    }
+
+    // =====================================================
+    // EXISTING PUBLIC ATTENDANCE CALCULATION METHOD
+    //
+    // Supports employee fingerprint attendance and
+    // Outlet Manager shift attendance.
+    // =====================================================
+
+    public AttendanceHours calculateAttendanceHours(
+
+            long employeeId,
+
+            YearMonth selectedMonth,
+
+            BigDecimal standardDailyHours
+
+    ) {
+
+        if (
+                employeeId <= 0 ||
+
+                selectedMonth == null
+        ) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Valid employee and month are required"
+            );
+        }
+
+        Map<String, Object> employee =
+                findEmployee(
+                        employeeId
+                );
+
+        AttendanceTotals totals =
+                calculateAttendanceTotals(
+
+                        employeeId,
+
+                        selectedMonth,
+
+                        standardDailyHours,
+
+                        isOutletManager(employee)
+                );
+
+        return toAttendanceHours(
+                totals
+        );
+    }
+
+    // =====================================================
+    // EXISTING PAYROLL PREVIEW RESPONSE
+    //
+    // All original response fields preserved.
+    //
+    // Compatible with PayrollManagement.jsx.
+    // =====================================================
+
+    public record PayrollPreview(
+
+            long employeeId,
+
+            String employeeName,
+
+            String month,
+
+            String payType,
+
+            int completedWorkDays,
+
+            BigDecimal regularHours,
+
+            BigDecimal overtimeHours,
+
+            BigDecimal regularPay,
+
+            BigDecimal overtimePay,
+
+            BigDecimal otherEarnings,
+
+            BigDecimal lunchAllowance,
+
+            int eligibleOwnLunchDays,
+
+            BigDecimal epfEligibleEarnings,
+
+            BigDecimal grossSalary,
+
+            BigDecimal epfEmployee,
+
+            BigDecimal epfEmployer,
+
+            BigDecimal etfEmployer,
+
+            BigDecimal otherDeductions,
+
+            BigDecimal netSalary,
+
+            String status
+
+    ) {}
+
+    // =====================================================
+    // VALIDATE CALCULATED PAYROLL AMOUNTS
+    //
+    // Ensure PayrollCalculationService preserves
+    // the exact calculated regular and overtime
+    // payment amounts.
+    //
+    // Outlet Managers must not receive ordinary
+    // factory employee lunch allowances.
+    // =====================================================
+
+    private void validateCalculatedPayroll(
+
+            PayrollCalculationService.PayrollWithLunchResult
+                    calculated,
+
+            BigDecimal expectedRegularPay,
+
+            BigDecimal expectedOvertimePay,
+
+            boolean outletManager
+
+    ) {
+
+        if (calculated == null) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Payroll calculation returned no result"
+            );
+        }
+
+        if (
+                calculated.regularPay() == null ||
+
+                calculated.regularPay().compareTo(
+                        expectedRegularPay
+                ) != 0
+        ) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Payroll calculation did not preserve " +
+                    "the approved regular salary amount"
+            );
+        }
+
+        if (
+                calculated.overtimePay() == null ||
+
+                calculated.overtimePay().compareTo(
+                        expectedOvertimePay
+                ) != 0
+        ) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Payroll calculation did not preserve " +
+                    "the calculated overtime payment"
+            );
+        }
+
+        // =============================================
+        // OUTLET MANAGER LUNCH ALLOWANCE PROTECTION
+        //
+        // PayrollCalculationService must explicitly
+        // exclude Outlet Managers from factory lunch.
+        //
+        // A false lunchEpfEligible flag only controls
+        // contribution eligibility. It does not
+        // independently disable lunch allowances.
+        // =============================================
+
+        if (
+                outletManager &&
+
+                (
+                        decimal(
+                                calculated.lunchAllowance()
+                        ).signum() != 0
+
+                        ||
+
+                        calculated.eligibleOwnLunchDays() != 0
+                )
+        ) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Outlet Manager payroll cannot include " +
+                    "factory employee lunch allowances. " +
+                    "Check PayrollCalculationService."
+            );
+        }
+    }
+
+    // =====================================================
+    // UPDATED: FACTORY MANAGER CALCULATE PAYROLL PREVIEW
+    //
+    // HOURLY EMPLOYEES:
+    //
+    // Regular pay =
+    // actual regular hours x regular hourly rate.
+    //
+    // Overtime pay =
+    // eligible overtime hours x overtime hourly rate.
+    //
+    // MONTHLY EMPLOYEES:
+    //
+    // Regular pay = configured monthly basic salary.
+    //
+    // Overtime pay =
+    // eligible overtime hours x overtime hourly rate.
+    //
+    // OUTLET MANAGERS:
+    //
+    // Regular pay = configured monthly basic salary.
+    //
+    // Working hours and overtime are calculated using
+    // completed Outlet Manager shifts.
+    //
+    // No fingerprint enrollment is required.
+    //
+    // Existing contribution calculations remain in
+    // PayrollCalculationService.
+    // =====================================================
+
+    @PreAuthorize("hasRole('FACTORY_MANAGER')")
+    @Transactional(readOnly = true)
+    public PayrollPreview calculatePreview(
+
+            long employeeId,
+
+            YearMonth selectedMonth
+
+    ) {
+
+        if (
+                employeeId <= 0 ||
+
+                selectedMonth == null
+        ) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Valid employee and month are required"
+            );
+        }
+
+        // =============================================
+        // FIND EMPLOYEE DETAILS
+        // =============================================
+
+        Map<String, Object> employee =
+                findEmployee(
+                        employeeId
+                );
+
+        boolean outletManager =
+                isOutletManager(
+                        employee
+                );
+
+        // =============================================
+        // GET APPLICABLE SALARY SETTINGS
+        // =============================================
+
+        Map<String, Object> settings =
+                getPaySettings(
+
+                        employeeId,
+
+                        selectedMonth
+                );
+
+        String payType =
+                String.valueOf(
+                        settings.get("payType")
+                )
+                .trim()
+                .toUpperCase(Locale.ROOT);
+
+        if (
+                !PAY_TYPE_HOURLY.equals(payType) &&
+
+                !PAY_TYPE_MONTHLY.equals(payType)
+        ) {
 
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
@@ -796,10 +2120,253 @@ public class EmployeePayrollService {
         }
 
         // =============================================
-        // COMPLETE PREVIEW
+        // OUTLET MANAGERS MUST USE MONTHLY SALARY
+        // =============================================
+
+        if (
+                outletManager &&
+
+                !PAY_TYPE_MONTHLY.equals(payType)
+        ) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Outlet Managers must have a " +
+                    "MONTHLY salary configuration"
+            );
+        }
+
+        // =============================================
+        // VALIDATE BASIC SALARY SETTINGS
+        // =============================================
+
+        BigDecimal hourlyRate =
+                ZERO;
+
+        BigDecimal monthlyBasicSalary =
+                ZERO;
+
+        if (PAY_TYPE_HOURLY.equals(payType)) {
+
+            hourlyRate =
+                    requiredSalaryAmount(
+
+                            settings.get("hourlyRate"),
+
+                            "Hourly rate"
+                    );
+
+        } else {
+
+            monthlyBasicSalary =
+                    requiredSalaryAmount(
+
+                            settings.get(
+                                    "monthlyBasicSalary"
+                            ),
+
+                            "Monthly basic salary"
+                    );
+        }
+
+        BigDecimal standardDailyHours =
+                validateStandardDailyHours(
+
+                        decimal(
+                                settings.get(
+                                        "standardDailyHours"
+                                )
+                        )
+                );
+
+        // =============================================
+        // RESOLVE REGISTERED OVERTIME PAYMENT RATE
+        //
+        // Fixed rate receives priority.
+        //
+        // Legacy multiplier remains available
+        // for previously registered employees.
+        // =============================================
+
+        BigDecimal overtimeHourlyRate =
+                resolveOvertimeHourlyRate(
+
+                        settings,
+
+                        payType,
+
+                        hourlyRate,
+
+                        monthlyBasicSalary,
+
+                        standardDailyHours
+                );
+
+        // =============================================
+        // CALCULATE ACTUAL ATTENDANCE
+        //
+        // Outlet Manager:
+        // Completed outlet shifts.
+        //
+        // Other employees:
+        // Completed fingerprint attendance.
+        // =============================================
+
+        AttendanceTotals attendanceTotals =
+                calculateAttendanceTotals(
+
+                        employeeId,
+
+                        selectedMonth,
+
+                        standardDailyHours,
+
+                        outletManager
+                );
+
+        AttendanceHours attendance =
+                toAttendanceHours(
+                        attendanceTotals
+                );
+
+        // =============================================
+        // CALCULATE REGULAR PAYMENT
+        // =============================================
+
+        BigDecimal approvedRegularPay;
+
+        if (PAY_TYPE_HOURLY.equals(payType)) {
+
+            approvedRegularPay =
+                    calculatePaymentFromSeconds(
+
+                            attendanceTotals.regularSeconds(),
+
+                            hourlyRate
+                    );
+
+        } else {
+
+            // Existing monthly basic salary policy.
+            //
+            // No absence deductions or partial-month
+            // prorating introduced.
+
+            approvedRegularPay =
+                    money(
+                            monthlyBasicSalary
+                    );
+        }
+
+        // =============================================
+        // CALCULATE ACTUAL OVERTIME PAYMENT
+        //
+        // Uses eligible worked seconds and the
+        // employee's registered overtime hourly rate.
+        //
+        // No extra multiplier is applied to the
+        // configured fixed hourly rate.
+        // =============================================
+
+        BigDecimal approvedOvertimePay =
+                calculatePaymentFromSeconds(
+
+                        attendanceTotals.overtimeSeconds(),
+
+                        overtimeHourlyRate
+                );
+
+        // =============================================
+        // EXISTING OTHER EARNINGS AND DEDUCTIONS
+        // =============================================
+
+        BigDecimal epfEligibleAllowances =
+                ZERO;
+
+        BigDecimal otherGrossEarnings =
+                ZERO;
+
+        BigDecimal otherDeductions =
+                ZERO;
+
+        // =============================================
+        // EXISTING LUNCH CONTRIBUTION CONFIGURATION
+        //
+        // Factory employee policy remains unchanged.
+        //
+        // Outlet Manager factory lunch allowance
+        // exclusion is handled by PayrollCalculationService
+        // and validated below.
+        // =============================================
+
+        boolean applicableLunchEpfEligible =
+
+                !outletManager &&
+
+                lunchEpfEligible;
+
+        // =============================================
+        // EXISTING PAYROLL CALCULATION SERVICE
+        //
+        // Pass the explicitly calculated regular
+        // salary and overtime payment amounts.
+        //
+        // Supports both HOURLY and MONTHLY employees.
+        //
+        // Existing contribution formulas and other
+        // deduction calculations remain unchanged.
+        // =============================================
+
+        PayrollCalculationService.PayrollWithLunchResult
+                calculated =
+
+                payrollCalculationService
+                        .calculateMonthlyPayWithLunch(
+
+                                employeeId,
+
+                                selectedMonth,
+
+                                attendance.regularHours(),
+
+                                attendance.overtimeHours(),
+
+                                approvedRegularPay,
+
+                                approvedOvertimePay,
+
+                                epfEligibleAllowances,
+
+                                otherGrossEarnings,
+
+                                otherDeductions,
+
+                                applicableLunchEpfEligible
+                        );
+
+        // =============================================
+        // VERIFY CALCULATED PAYROLL
+        // =============================================
+
+        validateCalculatedPayroll(
+
+                calculated,
+
+                approvedRegularPay,
+
+                approvedOvertimePay,
+
+                outletManager
+        );
+
+        // =============================================
+        // RETURN EXISTING PAYROLL PREVIEW RESPONSE
+        //
+        // No database payroll record is created here.
         // =============================================
 
         return new PayrollPreview(
+
                 employeeId,
 
                 String.valueOf(
@@ -845,32 +2412,31 @@ public class EmployeePayrollService {
     }
 
     // =====================================================
-    // FACTORY MANAGER - GENERATE PAYROLL DRAFT
+    // EXISTING FACTORY MANAGER - GENERATE PAYROLL DRAFT
     //
-    // ONLY FACTORY MANAGER CAN GENERATE.
+    // Automatically uses the appropriate attendance
+    // source through calculatePreview().
     //
-    // Flow:
+    // Outlet Manager payroll is supported.
     //
-    // 1. Calculate salary.
-    // 2. Save monthly salary snapshot.
-    // 3. Mark payroll PENDING.
-    // 4. Factory Manager reviews the saved draft.
-    // 5. Factory Manager approves it separately.
-    //
-    // APPROVED payroll cannot be overwritten.
-    //
-    // Existing SQL structure and response preserved.
+    // APPROVED payroll records cannot be overwritten.
     // =====================================================
 
     @PreAuthorize("hasRole('FACTORY_MANAGER')")
     @Transactional
     public Map<String, Object> generateDraft(
+
             long employeeId,
+
             YearMonth selectedMonth
+
     ) {
 
-        if (employeeId <= 0 ||
-                selectedMonth == null) {
+        if (
+                employeeId <= 0 ||
+
+                selectedMonth == null
+        ) {
 
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
@@ -880,7 +2446,9 @@ public class EmployeePayrollService {
 
         PayrollPreview preview =
                 calculatePreview(
+
                         employeeId,
+
                         selectedMonth
                 );
 
@@ -919,6 +2487,7 @@ public class EmployeePayrollService {
                         ON CONFLICT (employee_id, payroll_month)
 
                         DO UPDATE SET
+
                             pay_type = EXCLUDED.pay_type,
 
                             completed_work_days =
@@ -1031,13 +2600,18 @@ public class EmployeePayrollService {
                         .get("payrollId")).longValue();
 
         return Map.of(
-                "payrollId", payrollId,
 
-                "employeeId", employeeId,
+                "payrollId",
+                payrollId,
 
-                "month", selectedMonth.toString(),
+                "employeeId",
+                employeeId,
 
-                "status", "PENDING",
+                "month",
+                selectedMonth.toString(),
+
+                "status",
+                "PENDING",
 
                 "message",
                 "Payroll draft generated successfully. " +
@@ -1046,38 +2620,35 @@ public class EmployeePayrollService {
     }
 
     // =====================================================
-    // FACTORY MANAGER - VERIFY AND APPROVE PAYROLL
+    // EXISTING FACTORY MANAGER - VERIFY AND APPROVE PAYROLL
     //
-    // UPDATED:
-    //
-    // ONLY FACTORY_MANAGER CAN APPROVE.
-    //
-    // ADMIN CANNOT APPROVE EMPLOYEE PAYROLL.
-    //
-    // Admin can still approve customer bank
-    // transfers and cheques separately.
-    //
-    // Payroll verification:
+    // Only Factory Manager can approve.
     //
     // PENDING -> APPROVED
     //
-    // The authenticated Factory Manager's email
-    // is stored in approved_by.
+    // Supports both ordinary employee and
+    // Outlet Manager payroll.
     //
-    // Approved salary snapshots cannot be modified
-    // using generateDraft().
+    // Existing approval workflow preserved.
     // =====================================================
 
     @PreAuthorize("hasRole('FACTORY_MANAGER')")
     @Transactional
     public Map<String, Object> approvePayroll(
+
             long payrollId,
+
             String approvedBy
+
     ) {
 
-        if (payrollId <= 0 ||
+        if (
+                payrollId <= 0 ||
+
                 approvedBy == null ||
-                approvedBy.isBlank()) {
+
+                approvedBy.isBlank()
+        ) {
 
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
@@ -1086,13 +2657,14 @@ public class EmployeePayrollService {
         }
 
         // =============================================
-        // VERIFY THE PAYROLL RECORD EXISTS
+        // VERIFY PAYROLL RECORD EXISTS
         // =============================================
 
         List<Map<String, Object>> rows =
                 jdbc.queryForList(
                         """
                         SELECT
+
                             id AS "payrollId",
 
                             employee_id AS "employeeId",
@@ -1113,6 +2685,7 @@ public class EmployeePayrollService {
 
                         FOR UPDATE
                         """,
+
                         payrollId
                 );
 
@@ -1136,7 +2709,9 @@ public class EmployeePayrollService {
         // ONLY PENDING PAYROLL CAN BE APPROVED
         // =============================================
 
-        if (!"PENDING".equals(currentStatus)) {
+        if (
+                !"PENDING".equals(currentStatus)
+        ) {
 
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
@@ -1146,10 +2721,6 @@ public class EmployeePayrollService {
 
         // =============================================
         // VERIFY SAVED SALARY VALUES
-        //
-        // These are basic consistency checks.
-        // The Factory Manager must review the
-        // actual salary breakdown before approval.
         // =============================================
 
         BigDecimal grossSalary =
@@ -1167,9 +2738,13 @@ public class EmployeePayrollService {
                         payroll.get("lunchAllowance")
                 );
 
-        if (grossSalary.signum() < 0 ||
+        if (
+                grossSalary.signum() < 0 ||
+
                 netSalary.signum() < 0 ||
-                lunchAllowance.signum() < 0) {
+
+                lunchAllowance.signum() < 0
+        ) {
 
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
@@ -1179,33 +2754,31 @@ public class EmployeePayrollService {
 
         // =============================================
         // APPROVE PAYROLL
-        //
-        // Store Factory Manager identity.
-        //
-        // This update does not automatically
-        // transfer salary payments.
         // =============================================
 
-        int updated = jdbc.update(
-                """
-                UPDATE public.employee_monthly_payroll
+        int updated =
+                jdbc.update(
+                        """
+                        UPDATE public.employee_monthly_payroll
 
-                SET
-                    status = 'APPROVED',
+                        SET
+                            status = 'APPROVED',
 
-                    approved_by = ?,
+                            approved_by = ?,
 
-                    approved_at = CURRENT_TIMESTAMP,
+                            approved_at = CURRENT_TIMESTAMP,
 
-                    updated_at = CURRENT_TIMESTAMP
+                            updated_at = CURRENT_TIMESTAMP
 
-                WHERE id = ?
+                        WHERE id = ?
 
-                  AND status = 'PENDING'
-                """,
-                approvedBy.trim(),
-                payrollId
-        );
+                          AND status = 'PENDING'
+                        """,
+
+                        approvedBy.trim(),
+
+                        payrollId
+                );
 
         if (updated != 1) {
 
@@ -1217,18 +2790,22 @@ public class EmployeePayrollService {
         }
 
         // =============================================
-        // RESPONSE
+        // EXISTING APPROVAL RESPONSE
         // =============================================
 
         return Map.of(
-                "payrollId", payrollId,
+
+                "payrollId",
+                payrollId,
 
                 "employeeId",
                 payroll.get("employeeId"),
 
-                "status", "APPROVED",
+                "status",
+                "APPROVED",
 
-                "approvedBy", approvedBy.trim(),
+                "approvedBy",
+                approvedBy.trim(),
 
                 "message",
                 "Payroll verified and approved " +
@@ -1237,33 +2814,27 @@ public class EmployeePayrollService {
     }
 
     // =====================================================
-    // EMPLOYEE - GET APPROVED PAYROLL
+    // EXISTING EMPLOYEE - GET APPROVED PAYROLL
     //
     // GET /api/employee/me/payroll?month=YYYY-MM
     //
-    // This endpoint is used by EmployeeDashboard.jsx.
+    // Supports employees and Outlet Managers with
+    // correctly linked existing login accounts,
+    // subject to controller and security permissions.
     //
-    // The employee can see ONLY their own
-    // approved salary.
+    // Only approved salaries are returned.
     //
-    // No approved payroll:
-    //
-    // HTTP 200
-    // available: false
-    //
-    // Approved payroll:
-    //
-    // HTTP 200
-    // available: true
-    // status: APPROVED
-    //
-    // Pending payroll is never exposed here.
+    // An authenticated account can retrieve only
+    // its own employee payroll.
     // =====================================================
 
     @Transactional(readOnly = true)
     public Map<String, Object> getApprovedPayroll(
+
             String authenticatedEmail,
+
             YearMonth selectedMonth
+
     ) {
 
         if (selectedMonth == null) {
@@ -1275,7 +2846,7 @@ public class EmployeePayrollService {
         }
 
         // =============================================
-        // IDENTIFY EMPLOYEE FROM LOGIN
+        // IDENTIFY EMPLOYEE FROM AUTHENTICATED ACCOUNT
         // =============================================
 
         long employeeId =
@@ -1291,6 +2862,7 @@ public class EmployeePayrollService {
                 jdbc.queryForList(
                         """
                         SELECT
+
                             id AS "payrollId",
 
                             employee_id AS "employeeId",
@@ -1355,9 +2927,7 @@ public class EmployeePayrollService {
                 );
 
         // =============================================
-        // NO APPROVED PAYSLIP
-        //
-        // Normal response, not HTTP 404.
+        // NO APPROVED PAYSLIP AVAILABLE
         // =============================================
 
         if (rows.isEmpty()) {
@@ -1366,27 +2936,37 @@ public class EmployeePayrollService {
                     new HashMap<>();
 
             response.put(
+
                     "available",
+
                     false
             );
 
             response.put(
+
                     "employeeId",
+
                     employeeId
             );
 
             response.put(
+
                     "month",
+
                     selectedMonth.toString()
             );
 
             response.put(
+
                     "status",
+
                     "NOT_AVAILABLE"
             );
 
             response.put(
+
                     "message",
+
                     "No approved payslip is available for this month."
             );
 
@@ -1403,12 +2983,16 @@ public class EmployeePayrollService {
                 );
 
         response.put(
+
                 "available",
+
                 true
         );
 
         response.put(
+
                 "month",
+
                 selectedMonth.toString()
         );
 
@@ -1416,31 +3000,27 @@ public class EmployeePayrollService {
     }
 
     // =====================================================
-    // FACTORY MANAGER - GET MONTHLY PAYROLL LIST
+    // EXISTING FACTORY MANAGER - MONTHLY PAYROLL LIST
     //
     // GET /api/payroll/manager?month=YYYY-MM
     //
-    // Manager can view:
+    // Includes approved and pending payroll records
+    // for all employee roles, including Outlet Managers.
     //
-    // - PENDING payroll
-    // - APPROVED payroll
-    // - Employee salary totals
-    // - Attendance
-    // - Own-lunch allowance
-    // - Verification details
+    // No new account association is required to
+    // display already saved payroll records.
     //
-    // Admin does not call this service method.
-    // Admin uses:
+    // Historical payroll records remain available.
     //
-    // GET /api/payroll/admin/summary
-    //
-    // All existing response fields retained.
+    // All existing response fields preserved.
     // =====================================================
 
     @PreAuthorize("hasRole('FACTORY_MANAGER')")
     @Transactional(readOnly = true)
     public List<Map<String, Object>> listPayroll(
+
             YearMonth selectedMonth
+
     ) {
 
         if (selectedMonth == null) {
@@ -1454,6 +3034,7 @@ public class EmployeePayrollService {
         return jdbc.queryForList(
                 """
                 SELECT
+
                     p.id AS "payrollId",
 
                     p.employee_id AS "employeeId",

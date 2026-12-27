@@ -90,7 +90,6 @@ public class AccountInitializer {
                         Role.DELIVERY_PERSON
                 );
 
-
                 // DELIVERY PERSON 2
                 create(
                         users,

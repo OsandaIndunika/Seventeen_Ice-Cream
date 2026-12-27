@@ -33,6 +33,27 @@ import ProtectedRoute
   from "./components/ProtectedRoute";
 
 // ==========================================
+// NEW: CHATBOT WIDGET
+//
+// Public customer assistance.
+//
+// Supports:
+//
+// - Product information.
+// - Wholesale prices.
+// - AI-assisted conversations.
+// - Educational questions.
+// - Event serving calculations.
+// - Wholesale registration.
+// - Conversational checkout.
+//
+// Existing chatbot component is reused.
+// ==========================================
+
+import ChatbotWidget
+  from "./components/chatbot/ChatbotWidget";
+
+// ==========================================
 // PUBLIC PAGES
 // ==========================================
 
@@ -61,10 +82,6 @@ import Login from "./pages/Login";
 //
 // Only rendered when the backend confirms
 // mustChangePassword = true.
-//
-// Employees who have already completed the
-// mandatory password change are redirected
-// to the normal Employee Dashboard.
 // ==========================================
 
 import EmployeeChangePassword
@@ -73,7 +90,7 @@ import EmployeeChangePassword
 // ==========================================
 // ADMIN DASHBOARD
 //
-// Existing internal management modules:
+// Existing functionality preserved:
 //
 // - Batch Number Management.
 // - Manual Product Allocation.
@@ -87,23 +104,7 @@ import EmployeeChangePassword
 // - Direct Sales Payments.
 // - Salary Allocations.
 //
-// Manual Product Allocation remains inside
-// AdminDashboard.jsx.
-//
-// Supporting components:
-//
-// AdminProductAllocation.jsx
-// ProductAllocationForm.jsx
-// ProductAllocationHistory.jsx
-// CoolroomStockOverview.jsx
-//
-// Existing API:
-//
-// /api/admin/sorting/**
-//
-// No separate frontend allocation route.
-//
-// No stock initialization or modification
+// No inventory initialization or modification
 // is performed inside App.jsx.
 // ==========================================
 
@@ -123,9 +124,6 @@ import AdminDashboard
 // - Employer EPF.
 // - Employer ETF.
 // - Net Salary.
-//
-// Account Security remains available for
-// voluntary password changes.
 // ==========================================
 
 import EmployeeDashboard
@@ -146,19 +144,6 @@ import OrderConfirmation
 
 // ==========================================
 // ROLE-BASED DASHBOARDS
-//
-// FactoryManagerDashboard internally renders
-// FactoryDeliveryManagement.jsx.
-//
-// Existing vehicle inventory is retrieved
-// through factoryDeliveryApi.js.
-//
-// Backend:
-//
-// /api/factory-manager/delivery/**
-//
-// No separate Factory Manager Delivery route
-// is introduced.
 // ==========================================
 
 import FactoryManagerDashboard
@@ -182,12 +167,6 @@ import OutletManagerOperations
 
 // ==========================================
 // DELIVERY PERSON DASHBOARDS
-//
-// Delivery Persons select existing vehicles
-// and manage wholesale deliveries.
-//
-// Factory Managers monitor and replenish
-// vehicle stock through their own dashboard.
 // ==========================================
 
 import DeliveryPersonDashboard
@@ -199,8 +178,13 @@ import DeliveryVehicleSelection
 // ==========================================
 // API CONFIGURATION
 //
-// Used only by the employee password
-// change route verification.
+// Used only by employee password change
+// route verification.
+//
+// Existing API configuration preserved.
+//
+// Chatbot API configuration remains inside
+// its dedicated API service.
 // ==========================================
 
 const API_BASE = (
@@ -219,37 +203,123 @@ const EMPLOYEE_PASSWORD_CHANGE_ROUTE =
   "/employee/change-password";
 
 // ==========================================
+// NEW: CHATBOT ROUTE CONSTANTS
+//
+// Uses existing application routes.
+//
+// No new authentication or registration
+// routes are introduced.
+// ==========================================
+
+const CHATBOT_LOGIN_ROUTE =
+  "/login";
+
+const CHATBOT_REGISTRATION_ROUTE =
+  "/wholesale/register";
+
+const CHATBOT_ORDERS_ROUTE =
+  "/wholesale/dashboard";
+
+// ==========================================
+// NEW: CHATBOT LAUNCHER STYLE
+//
+// The existing ChatbotWidget currently uses
+// MessageCircle from lucide-react.
+//
+// Replace only the visible launcher icon
+// using a scoped CSS rule.
+//
+// This avoids modifying ChatbotWidget.jsx
+// or unrelated components.
+//
+// All existing click handlers, accessibility
+// labels and chatbot functionality remain
+// unchanged.
+//
+// The close, minimize, reset and other
+// chatbot icons are not affected.
+// ==========================================
+
+const CHATBOT_LAUNCHER_STYLES = `
+
+  .seventeen-public-chatbot
+  button[aria-label="Open Seventeen Ice Cream chatbot"]
+  > svg {
+    display: none;
+  }
+
+  .seventeen-public-chatbot
+  button[aria-label="Open Seventeen Ice Cream chatbot"]::before {
+
+    content: "🍦";
+
+    display: flex;
+
+    align-items: center;
+
+    justify-content: center;
+
+    font-size: 35px;
+
+    line-height: 1;
+
+    pointer-events: none;
+
+  }
+
+  @media print {
+
+    .seventeen-public-chatbot {
+      display: none !important;
+    }
+
+  }
+
+`;
+
+// ==========================================
 // 404 PAGE
 //
 // Existing functionality preserved.
 // ==========================================
 
 function NotFound() {
+
   return (
+
     <main className="flex min-h-[65vh] flex-col items-center justify-center bg-[#FFF9F3] px-6 text-center print:hidden">
 
       <h1 className="font-serif text-7xl font-bold text-[#3654FF]">
+
         404
+
       </h1>
 
       <h2 className="mt-5 text-3xl font-semibold text-[#17265B]">
+
         Page Not Found
+
       </h2>
 
       <p className="mt-4 max-w-md text-gray-600">
+
         Sorry, the page you are looking for
         does not exist. Please return to
         the homepage.
+
       </p>
 
       <Link
         to="/"
         className="mt-8 inline-block rounded-full bg-[#3654FF] px-8 py-3 text-sm font-semibold text-white transition-colors hover:bg-[#233BC8]"
       >
+
         Back to Home
+
       </Link>
 
     </main>
+
   );
 }
 
@@ -257,27 +327,32 @@ function NotFound() {
 // ADMIN DASHBOARD WRAPPER
 //
 // Existing functionality preserved.
-//
-// Manual Product Allocation, production,
-// coolrooms, sales monitoring and other
-// modules remain inside AdminDashboard.
 // ==========================================
 
 function AdminPage() {
-  const { user, logout } = useAuth();
+
+  const {
+    user,
+    logout,
+  } = useAuth();
 
   return (
+
     <AdminDashboard
+
       user={user}
+
       onLogout={logout}
+
     />
+
   );
 }
 
 // ==========================================
 // FACTORY MANAGER DASHBOARD WRAPPER
 //
-// Existing functionality:
+// Existing functionality preserved:
 //
 // - Employee registration.
 // - Fingerprint management.
@@ -289,41 +364,53 @@ function AdminPage() {
 // - Production management.
 // - Delivery stock management.
 //
-// Existing database inventory is preserved.
-//
 // No stock is initialized or reset here.
 // ==========================================
 
 function FactoryManagerPage() {
-  const { user, logout } = useAuth();
+
+  const {
+    user,
+    logout,
+  } = useAuth();
 
   return (
+
     <FactoryManagerDashboard
+
       user={user}
+
       onLogout={logout}
+
     />
+
   );
 }
 
 // ==========================================
 // SALES MANAGER DASHBOARD WRAPPER
 //
-// Existing vehicle inventory and sales
-// functionality preserved.
-//
-// Factory Manager replenishment and Sales
-// Manager inventory continue using the
-// same physical vehicle stock.
+// Existing physical vehicle stock and
+// sales functionality preserved.
 // ==========================================
 
 function SalesManagerPage() {
-  const { user, logout } = useAuth();
+
+  const {
+    user,
+    logout,
+  } = useAuth();
 
   return (
+
     <SalesManagerDashboard
+
       user={user}
+
       onLogout={logout}
+
     />
+
   );
 }
 
@@ -334,29 +421,37 @@ function SalesManagerPage() {
 // ==========================================
 
 function OutletManagerPage() {
-  const { logout } = useAuth();
+
+  const {
+    logout,
+  } = useAuth();
 
   return (
+
     <OutletManagerOperations
+
       onLogout={logout}
+
     />
+
   );
 }
 
 // ==========================================
 // DELIVERY VEHICLE SELECTION WRAPPER
 //
-// Existing vehicle selection and logout
-// functionality preserved.
-//
 // Removing frontend selection information
 // does not modify PostgreSQL vehicle stock.
 // ==========================================
 
 function DeliveryVehicleSelectionPage() {
-  const { logout } = useAuth();
+
+  const {
+    logout,
+  } = useAuth();
 
   const handleLogout = () => {
+
     sessionStorage.removeItem(
       "seventeen_delivery_shift"
     );
@@ -369,16 +464,20 @@ function DeliveryVehicleSelectionPage() {
   };
 
   return (
+
     <DeliveryVehicleSelection
+
       onLogout={handleLogout}
+
     />
+
   );
 }
 
 // ==========================================
 // DELIVERY PERSON DASHBOARD WRAPPER
 //
-// Existing functionality:
+// Existing functionality preserved:
 //
 // - Select an existing vehicle.
 // - View wholesale orders.
@@ -389,14 +488,17 @@ function DeliveryVehicleSelectionPage() {
 //
 // Physical stock deductions remain inside
 // the existing backend services.
-//
-// No stock is deducted or reset here.
 // ==========================================
 
 function DeliveryPersonPage() {
-  const { user, logout } = useAuth();
+
+  const {
+    user,
+    logout,
+  } = useAuth();
 
   const handleLogout = () => {
+
     sessionStorage.removeItem(
       "seventeen_delivery_shift"
     );
@@ -409,74 +511,63 @@ function DeliveryPersonPage() {
   };
 
   return (
+
     <DeliveryPersonDashboard
+
       user={user}
+
       onLogout={handleLogout}
+
     />
+
   );
 }
 
 // ==========================================
 // EMPLOYEE DASHBOARD WRAPPER
 //
-// Existing functionality preserved.
-//
 // EmployeeDashboard independently checks:
 //
 // GET /api/employee/password/status
 //
-// TRUE:
-//
-// Restrict normal employee services until
-// the temporary password is replaced.
-//
-// FALSE:
-//
-// Allow normal Employee Dashboard access.
-//
-// Account Security remains available for
-// optional password changes.
+// Existing account security behavior
+// remains unchanged.
 // ==========================================
 
 function EmployeePage() {
-  const { user, token, logout } = useAuth();
+
+  const {
+    user,
+    token,
+    logout,
+  } = useAuth();
 
   return (
+
     <EmployeeDashboard
-      key={token || "employee-dashboard"}
+
+      key={
+        token || "employee-dashboard"
+      }
+
       user={user}
+
       onLogout={logout}
+
     />
+
   );
 }
 
 // ==========================================
-// NEW: VERIFY EMPLOYEE PASSWORD CHANGE ROUTE
+// VERIFY EMPLOYEE PASSWORD CHANGE ROUTE
 //
-// This wrapper prevents employees who have
-// already completed their mandatory password
-// changes from accessing the mandatory page
-// unnecessarily.
+// Existing mandatory password verification
+// functionality preserved.
 //
-// IMPORTANT:
-//
-// Do not determine the requirement solely
-// from the employee role.
-//
-// Do not rely only on the saved AuthContext
-// mustChangePassword value.
-//
-// Always verify the current backend status:
+// Backend:
 //
 // GET /api/employee/password/status
-//
-// Expected response:
-//
-// {
-//   "employeeId": 12,
-//   "mustChangePassword": false,
-//   "passwordVersion": 1
-// }
 //
 // TRUE:
 //
@@ -512,15 +603,6 @@ function EmployeeChangePasswordPage() {
 
   // ========================================
   // PASSWORD STATUS
-  //
-  // null:
-  // Status has not been verified.
-  //
-  // true:
-  // Mandatory password change required.
-  //
-  // false:
-  // Mandatory password change not required.
   // ========================================
 
   const [
@@ -532,11 +614,15 @@ function EmployeeChangePasswordPage() {
   // VERIFICATION STATES
   // ========================================
 
-  const [checking, setChecking] =
-    useState(true);
+  const [
+    checking,
+    setChecking,
+  ] = useState(true);
 
-  const [error, setError] =
-    useState("");
+  const [
+    error,
+    setError,
+  ] = useState("");
 
   const [
     authenticationFailed,
@@ -545,9 +631,6 @@ function EmployeeChangePasswordPage() {
 
   // ========================================
   // VERIFIED AUTHENTICATION SESSION
-  //
-  // Prevent password status from a previous
-  // login from being reused.
   // ========================================
 
   const [
@@ -565,20 +648,28 @@ function EmployeeChangePasswordPage() {
   // ========================================
 
   const employeeIdentity =
+
     user?.id ??
+
     user?.employeeId ??
+
     user?.email ??
+
     null;
 
-  const employeeId = user?.employeeId;
+  const employeeId =
+    user?.employeeId;
 
   // ========================================
   // VERIFY SESSION
   // ========================================
 
   const currentSessionVerified =
+
     Boolean(token) &&
+
     verifiedSession?.token === token &&
+
     verifiedSession?.identity ===
       employeeIdentity;
 
@@ -586,9 +677,6 @@ function EmployeeChangePasswordPage() {
   // CHECK BACKEND PASSWORD STATUS
   //
   // Use the current AuthContext token.
-  //
-  // Do not retrieve outdated localStorage
-  // tokens for this route.
   // ========================================
 
   useEffect(() => {
@@ -617,11 +705,17 @@ function EmployeeChangePasswordPage() {
       // ====================================
 
       const normalizedToken =
+
         typeof token === "string"
+
           ? token
+
               .trim()
+
               .replace(/^Bearer\s+/i, "")
+
               .trim()
+
           : "";
 
       if (!normalizedToken) {
@@ -629,6 +723,7 @@ function EmployeeChangePasswordPage() {
         if (!controller.signal.aborted) {
 
           setError(
+
             "Your login session is missing. Please log in again."
           );
 
@@ -646,45 +741,55 @@ function EmployeeChangePasswordPage() {
         // REQUEST ACTUAL BACKEND STATUS
         // ==================================
 
-        const response = await fetch(
-          `${API_BASE}/api/employee/password/status`,
-          {
-            method: "GET",
+        const response =
+          await fetch(
 
-            signal: controller.signal,
+            `${API_BASE}/api/employee/password/status`,
 
-            cache: "no-store",
+            {
 
-            headers: {
-              Authorization:
-                `Bearer ${normalizedToken}`,
+              method:
+                "GET",
 
-              Accept: "application/json",
-            },
-          }
-        );
+              signal:
+                controller.signal,
+
+              cache:
+                "no-store",
+
+              headers: {
+
+                Authorization:
+                  `Bearer ${normalizedToken}`,
+
+                Accept:
+                  "application/json",
+              },
+            }
+          );
 
         // ==================================
         // READ SERVER RESPONSE
         // ==================================
 
-        const data = await response
-          .json()
-          .catch(() => null);
+        const data =
+          await response
+
+            .json()
+
+            .catch(() => null);
 
         // ==================================
         // IGNORE CANCELLED REQUESTS
         // ==================================
 
         if (controller.signal.aborted) {
+
           return;
         }
 
         // ==================================
         // INVALID OR EXPIRED JWT
-        //
-        // Do not interpret HTTP 401 as a
-        // mandatory password requirement.
         // ==================================
 
         if (response.status === 401) {
@@ -692,21 +797,21 @@ function EmployeeChangePasswordPage() {
           setAuthenticationFailed(true);
 
           throw new Error(
+
             "Your login session has expired. Please log in again."
           );
         }
 
         // ==================================
         // AUTHORIZATION ERROR
-        //
-        // Do not interpret every HTTP 403
-        // as PASSWORD_CHANGE_REQUIRED.
         // ==================================
 
         if (response.status === 403) {
 
           throw new Error(
+
             data?.message ||
+
             "You do not have permission to access employee account security."
           );
         }
@@ -718,8 +823,11 @@ function EmployeeChangePasswordPage() {
         if (!response.ok) {
 
           throw new Error(
+
             data?.detail ||
+
             data?.message ||
+
             `Unable to verify account security (${response.status}).`
           );
         }
@@ -728,59 +836,54 @@ function EmployeeChangePasswordPage() {
         // VALIDATE ACTUAL BOOLEAN
         //
         // Do not convert "false" to true.
-        //
-        // Do not use:
-        //
-        // Boolean(data.mustChangePassword)
-        //
-        // Do not assume missing values mean
-        // the employee must change passwords.
         // ==================================
 
         if (
+
           typeof data?.mustChangePassword !==
-          "boolean"
+            "boolean"
+
         ) {
 
           throw new Error(
+
             "Invalid password status response from the server."
           );
         }
 
         // ==================================
         // VERIFY EMPLOYEE IDENTITY
-        //
-        // Ensure the backend response belongs
-        // to the current authenticated employee.
         // ==================================
 
         if (
+
           employeeId != null &&
+
           data?.employeeId != null &&
+
           String(employeeId) !==
             String(data.employeeId)
+
         ) {
 
           setAuthenticationFailed(true);
 
           throw new Error(
+
             "The verified employee account does not match your current login session. Please log in again."
           );
         }
 
         // ==================================
         // SAVE VERIFIED PASSWORD STATUS
-        //
-        // Explicit FALSE remains FALSE.
-        //
-        // The authenticated user role alone
-        // does not activate password changes.
         // ==================================
 
         setVerifiedSession({
+
           token,
 
-          identity: employeeIdentity,
+          identity:
+            employeeIdentity,
         });
 
         setPasswordStatus(
@@ -792,9 +895,13 @@ function EmployeeChangePasswordPage() {
       } catch (err) {
 
         if (
+
           controller.signal.aborted ||
+
           err?.name === "AbortError"
+
         ) {
+
           return;
         }
 
@@ -803,7 +910,9 @@ function EmployeeChangePasswordPage() {
         setVerifiedSession(null);
 
         setError(
+
           err?.message ||
+
           "Unable to verify your account security status."
         );
 
@@ -819,13 +928,18 @@ function EmployeeChangePasswordPage() {
     verifyPasswordStatus();
 
     return () => {
+
       controller.abort();
     };
 
   }, [
+
     token,
+
     employeeIdentity,
+
     employeeId,
+
     refreshCount,
   ]);
 
@@ -846,24 +960,18 @@ function EmployeeChangePasswordPage() {
     setAuthenticationFailed(false);
 
     setRefreshCount(
-      (previous) => previous + 1
+
+      (previous) =>
+        previous + 1
     );
   }
 
   // ========================================
   // LOGOUT HANDLER
-  //
-  // Existing AuthContext logout clears:
-  //
-  // localStorage authentication.
-  // sessionStorage authentication.
-  // React authentication state.
-  //
-  // ProtectedRoute then prevents further
-  // authenticated page access.
   // ========================================
 
   function handleLogout() {
+
     logout();
   }
 
@@ -872,11 +980,17 @@ function EmployeeChangePasswordPage() {
   // ========================================
 
   if (!token || !user) {
+
     return (
+
       <Navigate
+
         to="/login"
+
         replace
+
       />
+
     );
   }
 
@@ -884,16 +998,19 @@ function EmployeeChangePasswordPage() {
   // ACCOUNT VERIFICATION ERROR
   //
   // Do not display mandatory password form
-  // when the backend status is unavailable.
+  // when backend status is unavailable.
   // ========================================
 
   if (!checking && error) {
 
     return (
+
       <main className="flex min-h-screen items-center justify-center bg-[#FFF9F3] px-4 py-10">
 
         <section
+
           role="alert"
+
           className="w-full max-w-lg rounded-2xl border border-red-200 bg-white p-6 shadow-sm sm:p-8"
         >
 
@@ -908,17 +1025,23 @@ function EmployeeChangePasswordPage() {
             <div>
 
               <h1 className="text-xl font-bold text-[#17265B]">
+
                 Account Verification Failed
+
               </h1>
 
               <p className="mt-3 text-sm leading-6 text-red-700">
+
                 {error}
+
               </p>
 
               <p className="mt-3 text-sm leading-6 text-slate-500">
+
                 Please verify your login session
                 before continuing to employee
                 services.
+
               </p>
 
             </div>
@@ -930,8 +1053,11 @@ function EmployeeChangePasswordPage() {
             {!authenticationFailed && (
 
               <button
+
                 type="button"
+
                 onClick={retryVerification}
+
                 className="inline-flex items-center gap-2 rounded-xl border border-[#E5EAF5] bg-white px-4 py-3 text-sm font-bold text-[#3654FF] transition hover:bg-[#EDF1FF]"
               >
 
@@ -944,8 +1070,11 @@ function EmployeeChangePasswordPage() {
             )}
 
             <button
+
               type="button"
+
               onClick={handleLogout}
+
               className="inline-flex items-center gap-2 rounded-xl bg-[#3654FF] px-4 py-3 text-sm font-bold text-white transition hover:bg-[#233BC8]"
             >
 
@@ -960,27 +1089,32 @@ function EmployeeChangePasswordPage() {
         </section>
 
       </main>
+
     );
   }
 
   // ========================================
   // VERIFYING ACCOUNT
-  //
-  // Do not render the mandatory form until
-  // the backend status is confirmed.
   // ========================================
 
   if (
+
     checking ||
+
     !currentSessionVerified ||
+
     passwordStatus === null
+
   ) {
 
     return (
+
       <main className="flex min-h-screen items-center justify-center bg-[#FFF9F3] px-4 py-10">
 
         <section
+
           role="status"
+
           className="w-full max-w-md rounded-2xl border border-[#E5EAF5] bg-white p-8 text-center shadow-sm"
         >
 
@@ -991,19 +1125,26 @@ function EmployeeChangePasswordPage() {
           </div>
 
           <h1 className="mt-5 text-xl font-bold text-[#17265B]">
+
             Verifying Account Security
+
           </h1>
 
           <p className="mt-3 text-sm leading-6 text-slate-500">
+
             Checking whether a mandatory password
             change is required.
+
           </p>
 
           <div className="mt-5 flex items-center justify-center gap-2 text-sm font-semibold text-[#3654FF]">
 
             <Loader2
+
               size={19}
+
               className="animate-spin"
+
             />
 
             Verifying account...
@@ -1011,8 +1152,11 @@ function EmployeeChangePasswordPage() {
           </div>
 
           <button
+
             type="button"
+
             onClick={handleLogout}
+
             className="mt-6 inline-flex items-center gap-2 text-sm font-semibold text-slate-500 hover:text-[#3654FF]"
           >
 
@@ -1025,51 +1169,50 @@ function EmployeeChangePasswordPage() {
         </section>
 
       </main>
+
     );
   }
 
   // ========================================
-  // IMPORTANT CORRECTION
+  // EMPLOYEE HAS ALREADY COMPLETED
+  // THE MANDATORY PASSWORD CHANGE
   //
-  // Employee has already completed the
-  // mandatory password change.
-  //
-  // Do not display EmployeeChangePassword.
-  //
-  // Automatically redirect to the normal
-  // Employee Dashboard.
-  //
-  // Account Security remains available
-  // inside EmployeeDashboard.
+  // Redirect to normal dashboard.
   // ========================================
 
   if (passwordStatus === false) {
 
     return (
+
       <Navigate
+
         to={EMPLOYEE_DASHBOARD_ROUTE}
+
         replace
+
       />
+
     );
   }
 
   // ========================================
   // MANDATORY PASSWORD CHANGE
   //
-  // Only render when the backend explicitly
-  // confirms mustChangePassword = TRUE.
-  //
-  // Existing EmployeeChangePassword page
-  // and logout callback preserved.
+  // Display only when confirmed by backend.
   // ========================================
 
   if (passwordStatus === true) {
 
     return (
+
       <EmployeeChangePassword
+
         key={token}
+
         onLogout={handleLogout}
+
       />
+
     );
   }
 
@@ -1079,22 +1222,14 @@ function EmployeeChangePasswordPage() {
 // ==========================================
 // DASHBOARD ROUTE DETECTION
 //
-// All existing dashboard routes preserved.
+// Existing dashboard paths preserved.
 //
-// Public Navbar and Footer are hidden on
-// dashboard routes and their subpaths.
-//
-// Manual Product Allocation remains inside:
-//
-// /admin
-//
-// Factory Manager Delivery Management
-// remains inside:
-//
-// /factory-manager
+// Public Navbar, Footer and Chatbot are
+// hidden on these routes and their subpaths.
 // ==========================================
 
 const dashboardPaths = [
+
   "/wholesale/dashboard",
 
   "/admin",
@@ -1116,15 +1251,103 @@ const dashboardPaths = [
 
 // ==========================================
 // CHECK CURRENT DASHBOARD ROUTE
-//
-// Existing route detection preserved.
 // ==========================================
 
 function isDashboardRoute(pathname) {
+
   return dashboardPaths.some(
+
     (path) =>
+
       pathname === path ||
+
       pathname.startsWith(`${path}/`)
+  );
+}
+
+// ==========================================
+// NEW: PUBLIC CHATBOT ROUTE DETECTION
+//
+// The chatbot is available on public
+// customer-facing website pages.
+//
+// It is hidden on:
+//
+// - Admin dashboard.
+// - Factory Manager dashboard.
+// - Sales Manager dashboard.
+// - Outlet Manager dashboard.
+// - Delivery Person dashboard.
+// - Employee dashboard.
+// - Employee password change page.
+// - Wholesale customer dashboard.
+//
+// Existing dashboard route detection
+// remains unchanged.
+// ==========================================
+
+function shouldShowChatbot(pathname) {
+
+  return !isDashboardRoute(pathname);
+}
+
+// ==========================================
+// NEW: PUBLIC CHATBOT WRAPPER
+//
+// This wrapper:
+//
+// - Mounts the existing ChatbotWidget.
+// - Supplies existing application routes.
+// - Displays the ice cream launcher icon.
+// - Hides the chatbot during printing.
+//
+// No chatbot conversation or checkout
+// functionality is duplicated here.
+//
+// ChatbotWidget must be mounted within the
+// existing Router and CartProvider.
+// ==========================================
+
+function PublicChatbot() {
+
+  return (
+
+    <div className="seventeen-public-chatbot print:hidden">
+
+      {/* ==================================
+          SCOPED ICE CREAM LAUNCHER STYLE
+      ================================== */}
+
+      <style>
+
+        {CHATBOT_LAUNCHER_STYLES}
+
+      </style>
+
+      {/* ==================================
+          EXISTING CHATBOT COMPONENT
+      ================================== */}
+
+      <ChatbotWidget
+
+        language="en"
+
+        loginRoute={
+          CHATBOT_LOGIN_ROUTE
+        }
+
+        registrationRoute={
+          CHATBOT_REGISTRATION_ROUTE
+        }
+
+        ordersRoute={
+          CHATBOT_ORDERS_ROUTE
+        }
+
+      />
+
+    </div>
+
   );
 }
 
@@ -1140,7 +1363,13 @@ function isDashboardRoute(pathname) {
 // - Authentication integration.
 // - Dashboard layout selection.
 // - Navbar and Footer visibility.
-// - Employee password change route validation.
+// - Employee password change verification.
+//
+// NEW:
+//
+// - Public chatbot mounting.
+// - Floating ice cream chatbot launcher.
+// - Existing chatbot navigation routes.
 //
 // No inventory or financial operations
 // are executed directly in App.jsx.
@@ -1148,28 +1377,46 @@ function isDashboardRoute(pathname) {
 
 export default function App() {
 
-  const location = useLocation();
+  const location =
+    useLocation();
 
-  const isDashboard = isDashboardRoute(
-    location.pathname
-  );
+  // ========================================
+  // EXISTING DASHBOARD DETECTION
+  // ========================================
+
+  const isDashboard =
+    isDashboardRoute(
+      location.pathname
+    );
+
+  // ========================================
+  // NEW: CHATBOT VISIBILITY
+  // ========================================
+
+  const showChatbot =
+    shouldShowChatbot(
+      location.pathname
+    );
 
   return (
+
     <div className="min-h-screen bg-[#FFF9F3] print:min-h-0 print:bg-white">
 
       {/* ====================================
           PUBLIC NAVBAR
 
-          Hidden on all dashboard routes
+          Hidden on dashboard routes
           and during printing.
       ==================================== */}
 
       {!isDashboard && (
+
         <div className="print:hidden">
 
           <Navbar />
 
         </div>
+
       )}
 
       {/* ====================================
@@ -1183,8 +1430,11 @@ export default function App() {
         ================================ */}
 
         <Route
+
           path="/"
+
           element={<Home />}
+
         />
 
         {/* ================================
@@ -1192,15 +1442,21 @@ export default function App() {
         ================================ */}
 
         <Route
+
           path="/flavours"
+
           element={<Shop />}
+
         />
 
         {/* Alternative shop route */}
 
         <Route
+
           path="/shop"
+
           element={<Shop />}
+
         />
 
         {/* ================================
@@ -1208,8 +1464,11 @@ export default function App() {
         ================================ */}
 
         <Route
+
           path="/how-to-order"
+
           element={<HowToOrder />}
+
         />
 
         {/* ================================
@@ -1217,13 +1476,19 @@ export default function App() {
         ================================ */}
 
         <Route
+
           path="/our-story"
+
           element={<About />}
+
         />
 
         <Route
+
           path="/about"
+
           element={<About />}
+
         />
 
         {/* ================================
@@ -1233,13 +1498,19 @@ export default function App() {
         ================================ */}
 
         <Route
+
           path="/product/:id"
+
           element={<ProductDetails />}
+
         />
 
         <Route
+
           path="/products/:id"
+
           element={<ProductDetails />}
+
         />
 
         {/* ================================
@@ -1247,8 +1518,11 @@ export default function App() {
         ================================ */}
 
         <Route
+
           path="/cart"
+
           element={<Cart />}
+
         />
 
         {/* ================================
@@ -1256,8 +1530,11 @@ export default function App() {
         ================================ */}
 
         <Route
+
           path="/checkout"
+
           element={<Checkout />}
+
         />
 
         {/* ================================
@@ -1265,8 +1542,11 @@ export default function App() {
         ================================ */}
 
         <Route
+
           path="/wholesale"
+
           element={<Wholesale />}
+
         />
 
         {/* ================================
@@ -1274,8 +1554,11 @@ export default function App() {
         ================================ */}
 
         <Route
+
           path="/wholesale/register"
+
           element={<WholesaleRegister />}
+
         />
 
         {/* ================================
@@ -1283,8 +1566,11 @@ export default function App() {
         ================================ */}
 
         <Route
+
           path="/contact"
+
           element={<Contact />}
+
         />
 
         {/* ================================
@@ -1292,8 +1578,11 @@ export default function App() {
         ================================ */}
 
         <Route
+
           path="/login"
+
           element={<Login />}
+
         />
 
         {/* ================================
@@ -1303,8 +1592,11 @@ export default function App() {
         ================================ */}
 
         <Route
+
           path="/order-confirmation/:orderId"
+
           element={<OrderConfirmation />}
+
         />
 
         {/* ================================
@@ -1314,8 +1606,11 @@ export default function App() {
         ================================ */}
 
         <Route
+
           path="/wholesale/dashboard"
+
           element={<WholesaleDashboard />}
+
         />
 
         {/* ================================
@@ -1323,38 +1618,29 @@ export default function App() {
 
             ROLE: ADMIN
 
-            Existing dashboard modules:
-
-            - Batch Number Management.
-            - Manual Product Allocation.
-            - Coolroom Management.
-            - Edit Prices.
-            - Offer Banner Management.
-            - Sales Monitoring.
-            - Raw Materials.
-            - Bank Transfer Payments.
-            - Cheque Payments.
-            - Direct Sales Payments.
-            - Salary Allocations.
-
-            All internal dashboard components
-            remain managed by AdminDashboard.
-
-            Existing ADMIN role protection
-            remains unchanged.
+            Existing dashboard modules
+            and role protection preserved.
         ================================ */}
 
         <Route
+
           element={
+
             <ProtectedRoute
+
               allowedRoles={["ADMIN"]}
+
             />
+
           }
         >
 
           <Route
+
             path="/admin"
+
             element={<AdminPage />}
+
           />
 
         </Route>
@@ -1363,34 +1649,29 @@ export default function App() {
             FACTORY MANAGER DASHBOARD
 
             ROLE: FACTORY_MANAGER
-
-            Existing sections:
-
-            - Production Usage.
-            - Fingerprint Management.
-            - Lunch Management.
-            - Leave Management.
-            - Payroll Management.
-            - Delivery Stock Management.
-
-            Existing vehicle inventory and
-            replenishment remain internally
-            managed by FactoryManagerDashboard.
         ================================ */}
 
         <Route
+
           element={
+
             <ProtectedRoute
+
               allowedRoles={[
                 "FACTORY_MANAGER",
               ]}
+
             />
+
           }
         >
 
           <Route
+
             path="/factory-manager"
+
             element={<FactoryManagerPage />}
+
           />
 
         </Route>
@@ -1399,24 +1680,29 @@ export default function App() {
             SALES MANAGER DASHBOARD
 
             ROLE: SALES_MANAGER
-
-            Existing protection and sales
-            functionality preserved.
         ================================ */}
 
         <Route
+
           element={
+
             <ProtectedRoute
+
               allowedRoles={[
                 "SALES_MANAGER",
               ]}
+
             />
+
           }
         >
 
           <Route
+
             path="/sales/dashboard"
+
             element={<SalesManagerPage />}
+
           />
 
         </Route>
@@ -1431,26 +1717,37 @@ export default function App() {
         ================================ */}
 
         <Route
+
           element={
+
             <ProtectedRoute
+
               allowedRoles={[
                 "OUTLET_MANAGER",
               ]}
+
             />
+
           }
         >
 
           <Route
+
             path="/outlet/dashboard"
+
             element={<OutletManagerPage />}
+
           />
 
           {/* Existing database-connected
               Outlet Manager operations */}
 
           <Route
+
             path="/outlet/dashboard/operations"
+
             element={<OutletManagerOperations />}
+
           />
 
         </Route>
@@ -1459,31 +1756,39 @@ export default function App() {
             DELIVERY PERSON ROUTES
 
             ROLE: DELIVERY_PERSON
-
-            Existing vehicle selection and
-            delivery dashboard preserved.
         ================================ */}
 
         <Route
+
           element={
+
             <ProtectedRoute
+
               allowedRoles={[
                 "DELIVERY_PERSON",
               ]}
+
             />
+
           }
         >
 
           <Route
+
             path="/delivery/select-vehicle"
+
             element={
               <DeliveryVehicleSelectionPage />
             }
+
           />
 
           <Route
+
             path="/delivery/dashboard"
+
             element={<DeliveryPersonPage />}
+
           />
 
         </Route>
@@ -1495,97 +1800,61 @@ export default function App() {
 
             Existing role protection
             preserved.
-
-            Both employee routes remain
-            authenticated and role protected.
-
-            Mandatory password status is
-            verified independently using
-            the backend API.
         ================================ */}
 
         <Route
+
           element={
+
             <ProtectedRoute
+
               allowedRoles={["EMPLOYEE"]}
+
             />
+
           }
         >
 
           {/* ==================================
               NORMAL EMPLOYEE DASHBOARD
-
-              URL:
-
-              /employee/dashboard
-
-              Existing services:
-
-              - Daily Lunch Selection.
-              - Employee Leave Request.
-              - Monthly Salary.
-              - Account Security.
-
-              EmployeeDashboard independently
-              verifies mandatory password status.
-
-              Account Security remains available
-              for voluntary password changes.
           ================================== */}
 
           <Route
+
             path={EMPLOYEE_DASHBOARD_ROUTE}
+
             element={<EmployeePage />}
+
           />
 
           {/* ==================================
               MANDATORY PASSWORD CHANGE
 
-              URL:
-
-              /employee/change-password
-
-              IMPORTANT:
-
-              Before displaying the password
-              change page, the updated wrapper
-              checks the actual backend status.
-
-              TRUE:
-
-              Display mandatory password form.
-
-              FALSE:
-
-              Redirect to Employee Dashboard.
-
-              Invalid or missing status:
-
-              Display verification error.
-
-              No mandatory password change is
-              required solely because the user
-              has the EMPLOYEE role.
+              Backend verification preserved.
           ================================== */}
 
           <Route
+
             path={EMPLOYEE_PASSWORD_CHANGE_ROUTE}
+
             element={
               <EmployeeChangePasswordPage />
             }
+
           />
 
         </Route>
 
         {/* ================================
             404 NOT FOUND
-
-            Existing behaviour preserved.
         ================================ */}
 
         <Route
+
           path="*"
+
           element={<NotFound />}
+
         />
 
       </Routes>
@@ -1593,20 +1862,50 @@ export default function App() {
       {/* ====================================
           PUBLIC FOOTER
 
-          Hidden on all dashboard routes
+          Hidden on dashboard routes
           and during printing.
-
-          Existing behaviour preserved.
       ==================================== */}
 
       {!isDashboard && (
+
         <div className="print:hidden">
 
           <Footer />
 
         </div>
+
+      )}
+
+      {/* ====================================
+          NEW: FLOATING ICE CREAM CHATBOT
+
+          IMPORTANT:
+
+          The chatbot is rendered outside
+          the Routes component.
+
+          Benefits:
+
+          - Appears on the homepage.
+          - Remains available when navigating
+            between public customer pages.
+          - Preserves conversation state
+            between public page navigations.
+          - Does not affect dashboard layouts.
+          - Does not require a new route.
+          - Does not appear on printed pages.
+
+          Existing ChatbotWidget controls its
+          own open and closed state.
+      ==================================== */}
+
+      {showChatbot && (
+
+        <PublicChatbot />
+
       )}
 
     </div>
+
   );
 }

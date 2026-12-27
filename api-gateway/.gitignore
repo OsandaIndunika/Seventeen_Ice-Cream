@@ -1,0 +1,152 @@
+# =====================================================
+# SPRING INITIALIZR
+# =====================================================
+
+HELP.md
+
+
+# =====================================================
+# MAVEN BUILD OUTPUT
+# =====================================================
+
+target/
+.mvn/wrapper/maven-wrapper.jar
+
+!**/src/main/**/target/
+!**/src/test/**/target/
+
+
+# =====================================================
+# LOCAL ENVIRONMENT FILES
+#
+# Prevent sensitive environment configurations
+# from being committed to GitHub.
+# =====================================================
+
+.env
+.env.*
+!.env.example
+
+
+# =====================================================
+# LOCAL SPRING BOOT CONFIGURATION
+# =====================================================
+
+application-local.properties
+application-local.yml
+application-local.yaml
+
+application-secret.properties
+application-secret.yml
+application-secret.yaml
+
+
+# =====================================================
+# SPRING TOOL SUITE (STS)
+# =====================================================
+
+.apt_generated
+.classpath
+.factorypath
+.project
+.settings/
+.springBeans
+.sts4-cache/
+
+
+# =====================================================
+# INTELLIJ IDEA
+# =====================================================
+
+.idea/
+*.iws
+*.iml
+*.ipr
+
+
+# =====================================================
+# NETBEANS
+# =====================================================
+
+/nbproject/private/
+/nbbuild/
+/dist/
+/nbdist/
+/.nb-gradle/
+
+build/
+
+!**/src/main/**/build/
+!**/src/test/**/build/
+
+
+# =====================================================
+# VISUAL STUDIO CODE
+# =====================================================
+
+.vscode/
+
+
+# =====================================================
+# OPERATING SYSTEM FILES
+# =====================================================
+
+.DS_Store
+.AppleDouble
+.LSOverride
+Thumbs.db
+Desktop.ini
+
+
+# =====================================================
+# APPLICATION LOGS
+# =====================================================
+
+*.log
+logs/
+
+
+# =====================================================
+# TEMPORARY FILES
+# =====================================================
+
+*.tmp
+*.temp
+*.swp
+*.swo
+*.bak
+
+
+# =====================================================
+# JAVA RUNTIME FILES
+# =====================================================
+
+*.class
+*.hprof
+hs_err_pid*
+replay_pid*
+
+
+# =====================================================
+# PRIVATE KEYS AND KEYSTORES
+# =====================================================
+
+*.key
+*.jks
+*.p12
+*.pfx
+
+
+# =====================================================
+# LOCAL DOCKER CONFIGURATION
+#
+# Future Docker integration.
+#
+# Shared Dockerfiles and Docker Compose configuration
+# files must remain available in version control.
+# =====================================================
+
+docker-compose.override.yml
+docker-compose.override.yaml
+compose.override.yml
+compose.override.yaml

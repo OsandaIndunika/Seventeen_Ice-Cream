@@ -3,6 +3,7 @@ package com.seventeen.project.repository;
 import com.seventeen.project.dto.OutletInvoiceDto.InvoiceHeader;
 import com.seventeen.project.dto.OutletInvoiceDto.PackagedItem;
 import com.seventeen.project.dto.OutletInvoiceDto.ServingItem;
+import com.seventeen.project.dto.OutletInvoiceDto.BatchAllocation;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
@@ -16,8 +17,10 @@ import java.time.LocalDate;
 import java.time.OffsetDateTime;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -646,6 +649,11 @@ public class OutletInvoiceRepository {
     // product_size may be NULL for historical invoices.
     //
     // Never substitute the current product price.
+    //
+    // Existing original packaged item mapping retained.
+    //
+    // Batch allocations are attached separately after
+    // all original packaged sale items are retrieved.
     // =====================================================
 
     private final RowMapper<PackagedItem>
@@ -675,16 +683,354 @@ public class OutletInvoiceRepository {
             );
 
     // =====================================================
-    // RETRIEVE ORIGINAL PACKAGED PRODUCT ITEMS
+    // NEW: INTERNAL SALE ITEM BATCH ALLOCATION ROW
     //
-    // The manager ownership check is repeated here
-    // to prevent unauthorized direct item retrieval.
+    // Used internally to associate each retrieved
+    // production batch with its original sale item.
+    //
+    // This is not an additional public API DTO.
+    //
+    // Database columns:
+    //
+    // outlet_sale_batch_allocations.sale_item_id
+    // outlet_sale_batch_allocations.batch_id
+    // outlet_sale_batch_allocations.quantity
+    // product_batches.batch_number
+    // =====================================================
+
+    private record SaleItemBatchAllocationRow(
+
+            Long saleItemId,
+
+            BatchAllocation allocation
+
+    ) {
+    }
+
+    // =====================================================
+    // NEW: SAVED BATCH ALLOCATION ROW MAPPER
+    //
+    // Retrieves the real production batch information
+    // associated with the original packaged sale item.
+    //
+    // Batch numbers are kept as Strings to preserve
+    // leading zeros, letters and hyphens.
+    //
+    // Examples of actual database batch formats:
+    //
+    // 055
+    // 055-P
+    // 056-K
+    // 057-S
+    //
+    // Do not use batch number as the database identity.
+    //
+    // Different production batch IDs may have the same
+    // displayed batch number.
+    // =====================================================
+
+    private final RowMapper<SaleItemBatchAllocationRow>
+            batchAllocationMapper = (rs, rowNum) -> {
+
+        Long saleItemId =
+                rs.getLong(
+                        "sale_item_id"
+                );
+
+        Long batchId =
+                rs.getLong(
+                        "batch_id"
+                );
+
+        String batchNumber =
+                rs.getString(
+                        "batch_number"
+                );
+
+        int allocatedQuantity =
+                rs.getInt(
+                        "allocated_quantity"
+                );
+
+        // Preserve unavailable historical batch labels
+        // as null rather than creating a false value.
+
+        if (
+                batchNumber != null &&
+                batchNumber.isBlank()
+        ) {
+
+            batchNumber = null;
+        }
+
+        BatchAllocation allocation =
+                new BatchAllocation(
+
+                        batchId,
+
+                        batchNumber,
+
+                        allocatedQuantity
+                );
+
+        return new SaleItemBatchAllocationRow(
+
+                saleItemId,
+
+                allocation
+        );
+    };
+
+    // =====================================================
+    // NEW: RETRIEVE HISTORICAL SALE BATCH ALLOCATIONS
+    //
+    // Verified existing database tables:
+    //
+    // public.outlet_sale_batch_allocations
+    //
+    // Columns:
+    //
+    // id              BIGINT
+    // sale_item_id    BIGINT
+    // batch_id        BIGINT
+    // quantity        INTEGER
+    //
+    // public.product_batches
+    //
+    // Relevant columns:
+    //
+    // id
+    // batch_number
+    //
+    // Relationship:
+    //
+    // allocation.sale_item_id -> original sale item ID
+    //
+    // allocation.batch_id -> production batch ID
+    //
+    // IMPORTANT:
+    //
+    // Current freezer stock is not used.
+    //
+    // Current batch availability is not used.
+    //
+    // Current product prices are not used.
+    //
+    // Expired or exhausted batches are not excluded
+    // from historical invoice details.
+    //
+    // All allocations for the requested invoice are
+    // retrieved in one database query.
+    //
+    // Existing manager ownership, CASH payment and
+    // PAID status checks are repeated.
+    // =====================================================
+
+    private Map<Long, List<BatchAllocation>>
+            findPackagedBatchAllocations(
+
+                    Long saleId,
+
+                    Long managerUserId
+
+            ) {
+
+        String sql = """
+                SELECT
+                    a.sale_item_id,
+
+                    a.batch_id,
+
+                    b.batch_number,
+
+                    a.quantity AS allocated_quantity
+
+                FROM public.outlet_sale_batch_allocations a
+
+                JOIN public.outlet_pos_sale_items i
+                    ON i.id = a.sale_item_id
+
+                JOIN public.outlet_pos_sales s
+                    ON s.id = i.sale_id
+
+                LEFT JOIN public.product_batches b
+                    ON b.id = a.batch_id
+
+                WHERE i.sale_id = ?
+
+                  AND s.manager_user_id = ?
+
+                  AND s.payment_method = 'CASH'
+
+                  AND s.payment_status = 'PAID'
+
+                ORDER BY
+                    a.sale_item_id,
+                    a.id
+                """;
+
+        List<SaleItemBatchAllocationRow> rows =
+                jdbc.query(
+
+                        sql,
+
+                        batchAllocationMapper,
+
+                        saleId,
+
+                        managerUserId
+                );
+
+        // =============================================
+        // GROUP ALLOCATIONS BY ORIGINAL SALE ITEM ID
+        //
+        // Each original sale item may have:
+        //
+        // - No historical allocation.
+        // - One historical allocation.
+        // - Multiple historical allocations.
+        //
+        // Group by sale_item_id, not product_id,
+        // stock_id or batch_number.
+        //
+        // This prevents different invoice lines from
+        // receiving each other's batch information.
+        // =============================================
+
+        Map<Long, List<BatchAllocation>>
+                allocationsBySaleItem =
+                        new LinkedHashMap<>();
+
+        for (
+                SaleItemBatchAllocationRow row :
+                rows
+        ) {
+
+            allocationsBySaleItem
+
+                    .computeIfAbsent(
+
+                            row.saleItemId(),
+
+                            ignored ->
+                                    new ArrayList<>()
+                    )
+
+                    .add(
+                            row.allocation()
+                    );
+        }
+
+        return allocationsBySaleItem;
+    }
+
+    // =====================================================
+    // NEW: ATTACH BATCH INFORMATION TO PACKAGED ITEM
+    //
+    // Uses the updated PackagedItem constructor from
+    // OutletInvoiceDto.java.
+    //
+    // Existing original values are copied unchanged.
+    //
+    // Batch number display value is derived by the DTO
+    // from the actual batch allocation list.
+    //
+    // No artificial allocation records are created.
+    //
+    // Missing historical allocations remain empty.
+    //
+    // Original quantities and financial totals are
+    // never recalculated from batch quantities.
+    // =====================================================
+
+    private PackagedItem attachBatchAllocations(
+
+            PackagedItem item,
+
+            List<BatchAllocation> allocations
+
+    ) {
+
+        List<BatchAllocation> savedAllocations =
+                allocations == null
+
+                        ? List.of()
+
+                        : List.copyOf(
+                                allocations
+                        );
+
+        return new PackagedItem(
+
+                item.id(),
+
+                item.saleId(),
+
+                item.stockId(),
+
+                item.productId(),
+
+                item.productName(),
+
+                item.productSize(),
+
+                item.flavour(),
+
+                item.quantity(),
+
+                item.unitPrice(),
+
+                item.lineTotal(),
+
+                savedAllocations
+        );
+    }
+
+    // =====================================================
+    // UPDATED: RETRIEVE ORIGINAL PACKAGED PRODUCT ITEMS
+    //
+    // Existing manager ownership check retained.
+    //
+    // STEP 1:
+    // Retrieve original packaged sale items.
+    //
+    // STEP 2:
+    // Retrieve all saved production batch allocations
+    // for the same authorized invoice.
+    //
+    // STEP 3:
+    // Attach the correct batch allocation list to each
+    // original packaged sale item.
+    //
+    // IMPORTANT:
+    //
+    // Do not directly join multiple allocation rows to
+    // the original packaged sale item result.
+    //
+    // Otherwise one packaged item could appear multiple
+    // times and incorrectly increase invoice quantities
+    // and financial totals.
+    //
+    // The number and order of original packaged sale
+    // item rows remain unchanged.
+    //
+    // Historical invoices without batch allocations
+    // remain accessible.
+    //
+    // Serving-only invoices do not require the additional
+    // packaged batch allocation query.
     // =====================================================
 
     public List<PackagedItem> findPackagedItems(
             Long saleId,
             Long managerUserId
     ) {
+
+        // =============================================
+        // STEP 1: ORIGINAL PACKAGED SALE ITEMS
+        //
+        // Existing SQL and ownership filters preserved.
+        // =============================================
 
         String sql = """
                 SELECT
@@ -724,12 +1070,107 @@ public class OutletInvoiceRepository {
                 ORDER BY i.id
                 """;
 
-        return jdbc.query(
-                sql,
-                packagedItemMapper,
-                saleId,
-                managerUserId
-        );
+        List<PackagedItem> originalItems =
+                jdbc.query(
+
+                        sql,
+
+                        packagedItemMapper,
+
+                        saleId,
+
+                        managerUserId
+                );
+
+        // =============================================
+        // NO PACKAGED PRODUCTS
+        //
+        // Serving-only invoices remain unchanged.
+        //
+        // Also prevents unnecessary allocation queries
+        // when no authorized packaged item is found.
+        // =============================================
+
+        if (originalItems.isEmpty()) {
+
+            return originalItems;
+        }
+
+        // =============================================
+        // STEP 2: LOAD ALL HISTORICAL BATCH ALLOCATIONS
+        //
+        // Uses one additional query for the invoice,
+        // instead of one query per product.
+        // =============================================
+
+        Map<Long, List<BatchAllocation>>
+                allocationsBySaleItem =
+
+                        findPackagedBatchAllocations(
+
+                                saleId,
+
+                                managerUserId
+                        );
+
+        // =============================================
+        // STEP 3: ATTACH ACTUAL BATCH INFORMATION
+        //
+        // Preserve the original packaged product order.
+        //
+        // Each original item appears exactly once.
+        //
+        // Old sale items with no batch records receive:
+        //
+        // batchNumber = null
+        // batchAllocations = []
+        //
+        // The frontend can display "Not recorded".
+        // =============================================
+
+        List<PackagedItem> packagedItems =
+                new ArrayList<>(
+                        originalItems.size()
+                );
+
+        for (PackagedItem item : originalItems) {
+
+            List<BatchAllocation> allocations =
+                    allocationsBySaleItem.getOrDefault(
+
+                            item.id(),
+
+                            List.of()
+                    );
+
+            PackagedItem itemWithBatches =
+                    attachBatchAllocations(
+
+                            item,
+
+                            allocations
+                    );
+
+            packagedItems.add(
+                    itemWithBatches
+            );
+        }
+
+        // =============================================
+        // RETURN ORIGINAL ITEMS WITH SAVED BATCH DETAILS
+        //
+        // No payment changes.
+        //
+        // No stock changes.
+        //
+        // No additional invoice creation.
+        //
+        // No invoice total recalculation.
+        //
+        // No historical data modifications.
+        // =============================================
+
+        return packagedItems;
     }
 
     // =====================================================
@@ -871,6 +1312,9 @@ public class OutletInvoiceRepository {
     //
     // The existing ServingItem DTO constructor
     // and response structure remain unchanged.
+    //
+    // Batch number functionality is added only to
+    // packaged sale items.
     // =====================================================
 
     private ServingItem mapServingItem(

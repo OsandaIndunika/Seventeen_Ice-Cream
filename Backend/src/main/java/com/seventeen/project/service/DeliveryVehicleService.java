@@ -1,4 +1,3 @@
-
 package com.seventeen.project.service;
 
 import java.util.List;
@@ -48,6 +47,9 @@ public class DeliveryVehicleService {
     // CONSTRUCTOR
     //
     // Existing dependency preserved.
+    //
+    // No additional repository, GPS service
+    // or routing service is introduced.
     // ==========================================
 
     public DeliveryVehicleService(
@@ -66,7 +68,16 @@ public class DeliveryVehicleService {
     // inventory are retrieved through the
     // corresponding inventory services.
     //
-    // No additional response fields are required.
+    // The vehicle ID and vehicle number
+    // also identify the selected vehicle
+    // displayed on the Delivery Person
+    // Shop Visit Location Map.
+    //
+    // Live GPS coordinates are maintained
+    // independently from vehicle selection.
+    //
+    // No additional mandatory response
+    // fields are introduced.
     // ==========================================
 
     public record VehicleSelectionResponse(
@@ -315,6 +326,19 @@ public class DeliveryVehicleService {
     // Previous day's remaining quantities and
     // morning replenished quantities remain
     // available to authorized users.
+    //
+    // DELIVERY PERSON LIVE MAP:
+    //
+    // The selected vehicle identifies which
+    // delivery vehicle is displayed on the
+    // delivery person's Shop Visit Location Map.
+    //
+    // Existing vehicle location records are
+    // not reset when selecting a vehicle.
+    //
+    // The frontend is responsible for resetting
+    // its local live marker and travelled path
+    // when the selected vehicle changes.
     // ==========================================
 
     @Transactional
@@ -495,6 +519,8 @@ public class DeliveryVehicleService {
     //
     // - Wholesale delivery completion.
     //
+    // - Delivery Person Shop Visit Location Map.
+    //
     // INVENTORY RELATIONSHIP:
     //
     // Selected vehicle ID
@@ -506,6 +532,9 @@ public class DeliveryVehicleService {
     // vehicle_batch_stock.vehicle_stock_id
     //
     // No vehicle stock changes are made here.
+    //
+    // The selected vehicle response does not
+    // create, change or simulate GPS readings.
     // ==========================================
 
     @Transactional(readOnly = true)
@@ -589,6 +618,8 @@ public class DeliveryVehicleService {
     //
     // - Vehicle stock operations.
     //
+    // - Delivery Person live vehicle map.
+    //
     // Returns the existing original vehicle ID
     // without changing any aggregate stock,
     // batch quantities or reserved quantities.
@@ -613,6 +644,23 @@ public class DeliveryVehicleService {
     // ==========================================
     // UPDATE VEHICLE GPS LOCATION
     //
+    // EXISTING API:
+    //
+    // POST /api/delivery/vehicles/location
+    //
+    // Controller:
+    //
+    // DeliveryVehicleController.java
+    //
+    // Existing service method signature
+    // remains unchanged:
+    //
+    // updateLocation(
+    //     Authentication authentication,
+    //     Double latitude,
+    //     Double longitude
+    // )
+    //
     // No shift token required.
     //
     // Logged-in delivery person must have
@@ -621,9 +669,143 @@ public class DeliveryVehicleService {
     // Existing GPS and vehicle availability
     // behaviour is preserved.
     //
+    // ==========================================
+    // ADMIN LIVE VEHICLE TRACKING
+    // ==========================================
+    //
+    // Existing Admin Dashboard reads the
+    // latest recorded vehicle location.
+    //
+    // The Admin vehicle map can display:
+    //
+    // - Current vehicle coordinates.
+    //
+    // - Vehicle registration number.
+    //
+    // - Last location update.
+    //
+    // - Live, delayed or offline status.
+    //
+    // - Animated movement between received
+    //   GPS positions.
+    //
+    // Existing Admin tracking functionality
+    // remains unchanged.
+    //
+    // ==========================================
+    // DELIVERY PERSON LIVE VEHICLE MAP
+    // ==========================================
+    //
+    // The delivery person's own GPS state
+    // can also be displayed directly inside
+    // DeliveryShopVisits.jsx.
+    //
+    // Supporting frontend components:
+    //
+    // LiveDeliveryVehicleMarker.jsx
+    //
+    // DeliveryVehicleTrail.jsx
+    //
+    // DeliveryMapControls.jsx
+    //
+    // Supported frontend functionality:
+    //
+    // - Current selected delivery vehicle.
+    //
+    // - Actual live GPS coordinates.
+    //
+    // - Smooth vehicle marker movement.
+    //
+    // - Observed travelled path.
+    //
+    // - Follow vehicle functionality.
+    //
+    // - Center on vehicle.
+    //
+    // - View saved customer shop locations.
+    //
+    // - Select a shop destination.
+    //
+    // The frontend can update the map
+    // immediately after a GPS reading is
+    // received from the delivery person's device.
+    //
+    // It does not need to repeatedly retrieve
+    // its own GPS coordinates from PostgreSQL.
+    //
+    // ==========================================
+    // ORIGINAL GPS DATABASE
+    // ==========================================
+    //
     // GPS updates affect ONLY:
     //
     // public.delivery_vehicles
+    //
+    // Existing updated columns:
+    //
+    // latitude
+    //
+    // longitude
+    //
+    // last_location_update
+    //
+    // status
+    //
+    // The database timestamp represents
+    // the time the GPS update was processed.
+    //
+    // It is not necessarily the original
+    // timestamp captured by the mobile GPS.
+    //
+    // This method maintains the latest
+    // database location for each vehicle.
+    //
+    // It does not insert a separate historical
+    // GPS row for every location update.
+    //
+    // ==========================================
+    // ACTUAL VEHICLE MOVEMENT
+    // ==========================================
+    //
+    // No artificial GPS locations are generated.
+    //
+    // No random coordinates are generated.
+    //
+    // No simulated vehicle movements are
+    // written to the database.
+    //
+    // Smooth frontend vehicle animation
+    // must interpolate between actual
+    // received GPS positions.
+    //
+    // The observed travelled path can be
+    // maintained by the existing frontend
+    // GPS tracking lifecycle.
+    //
+    // A permanent historical route would
+    // require a separate history mechanism.
+    //
+    // ==========================================
+    // MULTIPLE DELIVERY PERSONS
+    // ==========================================
+    //
+    // Existing shared vehicle selection
+    // behaviour remains unchanged.
+    //
+    // Multiple delivery persons selecting
+    // the same vehicle can use the existing
+    // GPS upload endpoint.
+    //
+    // The latest successful update determines
+    // the location stored for that vehicle.
+    //
+    // The frontend should avoid creating
+    // duplicate GPS publishers in the same
+    // dashboard.
+    //
+    // ==========================================
+    // EXISTING DATA PRESERVATION
+    // ==========================================
     //
     // GPS updates must NOT affect:
     //
@@ -639,7 +821,24 @@ public class DeliveryVehicleService {
     //
     // public.vehicle_order_stock_deductions
     //
-    // IMPORTANT:
+    // public.delivery_person_shop_visits
+    //
+    // No modification of:
+    //
+    // - Original saved shop locations.
+    // - New shop registration coordinates.
+    // - Wholesale customer orders.
+    // - Existing delivery assignments.
+    // - Delivery status transitions.
+    // - Customer purchase history.
+    // - Customer payments.
+    // - Vehicle stock quantities.
+    // - Reserved stock quantities.
+    // - Original production batch allocations.
+    //
+    // ==========================================
+    // EXISTING VEHICLE ROW LOCKING
+    // ==========================================
     //
     // FactoryDeliveryStockService and
     // VehicleDeliveryStockService also lock
@@ -651,6 +850,9 @@ public class DeliveryVehicleService {
     //
     // No additional inventory locking or
     // stock deduction is performed here.
+    //
+    // All existing transaction behaviour
+    // remains unchanged.
     // ==========================================
 
     @Transactional
@@ -664,7 +866,24 @@ public class DeliveryVehicleService {
 
     ) {
 
+        // ======================================
+        // VERIFY AUTHENTICATED DELIVERY PERSON
+        //
+        // Existing role authorization preserved.
+        // ======================================
+
         requireDeliveryRole(authentication);
+
+        // ======================================
+        // VALIDATE ACTUAL GPS COORDINATES
+        //
+        // Keep service-level validation even
+        // when the controller validates the
+        // incoming request.
+        //
+        // Other callers of this service must
+        // also provide valid coordinates.
+        // ======================================
 
         validateCoordinates(
 
@@ -673,10 +892,36 @@ public class DeliveryVehicleService {
                 longitude
         );
 
+        // ======================================
+        // GET CURRENTLY SELECTED VEHICLE
+        //
+        // Resolve the vehicle using the
+        // authenticated delivery person.
+        //
+        // Do not accept a client-supplied
+        // arbitrary vehicle ID for this update.
+        // ======================================
+
         Long vehicleId =
                 requireSelectedVehicle(
                         authentication
                 );
+
+        // ======================================
+        // UPDATE EXISTING VEHICLE GPS LOCATION
+        //
+        // Stores the latest received coordinates.
+        //
+        // Existing status behaviour preserved:
+        //
+        // OFFLINE -> AVAILABLE
+        //
+        // Other vehicle statuses remain
+        // unchanged.
+        //
+        // Original stock quantities and
+        // assignments are not modified.
+        // ======================================
 
         int updated =
                 jdbcTemplate.update(
@@ -711,6 +956,14 @@ public class DeliveryVehicleService {
                         vehicleId
                 );
 
+        // ======================================
+        // VERIFY EXISTING VEHICLE WAS UPDATED
+        //
+        // Do not silently accept a GPS update
+        // when the selected vehicle no longer
+        // exists.
+        // ======================================
+
         if (updated != 1) {
 
             throw new ResponseStatusException(
@@ -720,6 +973,26 @@ public class DeliveryVehicleService {
                     "Selected delivery vehicle not found"
             );
         }
+
+        // ======================================
+        // RETURN ORIGINAL VEHICLE ID
+        //
+        // Existing return type preserved.
+        //
+        // DeliveryVehicleController returns:
+        //
+        // message
+        //
+        // vehicleId
+        //
+        // latitude
+        //
+        // longitude
+        //
+        // No additional database query is
+        // required to echo the accepted
+        // request coordinates.
+        // ======================================
 
         return vehicleId;
     }
@@ -732,6 +1005,21 @@ public class DeliveryVehicleService {
     //
     // Removes only the logged-in delivery
     // person's vehicle selection.
+    //
+    // LIVE VEHICLE TRACKING:
+    //
+    // The frontend must stop its GPS watcher
+    // or existing GPS polling schedule when
+    // the vehicle selection is cleared.
+    //
+    // The local marker and local travelled
+    // path should also be cleared.
+    //
+    // This service does not automatically
+    // remove the vehicle's last GPS position.
+    //
+    // Other authorized delivery persons using
+    // the same vehicle remain unaffected.
     //
     // IMPORTANT FOR NEXT-DAY REPLENISHMENT:
     //
@@ -788,6 +1076,8 @@ public class DeliveryVehicleService {
     // - Delete replenishment history.
     //
     // - Delete stock deduction history.
+    //
+    // - Delete previous customer shop locations.
     // ==========================================
 
     @Transactional
@@ -823,6 +1113,32 @@ public class DeliveryVehicleService {
     // VALIDATE GPS COORDINATES
     //
     // Existing functionality preserved.
+    //
+    // Supports actual GPS updates for:
+    //
+    // - Admin live vehicle tracking.
+    //
+    // - Delivery Person live vehicle map.
+    //
+    // Rejects:
+    //
+    // - Null latitude.
+    //
+    // - Null longitude.
+    //
+    // - NaN coordinates.
+    //
+    // - Infinite coordinates.
+    //
+    // - Latitude outside -90 to +90.
+    //
+    // - Longitude outside -180 to +180.
+    //
+    // Validation is performed before any
+    // GPS database update.
+    //
+    // No coordinates are rounded, estimated,
+    // generated or substituted here.
     // ==========================================
 
     private void validateCoordinates(
@@ -940,6 +1256,9 @@ public class DeliveryVehicleService {
     // Sales Manager vehicle session authorization
     // remains inside SalesVehicleService.java.
     //
+    // Existing GPS tracking remains restricted
+    // to authorized delivery personnel.
+    //
     // No existing role permissions are changed.
     // ==========================================
 
@@ -1011,6 +1330,10 @@ public class DeliveryVehicleService {
     //
     // When lockUser is true, the user row is
     // locked during vehicle selection updates.
+    //
+    // Only an enabled delivery person account
+    // can retrieve its selected vehicle or
+    // upload location updates.
     //
     // No employee attendance, payroll, lunch,
     // leave or vehicle inventory changes
